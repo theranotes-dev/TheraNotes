@@ -246,7 +246,7 @@ npm run tauri build    # 建置安裝檔
 2. 將環境變數 `OPENSSL_DIR` 設為安裝路徑，例如 `C:\Program Files\OpenSSL-Win64`。若建置時找不到 `libcrypto.lib`，請再把 `OPENSSL_LIB_DIR` 設為 `lib\VC\x64\MD` 的完整路徑。
 3. 從安裝路徑的 `bin` 資料夾複製 `libcrypto-3-x64.dll` 與 `libssl-3-x64.dll` 到 `src-tauri/`。這兩個檔案會隨安裝檔一起打包，且已列在 `.gitignore` 中。
 
-macOS 與 Linux 不需要這個步驟。正式發布的安裝檔由 GitHub Actions 建置，流程在 [.github/workflows/build.yml](.github/workflows/build.yml)。
+macOS 與 Linux 不需要這個步驟。正式發布的安裝檔由 GitHub Actions 建置，流程在 [.github/workflows/build.yml](.github/workflows/build.yml)。Microsoft Store 的套件（MSIX）也在同一個流程產生，說明見 [docs/MICROSOFT_STORE.md](docs/MICROSOFT_STORE.md)。
 
 ---
 
