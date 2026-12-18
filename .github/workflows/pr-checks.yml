@@ -20,7 +20,7 @@ jobs:
           if printf '%s' "$PR_TITLE" | grep -Eq "$pattern"; then
             echo "PR 標題格式正確 / PR title is valid: $PR_TITLE"
           else
-            echo "::error::PR 標題必須符合 Conventional Commits 格式，例如「fix: 修正行事曆未即時更新」。詳見 CONTRIBUTING.md。 / The PR title must follow Conventional Commits, e.g. \"fix: calendar does not refresh\". See CONTRIBUTING.en.md."
+            echo "::error::PR 標題必須符合 Conventional Commits 格式，例如「fix: 修正行事曆未即時更新」。詳見 .github/CONTRIBUTING.md。 / The PR title must follow Conventional Commits, e.g. \"fix: calendar does not refresh\". See .github/CONTRIBUTING.en.md."
             exit 1
           fi
 
@@ -48,8 +48,8 @@ jobs:
             fi
           done
           if [ "$missing" -ne 0 ]; then
-            echo "請用 git commit -s 簽署，補救方式見 CONTRIBUTING.md 的 DCO 一節。"
-            echo "Sign off with git commit -s. See the DCO section of CONTRIBUTING.en.md for how to fix this."
+            echo "請用 git commit -s 簽署，補救方式見 .github/CONTRIBUTING.md 的 DCO 一節。"
+            echo "Sign off with git commit -s. See the DCO section of .github/CONTRIBUTING.en.md for how to fix this."
             exit 1
           fi
           echo "所有 commit 都已簽署 / All commits are signed off."

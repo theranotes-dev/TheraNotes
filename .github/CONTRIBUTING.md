@@ -119,7 +119,7 @@ CI 會檢查 PR 中每個 commit 是否都有簽署。
 
 ## 授權
 
-TheraNotes 以 [GNU GPL 第 3 版或任何後續版本](LICENSE)（SPDX：`GPL-3.0-or-later`）授權釋出。您提交的貢獻也會以相同條款授權。
+TheraNotes 以 [GNU GPL 第 3 版或任何後續版本](../LICENSE)（SPDX：`GPL-3.0-or-later`）授權釋出。您提交的貢獻也會以相同條款授權。
 
 ## 治理
 

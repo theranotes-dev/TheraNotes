@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/theranotes-dev/TheraNotes/discussions
     about: 使用上的問題、想法與一般討論，請到 GitHub Discussions。 / Please use GitHub Discussions for questions, ideas and general discussion.
   - name: 🔒 回報安全性問題 / Report a security issue
-    url: https://github.com/theranotes-dev/TheraNotes/blob/main/CONTRIBUTING.md
+    url: https://github.com/theranotes-dev/TheraNotes/blob/main/.github/CONTRIBUTING.md
     about: 請不要公開回報安全性漏洞，請改寄 contact@theranotes.net。 / Please do not report security vulnerabilities in public. Email contact@theranotes.net instead.
