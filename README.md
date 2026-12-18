@@ -131,24 +131,13 @@ TheraNotes 是一款專為心理健康從業人員設計的**個人諮商紀錄�
 
 請前往 [官方網站下載頁面](https://theranotes.net/TheraNotesDownload) 或 [GitHub Releases](https://github.com/theranotes-dev/TheraNotes/releases) 下載最新版本。
 
-### 安裝選項
-
-#### MSI 安裝版
-
-```
-TheraNotes_x.x.x_x64_zh-TW.msi
-```
-
-- ✅ Windows 標準企業安裝格式
-- ✅ 支援靜默安裝和群組原則
-- ✅ 適合企業或機構環境部署
-
-#### EXE 安裝版
+### 安裝檔
 
 ```
 TheraNotes_x.x.x_x64-setup.exe
 ```
 
+- ✅ 不需要系統管理員權限即可安裝
 - ✅ 自動建立開始選單和桌面捷徑
 - ✅ 完整的安裝與解除安裝程式
 - ✅ 資料庫儲存在安全的 AppData 位置

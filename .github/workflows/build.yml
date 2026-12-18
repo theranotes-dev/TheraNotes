@@ -116,7 +116,7 @@ jobs:
           mkdir -p dist-installers
           bundle="src-tauri/target/${{ matrix.target }}/release/bundle"
           if [ "$RUNNER_OS" = "Windows" ]; then
-            cp "$bundle"/msi/*.msi "$bundle"/nsis/*.exe dist-installers/
+            cp "$bundle"/nsis/*.exe dist-installers/
           else
             cp "$bundle"/dmg/*.dmg dist-installers/
           fi

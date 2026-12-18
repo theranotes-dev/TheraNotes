@@ -67,10 +67,7 @@ Planned: an English interface, a statistics dashboard, and a note template libra
 
 Download the latest version from the [website](https://theranotes.net/TheraNotesDownload) or from [GitHub Releases](https://github.com/theranotes-dev/TheraNotes/releases).
 
-| Installer | Notes |
-| --- | --- |
-| `TheraNotes_x.x.x_x64_zh-TW.msi` | Standard Windows installer, suited to managed or institutional deployment |
-| `TheraNotes_x.x.x_x64-setup.exe` | Setup program with Start menu and desktop shortcuts |
+The Windows installer is `TheraNotes_x.x.x_x64-setup.exe`. It installs without administrator rights and adds Start menu and desktop shortcuts.
 
 On first launch you set a database password. **Keep it safe. A lost password cannot be recovered.**
 
