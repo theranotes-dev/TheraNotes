@@ -1,0 +1,89 @@
+name: 🐛 問題回報 / Bug report
+description: 回報 TheraNotes 的錯誤或異常行為 / Report an error or unexpected behaviour
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感謝您花時間回報問題！可以用中文或英文填寫。
+        Thank you for taking the time to report a problem. You can write in Chinese or English.
+
+        > ⚠️ **請勿貼上任何真實個案資料。** 截圖、日誌與資料庫檔案請先確認不含可識別個案的資訊，必要時請改用假資料重現問題。
+        > ⚠️ **Never include real client data.** Check that screenshots, logs and database files contain nothing that identifies a client. Reproduce the problem with fake data if needed.
+  - type: textarea
+    id: description
+    attributes:
+      label: 問題描述 / What happened
+      description: 發生了什麼事？ / What went wrong?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 重現步驟 / Steps to reproduce
+      placeholder: |
+        1. 開啟…… / Open ...
+        2. 點選…… / Click ...
+        3. 看到…… / See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 預期行為 / Expected behaviour
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: TheraNotes 版本 / TheraNotes version
+      description: 可以在「設定」頁面查看版本號。 / You can find the version number on the Settings page.
+      placeholder: v1.6.6
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: 作業系統 / Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - 其他 / Other
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: 安裝方式 / Installation type
+      options:
+        - 安裝版 / Installer (.msi, .exe, .dmg)
+        - 免安裝版 / Portable (.zip)
+        - 從原始碼建置 / Built from source
+        - 不確定 / Not sure
+  - type: dropdown
+    id: data-impact
+    attributes:
+      label: 是否影響資料？ / Is data affected?
+      description: 例如資料遺失、無法開啟資料庫、備份或還原失敗。 / For example data loss, a database that will not open, or a failed backup or restore.
+      options:
+        - 否 / No
+        - 是 / Yes
+        - 不確定 / Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 截圖、錯誤訊息或其他補充 / Screenshots, error messages, anything else
+      description: 請先確認內容不含真實個案資料。 / Make sure nothing here contains real client data.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 送出前確認 / Before you submit
+      options:
+        - label: 我已搜尋過現有的 Issue，沒有找到相同的問題。 / I searched existing issues and did not find a duplicate.
+          required: true
+        - label: 我確認這份回報不含任何真實個案資料。 / I confirm this report contains no real client data.
+          required: true
