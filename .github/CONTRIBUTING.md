@@ -1,126 +1,128 @@
-# 貢獻指南
+# Contributing to TheraNotes
 
-> English version: [CONTRIBUTING.en.md](CONTRIBUTING.en.md)
+> 繁體中文版：[CONTRIBUTING.zh-TW.md](CONTRIBUTING.zh-TW.md)
 
-感謝您有興趣參與 TheraNotes！TheraNotes 是為心理健康從業人員打造的本機優先諮商紀錄系統。不論是回報問題、提出想法、改善文件或貢獻程式碼，我們都很歡迎。
+Thank you for your interest in TheraNotes, a local-first counseling record system built for mental health practitioners. Bug reports, ideas, documentation improvements and code are all welcome.
 
-參與本專案即表示您同意遵守[行為準則](CODE_OF_CONDUCT.md)。
+By taking part in this project you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## ⚠️ 絕對不要提交真實個案資料
+## ⚠️ Never submit real client data
 
-TheraNotes 處理的是高度敏感的心理治療資料。請不要在 Issue、Pull Request、Discussions、截圖、日誌、測試資料或資料庫檔案中放入任何真實個案資料或可識別個人的資訊。需要示範資料時，請使用虛構內容。
+TheraNotes handles highly sensitive psychotherapy records. Do not put real client data or any personally identifiable information in issues, pull requests, discussions, screenshots, logs, test data or database files. Use fictional content when you need sample data.
 
-## 參與的方式
+## Ways to take part
 
-| 我想要…… | 請到 |
+| I want to... | Go to |
 | --- | --- |
-| 詢問使用問題、分享想法、一般討論 | [GitHub Discussions](https://github.com/theranotes-dev/TheraNotes/discussions) |
-| 回報錯誤 | [Issue：問題回報](https://github.com/theranotes-dev/TheraNotes/issues/new?template=bug_report.yml) |
-| 提出功能需求 | [Issue：功能需求](https://github.com/theranotes-dev/TheraNotes/issues/new?template=feature_request.yml) |
-| 回報安全性漏洞 | 請勿公開回報，請寄信到 [contact@theranotes.net](mailto:contact@theranotes.net) |
+| Ask a question, share an idea, discuss | [GitHub Discussions](https://github.com/theranotes-dev/TheraNotes/discussions) |
+| Report a bug | [Issue: Bug report](https://github.com/theranotes-dev/TheraNotes/issues/new?template=bug_report.yml) |
+| Request a feature | [Issue: Feature request](https://github.com/theranotes-dev/TheraNotes/issues/new?template=feature_request.yml) |
+| Report a security vulnerability | Do not report it in public. Email [contact@theranotes.net](mailto:contact@theranotes.net) |
 
-第一次貢獻的話，可以從標有 [`good first issue`](https://github.com/theranotes-dev/TheraNotes/labels/good%20first%20issue) 的 Issue 開始。
+If this is your first contribution, issues labelled [`good first issue`](https://github.com/theranotes-dev/TheraNotes/labels/good%20first%20issue) are a good place to start.
 
-較大的變更，例如新功能、資料庫結構或架構調整，請先開 Issue 或 Discussion 討論，確認方向後再動手，避免白費力氣。
+For larger changes, such as new features or changes to the database schema or architecture, please open an issue or a discussion first so we can agree on the direction before you spend time on it.
 
-## 開發環境
+Issues and pull requests can be written in Traditional Chinese or English.
 
-TheraNotes 使用 [Tauri 2](https://tauri.app/)（Rust）搭配 [SvelteKit](https://svelte.dev/)（Svelte 5、TypeScript）與 Tailwind CSS。
+## Development setup
 
-需要先安裝：
+TheraNotes is built with [Tauri 2](https://tauri.app/) (Rust) and [SvelteKit](https://svelte.dev/) (Svelte 5, TypeScript) with Tailwind CSS.
 
-- [Node.js](https://nodejs.org/) 20 以上
+You will need:
+
+- [Node.js](https://nodejs.org/) 20 or later
 - [Rust](https://www.rust-lang.org/tools/install) stable
-- 您的作業系統所需的 [Tauri 系統相依套件](https://tauri.app/start/prerequisites/)
+- The [Tauri system dependencies](https://tauri.app/start/prerequisites/) for your operating system
 
 ```bash
-git clone https://github.com/<您的帳號>/TheraNotes.git
+git clone https://github.com/<your-account>/TheraNotes.git
 cd TheraNotes
 npm install
-npm run tauri dev    # 啟動開發版應用程式
-npm run check        # 型別檢查
+npm run tauri dev    # run the app in development mode
+npm run check        # type check
 ```
 
-## 提交 Pull Request 的流程
+## Pull request workflow
 
-1. Fork 本倉庫，從 `main` 建立分支，例如 `fix/calendar-refresh`。
-2. 完成變更並在本機測試。
-3. 每個 commit 都加上簽署（見下方 DCO），commit 訊息遵循 Conventional Commits。
-4. 推送到您的 fork 並對 `main` 開 Pull Request，依範本填寫說明。
-5. 自動檢查通過且維護者核准後，就會合併。
+1. Fork the repository and create a branch from `main`, for example `fix/calendar-refresh`.
+2. Make your change and test it locally.
+3. Sign off every commit (see DCO below) and follow Conventional Commits for commit messages.
+4. Push to your fork, open a pull request against `main` and fill in the template.
+5. The pull request is merged once the automated checks pass and the maintainer approves it.
 
-請讓每個 PR 只處理一件事，這樣比較容易審查。
+Please keep each pull request focused on one thing. It makes review much easier.
 
-### Commit 訊息與 PR 標題：Conventional Commits
+### Commit messages and PR titles: Conventional Commits
 
-我們採用 [Conventional Commits](https://www.conventionalcommits.org/zh-hant/v1.0.0/) 格式，並用它自動產生 CHANGELOG 與版本號。
+We use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), and the changelog and version numbers are generated from them.
 
 ```
-<類型>(<可省略的範圍>): <簡短描述>
+<type>(<optional scope>): <short description>
 ```
 
-| 類型 | 用途 | 對版本的影響 |
+| Type | Use for | Version effect |
 | --- | --- | --- |
-| `feat` | 新功能 | 次版號（1.6.6 變 1.7.0） |
-| `fix` | 錯誤修正 | 修訂號（1.6.6 變 1.6.7） |
-| `docs` | 文件 | 無 |
-| `refactor` | 重構，不改變行為 | 無 |
-| `perf` | 效能改善 | 修訂號 |
-| `test` | 測試 | 無 |
-| `build`、`ci`、`chore` | 建置、CI、雜項 | 無 |
+| `feat` | A new feature | Minor (1.6.6 to 1.7.0) |
+| `fix` | A bug fix | Patch (1.6.6 to 1.6.7) |
+| `docs` | Documentation | None |
+| `refactor` | Refactoring with no behaviour change | None |
+| `perf` | Performance improvement | Patch |
+| `test` | Tests | None |
+| `build`, `ci`, `chore` | Build, CI, housekeeping | None |
 
-破壞性變更請在類型後加上 `!`（例如 `feat!: 變更資料庫格式`），或在訊息結尾加上 `BREAKING CHANGE: 說明`。這會提升主版號。
+Mark a breaking change with `!` after the type (for example `feat!: change the database format`) or with a `BREAKING CHANGE: description` footer. This bumps the major version.
 
-範例：
+Examples:
 
 ```
-feat(calendar): 新增週檢視
-fix: 修正匯出 PDF 時中文字型遺失
-docs: 更新安裝說明
+feat(calendar): add week view
+fix: restore Chinese fonts in PDF export
+docs: update installation guide
 ```
 
-描述可以用中文或英文。PR 以 squash 方式合併，**PR 標題會成為 `main` 上的 commit 訊息**，所以 PR 標題也必須符合這個格式，CI 會檢查。
+The description can be in Chinese or English. Pull requests are squash merged and **the PR title becomes the commit message on `main`**, so the PR title must follow this format too. CI checks it.
 
-### DCO：為 commit 簽署
+### DCO: sign off your commits
 
-本專案採用 [Developer Certificate of Origin（DCO）1.1](https://developercertificate.org/)，不需要另外簽署貢獻者授權協議（CLA）。DCO 是一份簡短的聲明，表示您有權利提交這份貢獻，並同意它以本專案的授權條款釋出。
+This project uses the [Developer Certificate of Origin (DCO) 1.1](https://developercertificate.org/). There is no Contributor License Agreement (CLA) to sign. The DCO is a short statement that you have the right to submit your contribution and agree to release it under the project's license.
 
-做法是在每個 commit 訊息加上一行 `Signed-off-by`，使用 `-s` 參數即可自動加入：
+You certify it by adding a `Signed-off-by` line to every commit message. The `-s` flag does this for you:
 
 ```bash
-git commit -s -m "fix: 修正行事曆未即時更新"
+git commit -s -m "fix: calendar does not refresh"
 ```
 
-產生的訊息結尾會有：
+The message will end with:
 
 ```
-Signed-off-by: 您的名字 <you@example.com>
+Signed-off-by: Your Name <you@example.com>
 ```
 
-名字與 Email 來自您的 git 設定（`git config user.name`、`git config user.email`）。如果不想公開個人信箱，可以使用 GitHub 提供的 `noreply` 信箱。
+The name and email come from your git configuration (`git config user.name`, `git config user.email`). You can use your GitHub `noreply` address if you prefer not to publish a personal email.
 
-忘記簽署的話可以這樣補上：
+If you forgot to sign off:
 
 ```bash
-git commit --amend -s --no-edit          # 只有最後一個 commit
-git rebase --signoff main                # 分支上的所有 commit
+git commit --amend -s --no-edit          # the last commit only
+git rebase --signoff main                # every commit on your branch
 git push --force-with-lease
 ```
 
-CI 會檢查 PR 中每個 commit 是否都有簽署。
+CI checks that every commit in a pull request is signed off.
 
-### 資料庫與資料遷移
+### Database changes and data migration
 
-使用者的諮商紀錄是 TheraNotes 最重要的東西。任何會改變資料庫結構或資料格式的變更，都必須附上遷移方式，確保舊版資料升級後不會遺失，並在 PR 中說明您如何測試升級過程。
+Users' counseling records are the most important thing TheraNotes holds. Any change to the database schema or data format must include a migration that preserves existing data when users upgrade, and the pull request should explain how you tested the upgrade.
 
-## 版本發布
+## Releases
 
-版本號遵循 [語意化版本（SemVer）](https://semver.org/lang/zh-TW/)。[release-please](https://github.com/googleapis/release-please) 會根據 `main` 上的 commit 自動開出發布用的 PR，裡面包含更新後的版本號與 CHANGELOG。維護者合併該 PR 後就會建立 Release。貢獻者不需要手動修改版本號或 CHANGELOG。
+Versions follow [Semantic Versioning](https://semver.org/). [release-please](https://github.com/googleapis/release-please) opens a release pull request automatically from the commits on `main`, with the new version number and changelog. A release is created when the maintainer merges it. Contributors do not need to edit version numbers or the changelog by hand.
 
-## 授權
+## License
 
-TheraNotes 以 [GNU GPL 第 3 版或任何後續版本](../LICENSE)（SPDX：`GPL-3.0-or-later`）授權釋出。您提交的貢獻也會以相同條款授權。
+TheraNotes is released under the [GNU General Public License, version 3 or (at your option) any later version](../LICENSE) (SPDX: `GPL-3.0-or-later`). Your contributions are licensed under the same terms.
 
-## 治理
+## Governance
 
-專案的決策方式請見 [GOVERNANCE.md](GOVERNANCE.md)。
+See [GOVERNANCE.md](GOVERNANCE.md) for how decisions are made.
