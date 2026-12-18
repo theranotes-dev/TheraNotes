@@ -63,15 +63,25 @@ Planned: an English interface, a statistics dashboard, and a note template libra
 
 ## Download and install
 
-**System requirements**: Windows 10/11 (64-bit), about 50 MB of disk space, 4 GB of RAM or more recommended.
+### Windows
 
-Download the latest version from the [website](https://theranotes.net/TheraNotesDownload) or from [GitHub Releases](https://github.com/theranotes-dev/TheraNotes/releases).
+Requires Windows 10/11 (64-bit), about 50 MB of disk space, and 4 GB of RAM or more.
 
-The Windows installer is `TheraNotes_x.x.x_x64-setup.exe`. It installs without administrator rights and adds Start menu and desktop shortcuts.
+Installing from the [Microsoft Store](https://get.microsoft.com/installer/download/9NMC2R1T4QBX) is recommended, as it keeps the app up to date automatically.
+
+If you do not use the Microsoft Store, download `TheraNotes_x.x.x_x64-setup.exe` from [GitHub Releases](https://github.com/theranotes-dev/TheraNotes/releases). This build does not update itself, so you need to download new versions manually.
+
+### macOS (beta)
+
+Download the `.dmg` for your Mac from [GitHub Releases](https://github.com/theranotes-dev/TheraNotes/releases): `aarch64` for Apple silicon, `x64` for Intel.
+
+TheraNotes is not yet signed with an Apple certificate, so macOS blocks it on first launch. See the [download page](https://theranotes.net/en/TheraNotesDownload) for how to allow it. PDF export does not work on macOS yet.
+
+### First launch
 
 On first launch you set a database password. **Keep it safe. A lost password cannot be recovered.**
 
-Data is stored in `%APPDATA%\com.orilee.theranotes\`. Turn on automatic backups or copy `TheraNotes.db` to a safe place regularly.
+With the Windows installer, data is stored in `%APPDATA%\com.orilee.theranotes\` by default. You can view and change the location in Settings. Turn on automatic backups or copy `TheraNotes.db` to a safe place regularly.
 
 ---
 

@@ -121,27 +121,21 @@ TheraNotes 是一款專為心理健康從業人員設計的**個人諮商紀錄�
 
 ## 📥 下載安裝
 
-### 系統需求
+### Windows
 
 - **作業系統**：Windows 10/11 (64-bit)
 - **硬碟空間**：約 50 MB
 - **記憶體**：建議 4 GB 以上
 
-### 下載方式
+建議從 [Microsoft Store](https://get.microsoft.com/installer/download/9NMC2R1T4QBX) 安裝，之後會自動更新。
 
-請前往 [官方網站下載頁面](https://theranotes.net/TheraNotesDownload) 或 [GitHub Releases](https://github.com/theranotes-dev/TheraNotes/releases) 下載最新版本。
+不使用 Microsoft Store 的話，可以到 [GitHub Releases](https://github.com/theranotes-dev/TheraNotes/releases) 下載安裝檔 `TheraNotes_x.x.x_x64-setup.exe`。這個版本不會自動更新，有新版時需要自行下載安裝。
 
-### 安裝檔
+### macOS（Beta 測試版）
 
-```
-TheraNotes_x.x.x_x64-setup.exe
-```
+到 [GitHub Releases](https://github.com/theranotes-dev/TheraNotes/releases) 依 Mac 的晶片下載 `.dmg`：Apple 晶片選 `aarch64`，Intel 晶片選 `x64`。
 
-- ✅ 不需要系統管理員權限即可安裝
-- ✅ 自動建立開始選單和桌面捷徑
-- ✅ 完整的安裝與解除安裝程式
-- ✅ 資料庫儲存在安全的 AppData 位置
-- ✅ 內建所有必要運行庫
+TheraNotes 尚未取得 Apple 的數位簽章，第一次開啟前需要手動放行，步驟請見[官方網站下載頁面](https://theranotes.net/TheraNotesDownload)。macOS 版目前無法匯出 PDF。
 
 ---
 
@@ -218,7 +212,8 @@ TheraNotes 採用現代化技術，確保效能、安全性與使用者體驗：
 
 ### 資料位置
 
-- **安裝版**：`%APPDATA%\com.orilee.theranotes\`
+- **Windows 安裝檔版**：`%APPDATA%\com.orilee.theranotes\`
+- 實際位置可以在「設定」頁面查看與變更
 
 ### 資料備份建議
 
