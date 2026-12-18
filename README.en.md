@@ -134,7 +134,7 @@ TheraNotes is free software, released under the [GNU General Public License, ver
 
 The TheraNotes name and logo identify this project. If you distribute a modified version, please make clear that it differs from the official release.
 
-Third-party components and their licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Third-party components and their licenses are listed in [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
 
 ---
 

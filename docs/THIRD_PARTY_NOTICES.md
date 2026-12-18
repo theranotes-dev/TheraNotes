@@ -1,8 +1,8 @@
 # 第三方元件聲明 / Third-Party Notices
 
-TheraNotes 本身以 GPL-3.0-or-later 授權釋出（見 [LICENSE](LICENSE)）。本檔案列出隨原始碼或安裝檔散布的第三方素材與主要元件。
+TheraNotes 本身以 GPL-3.0-or-later 授權釋出（見 [LICENSE](../LICENSE)）。本檔案列出隨原始碼或安裝檔散布的第三方素材與主要元件。
 
-TheraNotes itself is licensed under GPL-3.0-or-later (see [LICENSE](LICENSE)). This file lists third-party assets and major components distributed with the source code or the installers.
+TheraNotes itself is licensed under GPL-3.0-or-later (see [LICENSE](../LICENSE)). This file lists third-party assets and major components distributed with the source code or the installers.
 
 ## Logo 與應用程式圖示 / Logo and application icons
 

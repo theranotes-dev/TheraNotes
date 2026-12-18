@@ -287,7 +287,7 @@ TheraNotes 是自由軟體，以 [GNU 通用公共授權條款第 3 版或任何
 
 TheraNotes 的名稱與 Logo 用於識別本專案。散布修改版時，請清楚標示它與官方版本不同。
 
-本專案使用的第三方元件與其授權列於 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+本專案使用的第三方元件與其授權列於 [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md)。
 
 ---
 
