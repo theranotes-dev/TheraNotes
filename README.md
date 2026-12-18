@@ -31,15 +31,7 @@ TheraNotes is a desktop app for counselors, psychologists and other helping prof
 | --- | --- | --- |
 | ![Case overview](docs/screenshots/case-overview.png) | ![Tabbed workspace](docs/screenshots/case-tabs.png) | ![Session export](docs/screenshots/session-export.png) |
 
-### Why it exists
-
-> Hi, I'm Ori_Lee, the developer of TheraNotes.
->
-> I started building it as a counseling psychology intern in the third year of my master's program. As my caseload grew, I could no longer keep every client's situation in my head. That wears the helper down, it hurts the client's right to an effective session, and it makes learning feel futile.
->
-> I first tried Google Sheets, but cloud storage is a security risk. I moved to Excel and found it a poor fit for long text. So TheraNotes was born: a local-first case management system that takes data security seriously.
-
-TheraNotes was built by one counseling practitioner and is now maintained together with its community.
+TheraNotes is built by one counseling practitioner and maintained together with its community.
 
 ---
 
@@ -125,7 +117,7 @@ Bug reports, ideas and code contributions are welcome.
 
 - Questions and ideas: [GitHub Discussions](https://github.com/theranotes-dev/TheraNotes/discussions)
 - Bug reports and feature requests: [GitHub Issues](https://github.com/theranotes-dev/TheraNotes/issues)
-- Before contributing code, please read the [contributing guide](.github/CONTRIBUTING.en.md) and the [code of conduct](.github/CODE_OF_CONDUCT.en.md). See [GOVERNANCE.md](.github/GOVERNANCE.md) for how decisions are made.
+- Before contributing code, please read the [contributing guide](.github/CONTRIBUTING.md) and the [code of conduct](.github/CODE_OF_CONDUCT.md). See [GOVERNANCE.md](.github/GOVERNANCE.md) for how decisions are made.
 - Please do not report security vulnerabilities in public. Email [contact@theranotes.net](mailto:contact@theranotes.net) instead.
 
 **Never include real client data in issues, pull requests, screenshots or test data.**

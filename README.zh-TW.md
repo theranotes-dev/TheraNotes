@@ -29,15 +29,7 @@ TheraNotes 是給諮商工作者管理個案與撰寫晤談紀錄的桌面應用
 | --- | --- | --- |
 | ![個案總覽](docs/screenshots/case-overview.png) | ![個案資料多工分頁](docs/screenshots/case-tabs.png) | ![紀錄匯出](docs/screenshots/session-export.png) |
 
-### 開發初衷
-
-> 嗨，我是開發 TheraNotes 的製作者 Ori_Lee，
->
-> 我現在是一名碩三實習中的諮商心理師。在實習過程中，我發現當案量提升時，我們的大腦已經無法隨時記得每個案主的狀況。這對助人者是認知的耗竭、對案主是損害到接受有效晤談的權益、對學習而言也是進入無效能感。
->
-> 一開始我嘗試用 Google Sheets 記錄，但雲端儲存有資安風險；改用 Excel 後，又發現不適合儲存長篇文字。因此，**TheraNotes 誕生了**——一個本機優先、注重資料安全的個案管理系統。
-
-TheraNotes 由一位諮商工作者獨立開發，現在與社群一起維護。
+TheraNotes 由一位諮商工作者獨立開發，並與社群一起維護。
 
 ---
 
@@ -123,7 +115,7 @@ macOS 與 Linux 不需要這個步驟。正式發布的安裝檔由 GitHub Actio
 
 - 使用問題與想法：[GitHub Discussions](https://github.com/theranotes-dev/TheraNotes/discussions)
 - 錯誤回報與功能需求：[GitHub Issues](https://github.com/theranotes-dev/TheraNotes/issues)
-- 貢獻程式碼前請先閱讀[貢獻指南](.github/CONTRIBUTING.md)與[行為準則](.github/CODE_OF_CONDUCT.md)。專案的決策方式見 [GOVERNANCE.md](.github/GOVERNANCE.md)。
+- 貢獻程式碼前請先閱讀[貢獻指南](.github/CONTRIBUTING.zh-TW.md)與[行為準則](.github/CODE_OF_CONDUCT.zh-TW.md)。專案的決策方式見 [GOVERNANCE.md](.github/GOVERNANCE.md)。
 - 安全性漏洞請勿公開回報，請寄信到 [contact@theranotes.net](mailto:contact@theranotes.net)。
 
 **請不要在 Issue、PR、截圖或測試資料中放入任何真實個案資料。**
