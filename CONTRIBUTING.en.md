@@ -1,0 +1,128 @@
+# Contributing to TheraNotes
+
+> 繁體中文版：[CONTRIBUTING.md](CONTRIBUTING.md)
+
+Thank you for your interest in TheraNotes, a local-first counseling record system built for mental health practitioners. Bug reports, ideas, documentation improvements and code are all welcome.
+
+By taking part in this project you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.en.md).
+
+## ⚠️ Never submit real client data
+
+TheraNotes handles highly sensitive psychotherapy records. Do not put real client data or any personally identifiable information in issues, pull requests, discussions, screenshots, logs, test data or database files. Use fictional content when you need sample data.
+
+## Ways to take part
+
+| I want to... | Go to |
+| --- | --- |
+| Ask a question, share an idea, discuss | [GitHub Discussions](https://github.com/theranotes-dev/TheraNotes/discussions) |
+| Report a bug | [Issue: Bug report](https://github.com/theranotes-dev/TheraNotes/issues/new?template=bug_report.yml) |
+| Request a feature | [Issue: Feature request](https://github.com/theranotes-dev/TheraNotes/issues/new?template=feature_request.yml) |
+| Report a security vulnerability | Do not report it in public. Email [contact@theranotes.net](mailto:contact@theranotes.net) |
+
+If this is your first contribution, issues labelled [`good first issue`](https://github.com/theranotes-dev/TheraNotes/labels/good%20first%20issue) are a good place to start.
+
+For larger changes, such as new features or changes to the database schema or architecture, please open an issue or a discussion first so we can agree on the direction before you spend time on it.
+
+Issues and pull requests can be written in Traditional Chinese or English.
+
+## Development setup
+
+TheraNotes is built with [Tauri 2](https://tauri.app/) (Rust) and [SvelteKit](https://svelte.dev/) (Svelte 5, TypeScript) with Tailwind CSS.
+
+You will need:
+
+- [Node.js](https://nodejs.org/) 20 or later
+- [Rust](https://www.rust-lang.org/tools/install) stable
+- The [Tauri system dependencies](https://tauri.app/start/prerequisites/) for your operating system
+
+```bash
+git clone https://github.com/<your-account>/TheraNotes.git
+cd TheraNotes
+npm install
+npm run tauri dev    # run the app in development mode
+npm run check        # type check
+```
+
+## Pull request workflow
+
+1. Fork the repository and create a branch from `main`, for example `fix/calendar-refresh`.
+2. Make your change and test it locally.
+3. Sign off every commit (see DCO below) and follow Conventional Commits for commit messages.
+4. Push to your fork, open a pull request against `main` and fill in the template.
+5. The pull request is merged once the automated checks pass and the maintainer approves it.
+
+Please keep each pull request focused on one thing. It makes review much easier.
+
+### Commit messages and PR titles: Conventional Commits
+
+We use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), and the changelog and version numbers are generated from them.
+
+```
+<type>(<optional scope>): <short description>
+```
+
+| Type | Use for | Version effect |
+| --- | --- | --- |
+| `feat` | A new feature | Minor (1.6.6 to 1.7.0) |
+| `fix` | A bug fix | Patch (1.6.6 to 1.6.7) |
+| `docs` | Documentation | None |
+| `refactor` | Refactoring with no behaviour change | None |
+| `perf` | Performance improvement | Patch |
+| `test` | Tests | None |
+| `build`, `ci`, `chore` | Build, CI, housekeeping | None |
+
+Mark a breaking change with `!` after the type (for example `feat!: change the database format`) or with a `BREAKING CHANGE: description` footer. This bumps the major version.
+
+Examples:
+
+```
+feat(calendar): add week view
+fix: restore Chinese fonts in PDF export
+docs: update installation guide
+```
+
+The description can be in Chinese or English. Pull requests are squash merged and **the PR title becomes the commit message on `main`**, so the PR title must follow this format too. CI checks it.
+
+### DCO: sign off your commits
+
+This project uses the [Developer Certificate of Origin (DCO) 1.1](https://developercertificate.org/). There is no Contributor License Agreement (CLA) to sign. The DCO is a short statement that you have the right to submit your contribution and agree to release it under the project's license.
+
+You certify it by adding a `Signed-off-by` line to every commit message. The `-s` flag does this for you:
+
+```bash
+git commit -s -m "fix: calendar does not refresh"
+```
+
+The message will end with:
+
+```
+Signed-off-by: Your Name <you@example.com>
+```
+
+The name and email come from your git configuration (`git config user.name`, `git config user.email`). You can use your GitHub `noreply` address if you prefer not to publish a personal email.
+
+If you forgot to sign off:
+
+```bash
+git commit --amend -s --no-edit          # the last commit only
+git rebase --signoff main                # every commit on your branch
+git push --force-with-lease
+```
+
+CI checks that every commit in a pull request is signed off.
+
+### Database changes and data migration
+
+Users' counseling records are the most important thing TheraNotes holds. Any change to the database schema or data format must include a migration that preserves existing data when users upgrade, and the pull request should explain how you tested the upgrade.
+
+## Releases
+
+Versions follow [Semantic Versioning](https://semver.org/). [release-please](https://github.com/googleapis/release-please) opens a release pull request automatically from the commits on `main`, with the new version number and changelog. A release is created when the maintainer merges it. Contributors do not need to edit version numbers or the changelog by hand.
+
+## License
+
+TheraNotes is released under the [GNU General Public License, version 3 or (at your option) any later version](LICENSE) (SPDX: `GPL-3.0-or-later`). Your contributions are licensed under the same terms.
+
+## Governance
+
+See [GOVERNANCE.md](GOVERNANCE.md) for how decisions are made.

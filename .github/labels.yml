@@ -1,0 +1,96 @@
+# TheraNotes 建議標籤清單 / Suggested labels
+# 這份清單是標籤的參考來源。GitHub 不會自動讀取這個檔案，新增或修改標籤後請同步到倉庫設定。
+# This file is the reference list. GitHub does not read it automatically.
+
+# 類型 / Type
+- name: bug
+  color: d73a4a
+  description: 錯誤或異常行為 / Something isn't working
+- name: enhancement
+  color: a2eeef
+  description: 新功能或改進 / New feature or improvement
+- name: documentation
+  color: 0075ca
+  description: 文件相關 / Documentation
+- name: question
+  color: d876e3
+  description: 提問，通常會轉到 Discussions / Question, usually moved to Discussions
+
+# 狀態 / Status
+- name: needs-triage
+  color: fbca04
+  description: 尚待維護者分類 / Waiting for maintainer triage
+- name: needs-info
+  color: fef2c0
+  description: 需要回報者補充資訊 / More information needed from the reporter
+- name: duplicate
+  color: cfd3d7
+  description: 重複的 Issue 或 PR / Duplicate
+- name: invalid
+  color: e4e669
+  description: 無法重現或不適用 / Not reproducible or not applicable
+- name: wontfix
+  color: ffffff
+  description: 不會處理 / Will not be worked on
+
+# 歡迎貢獻 / Contribution
+- name: good first issue
+  color: 7057ff
+  description: 適合新貢獻者 / Good for newcomers
+- name: help wanted
+  color: 008672
+  description: 歡迎協助 / Extra attention is needed
+
+# 優先序 / Priority
+- name: "priority: high"
+  color: b60205
+  description: 高優先，例如資料遺失或無法啟動 / High priority, e.g. data loss or app will not start
+- name: "priority: low"
+  color: c2e0c6
+  description: 低優先 / Low priority
+
+# 範圍 / Area
+- name: "area: ui"
+  color: 1d76db
+  description: 介面與使用體驗（Svelte）/ UI and UX
+- name: "area: core"
+  color: 5319e7
+  description: 後端邏輯（Rust、Tauri）/ Backend logic
+- name: "area: database"
+  color: 0e8a16
+  description: 資料庫、加密、備份 / Database, encryption, backup
+- name: "area: data-migration"
+  color: b60205
+  description: 資料遷移與版本升級 / Data migration and upgrades
+- name: "area: i18n"
+  color: bfdadc
+  description: 多語系與翻譯 / Internationalization and translation
+- name: "area: build"
+  color: bfd4f2
+  description: 建置、CI、發布、自動更新 / Build, CI, release, updater
+- name: "os: windows"
+  color: ededed
+  description: 僅發生於 Windows / Windows only
+- name: "os: macos"
+  color: ededed
+  description: 僅發生於 macOS / macOS only
+
+# 其他 / Other
+- name: security
+  color: ee0701
+  description: 安全性相關 / Security
+- name: dependencies
+  color: 0366d6
+  description: 相依套件更新 / Dependency updates
+- name: breaking-change
+  color: b60205
+  description: 破壞性變更 / Breaking change
+- name: v2.0
+  color: f9d0c4
+  description: 規劃於 2.0 改版 / Planned for 2.0
+- name: "autorelease: pending"
+  color: ededed
+  description: release-please 自動管理，請勿手動使用 / Managed by release-please
+- name: "autorelease: tagged"
+  color: ededed
+  description: release-please 自動管理，請勿手動使用 / Managed by release-please
