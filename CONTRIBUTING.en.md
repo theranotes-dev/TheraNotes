@@ -121,7 +121,7 @@ Versions follow [Semantic Versioning](https://semver.org/). [release-please](htt
 
 ## License
 
-TheraNotes is released under [GPL-3.0](LICENSE). Your contributions are licensed under the same terms.
+TheraNotes is released under the [GNU General Public License, version 3 or (at your option) any later version](LICENSE) (SPDX: `GPL-3.0-or-later`). Your contributions are licensed under the same terms.
 
 ## Governance
 
