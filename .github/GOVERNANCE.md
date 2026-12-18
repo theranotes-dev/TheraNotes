@@ -20,7 +20,7 @@ TheraNotes 目前採用最精簡的治理方式。
 
 ### 成為維護者
 
-專案日後有持續且穩定貢獻的成員時，維護者會邀請對方加入維護者名單，並更新本文件與 [CODEOWNERS](.github/CODEOWNERS)。
+專案日後有持續且穩定貢獻的成員時，維護者會邀請對方加入維護者名單，並更新本文件與 [CODEOWNERS](CODEOWNERS)。
 
 ### 修改本文件
 
@@ -46,7 +46,7 @@ TheraNotes currently uses a minimal governance model.
 
 ### Becoming a maintainer
 
-When the project has contributors with a sustained record of contributions, the maintainer will invite them to join the maintainer list and update this document and [CODEOWNERS](.github/CODEOWNERS).
+When the project has contributors with a sustained record of contributions, the maintainer will invite them to join the maintainer list and update this document and [CODEOWNERS](CODEOWNERS).
 
 ### Changing this document
 
