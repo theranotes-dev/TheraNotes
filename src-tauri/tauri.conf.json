@@ -1,0 +1,59 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "TheraNotes",
+  "version": "1.6.6",
+  "identifier": "com.orilee.theranotes",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../build"
+  },
+
+  "app": {
+    "windows": [
+      {
+        "fullscreen": false,
+        "maximized": true,
+        "title": "TheraNotes",
+        "width": 800,
+        "height": 600
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "createUpdaterArtifacts": false,
+    "publisher": "Ori_Lee",
+    "copyright": "Copyright © 2025 Ori_Lee and TheraNotes contributors. Licensed under GPL-3.0-or-later.",
+    "license": "GPL-3.0-or-later",
+    "shortDescription": "TheraNotes: 是一款專為心理健康從業人員打造的專業個案紀錄與管理系統",
+    "longDescription": "TheraNotes 是一款專為心理健康從業人員打造的專業個案紀錄與管理系統，提供安全的本機資料儲存、自動儲存功能，以及便捷的諮商紀錄管理。所有資料完全本機儲存，不上傳雲端，使用 SQLCipher 加密保護您的個案資料。",
+    "homepage": "https://theranotes.net/",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "externalBin": [],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "wix": {
+        "language": "zh-TW"
+      },
+      "nsis": {
+        "languages": ["TradChinese"],
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

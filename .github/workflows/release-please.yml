@@ -10,10 +10,26 @@ permissions:
   pull-requests: write
 
 jobs:
+  # release-please 用 GITHUB_TOKEN 建立的 tag 與 Release 不會觸發其他 workflow，
+  # 所以在同一個 workflow 裡直接呼叫建置，並把安裝檔上傳到剛建立的 Release。
+  build:
+    name: Build release installers
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    uses: ./.github/workflows/build.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    permissions:
+      contents: write
+
   release-please:
     runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       - uses: googleapis/release-please-action@v4
+        id: release
         with:
           config-file: .github/release-please-config.json
           manifest-file: .github/.release-please-manifest.json

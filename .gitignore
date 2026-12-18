@@ -1,0 +1,31 @@
+.DS_Store
+node_modules
+/build
+/.svelte-kit
+/package
+.env
+.env.*
+!.env.example
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
+
+# Tauri updater signing keys (IMPORTANT: Never commit private keys!)
+src-tauri/*.key
+*.key
+
+# Rust / Tauri build output
+target/
+src-tauri/target/
+
+# OpenSSL runtime DLLs are supplied at build time (see README), never committed
+*.dll
+
+# Packaged binaries
+*.exe
+*.msi
+*.dmg
+*.zip
+portable-package/
+
+# Local tool settings
+.claude/settings.local.json
