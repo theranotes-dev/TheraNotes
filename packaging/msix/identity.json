@@ -1,0 +1,12 @@
+{
+  "name": "OriLee.TheraNotes",
+  "publisher": "CN=04B3476B-5A23-418C-8765-04621F3B4D29",
+  "publisherId": "65n49tq14e3e8",
+  "publisherDisplayName": "Ori_Lee",
+  "displayName": "TheraNotes - 個人諮商紀錄管理系統",
+  "appDisplayName": "TheraNotes",
+  "description": "TheraNotes 是一款專為心理健康從業人員設計的個人個案管理系統，提供安全的本機資料儲存、自動儲存功能，以及便捷的諮商紀錄管理。",
+  "language": "zh-TW",
+  "minVersion": "10.0.17763.0",
+  "maxVersionTested": "10.0.26100.0"
+}

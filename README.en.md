@@ -116,7 +116,7 @@ Database encryption uses SQLCipher, which needs OpenSSL 3 (64-bit) on Windows. T
 2. Set the `OPENSSL_DIR` environment variable to the install path, for example `C:\Program Files\OpenSSL-Win64`. If the build cannot find `libcrypto.lib`, also set `OPENSSL_LIB_DIR` to the full path of `lib\VC\x64\MD`.
 3. Copy `libcrypto-3-x64.dll` and `libssl-3-x64.dll` from the `bin` folder of the install path into `src-tauri/`. They are bundled into the installer and are listed in `.gitignore`.
 
-macOS and Linux do not need this step. Release installers are built by GitHub Actions. See [.github/workflows/build.yml](.github/workflows/build.yml).
+macOS and Linux do not need this step. Release installers are built by GitHub Actions. See [.github/workflows/build.yml](.github/workflows/build.yml). The Microsoft Store package (MSIX) is produced by the same workflow; see [docs/MICROSOFT_STORE.md](docs/MICROSOFT_STORE.md) (Traditional Chinese).
 
 ---
 

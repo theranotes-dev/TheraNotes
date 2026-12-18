@@ -29,3 +29,7 @@ portable-package/
 
 # Local tool settings
 .claude/settings.local.json
+
+# Microsoft Store packages (built by packaging/msix/build-msix.ps1)
+*.msix
+dist-msix/

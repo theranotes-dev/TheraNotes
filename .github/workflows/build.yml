@@ -5,6 +5,9 @@ name: Build
 #    （release-please 用 GITHUB_TOKEN 建立的 tag 不會觸發其他 workflow，所以不能用 tag push 觸發。）
 # 2. 手動執行（workflow_dispatch），可選擇上傳到既有的 Release。
 # 3. PR 變更建置相關檔案時試建置，確認打包沒有壞掉。
+#
+# Windows 工作另外會包出 Microsoft Store 用的 MSIX，放在這次執行的 Artifacts（TheraNotes-msix），
+# 不會上傳到 Release。上架步驟見 docs/MICROSOFT_STORE.md。
 on:
   workflow_call:
     inputs:
@@ -29,6 +32,7 @@ on:
       - src-tauri/tauri*.conf.json
       - src-tauri/capabilities/**
       - package-lock.json
+      - packaging/msix/**
 
 permissions:
   contents: read
@@ -130,6 +134,44 @@ jobs:
           path: dist-installers/*
           if-no-files-found: error
           retention-days: 14
+
+      # Microsoft Store 用的 MSIX。不需要簽章，上傳到 Partner Center 後由 Microsoft 簽署。
+      # 發布時即使這一步失敗，也不影響安裝檔上傳到 Release。
+      - name: Package MSIX for Microsoft Store (Windows)
+        id: msix
+        if: runner.os == 'Windows'
+        continue-on-error: ${{ inputs.tag != '' }}
+        shell: pwsh
+        run: ./packaging/msix/build-msix.ps1 -Target ${{ matrix.target }} -AllowTestPublisher
+
+      # 試建置時實際安裝並啟動一次，確認 manifest 與套件內容可用。
+      # 僅供參考：runner 環境的問題不應該擋下 PR。
+      - name: Smoke test the MSIX layout (Windows, PR only)
+        if: runner.os == 'Windows' && inputs.tag == '' && steps.msix.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: ./packaging/msix/smoke-test.ps1 -Msix '${{ steps.msix.outputs.msix }}'
+
+      - name: Upload MSIX artifact
+        if: runner.os == 'Windows' && steps.msix.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheraNotes-msix
+          path: dist-msix/*.msix
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Summarize MSIX
+        if: runner.os == 'Windows' && steps.msix.outcome == 'success'
+        shell: pwsh
+        run: |
+          $name = Split-Path '${{ steps.msix.outputs.msix }}' -Leaf
+          @"
+          ### Microsoft Store 套件
+
+          ``$name``（版本 ${{ steps.msix.outputs.version }}）已放在這次執行的 Artifacts：**TheraNotes-msix**。
+          下載後解壓縮，把裡面的 .msix 上傳到 Partner Center。步驟見 docs/MICROSOFT_STORE.md。
+          "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
   publish:
     name: Upload installers to the release
