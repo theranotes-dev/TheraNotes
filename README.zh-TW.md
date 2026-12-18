@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="static/logo.png" alt="TheraNotes Logo" width="120">
+<img src="docs/logo.svg" alt="TheraNotes Logo" width="120">
 
 # TheraNotes
 
@@ -76,6 +76,23 @@ Windows 安裝檔版的資料預設存在 `%APPDATA%\com.orilee.theranotes\`，�
 
 ---
 
+## 支持專案
+
+<div align="center">
+
+**TheraNotes 從一人獨立開發起步，永久免費。**<br>
+如果它對你有幫助，贊助能讓它持續維護。
+
+[![贊助 TheraNotes](https://img.shields.io/badge/%E8%B4%8A%E5%8A%A9%20TheraNotes-C85243?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://portaly.cc/TheraNotes/support)
+[![貢獻者宇宙](https://img.shields.io/badge/%E8%B2%A2%E7%8D%BB%E8%80%85%E5%AE%87%E5%AE%99-2B2B2B?style=for-the-badge)](https://theranotes.net/Contributor/Contributor)
+
+每位贊助者與提交 PR 的貢獻者，都會在貢獻者宇宙裡有一顆星。<br>
+把 TheraNotes 推薦給同事、回報問題，也是很大的幫助。
+
+</div>
+
+---
+
 ## 技術架構
 
 - **前端**：SvelteKit 2 + Svelte 5、TypeScript、Tailwind CSS 3、Vite 6
@@ -119,10 +136,6 @@ macOS 與 Linux 不需要這個步驟。正式發布的安裝檔由 GitHub Actio
 - 安全性漏洞請勿公開回報，請寄信到 [contact@theranotes.net](mailto:contact@theranotes.net)。
 
 **請不要在 Issue、PR、截圖或測試資料中放入任何真實個案資料。**
-
-## 支持專案
-
-TheraNotes 從一人獨立開發起步，永久免費。如果它對你有幫助，歡迎推薦給同事、回報問題，或[贊助支持](https://portaly.cc/TheraNotes/support)。每位贊助者與提交 PR 的貢獻者，都會在[貢獻者宇宙](https://theranotes.net/Contributor/Contributor)裡有一顆星。
 
 ---
 

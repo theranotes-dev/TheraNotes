@@ -6,9 +6,9 @@ TheraNotes itself is licensed under GPL-3.0-or-later (see [LICENSE](../LICENSE))
 
 ## Logo 與應用程式圖示 / Logo and application icons
 
-`static/logo.png`、`static/favicon.png` 與 `src-tauri/icons/` 下的所有圖示都由 TheraNotes 的作者 Ori_Lee 原創設計，各尺寸的圖示檔由 Logo 經 `tauri icon` 指令產生。它們與本專案一同以 GPL-3.0-or-later 釋出。
+`static/logo.png`、`static/favicon.png`、`docs/logo.svg` 與 `src-tauri/icons/` 下的所有圖示都由 TheraNotes 的作者 Ori_Lee 原創設計，各尺寸的圖示檔由 Logo 經 `tauri icon` 指令產生。它們與本專案一同以 GPL-3.0-or-later 釋出。
 
-The logo (`static/logo.png`, `static/favicon.png`) and every icon under `src-tauri/icons/` are original work by Ori_Lee, the author of TheraNotes. The sized icon files are generated from the logo with the `tauri icon` command. They are released under GPL-3.0-or-later together with the project.
+The logo (`static/logo.png`, `static/favicon.png`, `docs/logo.svg`) and every icon under `src-tauri/icons/` are original work by Ori_Lee, the author of TheraNotes. The sized icon files are generated from the logo with the `tauri icon` command. They are released under GPL-3.0-or-later together with the project.
 
 ## 介面圖示 / User interface icons
 

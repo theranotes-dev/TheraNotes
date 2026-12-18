@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="static/logo.png" alt="TheraNotes logo" width="120">
+<img src="docs/logo.svg" alt="TheraNotes logo" width="120">
 
 # TheraNotes
 
@@ -78,6 +78,23 @@ With the Windows installer, data is stored in `%APPDATA%\com.orilee.theranotes\`
 
 ---
 
+## Support the project
+
+<div align="center">
+
+**TheraNotes started as a one-person project and is free forever.**<br>
+If it helps you, sponsoring keeps it maintained.
+
+[![Sponsor TheraNotes](https://img.shields.io/badge/Sponsor%20TheraNotes-C85243?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://portaly.cc/TheraNotes/support)
+[![Contributor Universe](https://img.shields.io/badge/Contributor%20Universe-2B2B2B?style=for-the-badge)](https://theranotes.net/en/Contributor/Contributor)
+
+Every sponsor, and every contributor who submits a pull request, gets a star in the Contributor Universe.<br>
+Recommending TheraNotes to a colleague or reporting a problem helps just as much.
+
+</div>
+
+---
+
 ## Tech stack
 
 - **Frontend**: SvelteKit 2 + Svelte 5, TypeScript, Tailwind CSS 3, Vite 6
@@ -121,10 +138,6 @@ Bug reports, ideas and code contributions are welcome.
 - Please do not report security vulnerabilities in public. Email [contact@theranotes.net](mailto:contact@theranotes.net) instead.
 
 **Never include real client data in issues, pull requests, screenshots or test data.**
-
-## Support the project
-
-TheraNotes started as a one-person project and is free forever. If it helps you, you are welcome to recommend it to colleagues, report problems, or [sponsor the project](https://portaly.cc/TheraNotes/support). Every sponsor, and every contributor who submits a pull request, gets a star in the [Contributor Universe](https://theranotes.net/en/Contributor/Contributor).
 
 ---
 
