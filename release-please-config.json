@@ -17,7 +17,7 @@
         { "type": "fix", "section": "🐛 錯誤修正 Bug Fixes" },
         { "type": "perf", "section": "⚡ 效能改善 Performance" },
         { "type": "revert", "section": "⏪ 還原 Reverts" },
-        { "type": "docs", "section": "📝 文件 Documentation" },
+        { "type": "docs", "section": "📝 文件 Documentation", "hidden": true },
         { "type": "refactor", "section": "♻️ 重構 Refactoring", "hidden": true },
         { "type": "test", "section": "✅ 測試 Tests", "hidden": true },
         { "type": "build", "section": "📦 建置 Build", "hidden": true },
