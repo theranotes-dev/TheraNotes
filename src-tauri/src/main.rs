@@ -1,0 +1,3048 @@
+// Prevents additional console window on Windows in release, DO NOT REMOVE!!
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use tauri::{AppHandle, Manager, State};
+use rusqlite::Connection;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use serde::{Deserialize, Serialize};
+use chrono::Local;
+
+mod migrations;
+
+// --- v2.1 資料結構定義 (新增 case_status，v7 新增大量欄位) ---
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+struct Case {
+    id: i64,
+    client_id: String,
+    name: String,
+    gender: String,
+    birth_date: String,
+    identifier_no: String,
+
+    // 聯絡方式
+    phone: Option<String>,
+    email: Option<String>,
+    address: Option<String>,
+
+    // 個案管理
+    risk_level: Option<String>,
+    report_status: Option<String>,
+    case_status: String,
+    case_manager: Option<String>,
+    case_open_date: Option<String>,
+    case_close_date: Option<String>,
+    case_close_reason: Option<String>,
+    case_source: Option<String>,
+
+    // 晤談資訊
+    is_recorded: i64,
+    recurr_day_of_week: Option<i64>,
+    recurr_start_time: Option<String>,
+    is_flexible_time: i64, // 0: 固定時間, 1: 不固定時間
+    counseling_location: Option<String>,
+
+    // 緊急聯絡人
+    emergency_contact_name: Option<String>,
+    emergency_contact_relation: Option<String>,
+    emergency_contact_phone: Option<String>,
+
+    // 專業背景
+    occupation: Option<String>,
+    education_level: Option<String>,
+    department: Option<String>,
+
+    // 家庭背景
+    family_situation: Option<String>,
+    family_genogram: Option<String>,
+
+    // 服務資訊
+    service_plan: Option<String>,
+
+    // 臨床資訊
+    case_conceptualization: Option<String>,
+    psychiatric_diagnosis: Option<String>,
+    medication: Option<String>,
+    medical_history: Option<String>,
+
+    // 相關人員
+    related_person_name: Option<String>,
+    related_person_role: Option<String>,
+    professional_contact: Option<String>,
+
+    // 其他資訊
+    case_tags: Option<String>,  // JSON 陣列
+    remarks: Option<String>,
+    attachment_1: Option<String>,
+    attachment_2: Option<String>,
+    attachment_3: Option<String>,
+
+    // 統計資訊
+    #[serde(skip_serializing_if = "Option::is_none")]
+    leave_count: Option<i64>,
+
+    created_at: String,
+}
+
+// --- 諮商紀錄資料結構 ---
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+struct Session {
+    id: i64,
+    case_id: i64,
+    session_date: String,
+    session_time: Option<String>, // 新增：諮商時間
+    title: Option<String>,
+    notes: Option<String>,
+    psychologist_notes: Option<String>,
+    created_at: String,
+}
+
+// --- 預約資料結構 ---
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+struct Appointment {
+    id: i64,
+    case_id: i64,
+    appointment_date: String,
+    appointment_time: String,
+    duration: i64,
+    status: String, // "scheduled", "cancelled", "completed"
+    is_from_recurring: i64, // 0 or 1
+    notes: Option<String>,
+    created_at: String,
+    updated_at: String,
+}
+
+pub struct DbPath(pub Mutex<PathBuf>);
+pub struct DbConnection(pub Mutex<Option<Connection>>);
+
+// --- 設定檔結構 ---
+#[derive(Serialize, Deserialize, Clone)]
+struct AppSettings {
+    custom_db_dir: Option<String>,  // 儲存資料夾路徑，而非檔案路徑
+    donation_prompt_shown: Option<bool>,  // 是否已顯示過贊助提示
+}
+
+// --- UI 狀態結構 ---
+#[derive(Serialize, Deserialize, Clone, Default)]
+struct UiState {
+    view_mode: Option<String>,  // 'list' 或 'calendar'
+    is_form_visible: Option<bool>,  // 新增個案表單是否展開
+}
+
+// --- 備份設定結構 ---
+#[derive(Serialize, Deserialize, Clone)]
+struct BackupSettings {
+    enabled: bool,
+    backup_dir: Option<String>,
+    frequency: String,  // "daily", "weekly", "on_startup", "on_exit"
+    keep_days: u32,     // 保留天數
+    last_backup_time: Option<String>,
+}
+
+// --- 欄位可見性設定結構 (v1.6.0) ---
+#[derive(Serialize, Deserialize, Clone)]
+struct FieldVisibilitySettings {
+    // 基本資訊（client_id, name 永遠顯示，不在此配置）
+    show_gender: bool,
+    show_birth_date: bool,
+    show_identifier_no: bool,
+
+    // 聯絡方式
+    show_phone: bool,
+    show_email: bool,
+    show_address: bool,
+
+    // 個案管理
+    show_risk_level: bool,
+    show_report_status: bool,
+    show_case_status: bool,
+    show_case_manager: bool,
+    show_case_open_date: bool,
+    show_case_close_date: bool,
+    show_case_close_reason: bool,
+    show_case_source: bool,
+    show_leave_count: bool,
+
+    // 晤談資訊
+    show_is_recorded: bool,
+    show_recurr_day_of_week: bool,
+    show_recurr_start_time: bool,
+    show_is_flexible_time: bool,
+    show_counseling_location: bool,
+
+    // 緊急聯絡人
+    show_emergency_contact_name: bool,
+    show_emergency_contact_relation: bool,
+    show_emergency_contact_phone: bool,
+
+    // 專業背景
+    show_occupation: bool,
+    show_education_level: bool,
+    show_department: bool,
+
+    // 家庭背景
+    show_family_situation: bool,
+    show_family_genogram: bool,
+
+    // 服務資訊
+    show_service_plan: bool,
+
+    // 臨床資訊
+    show_case_conceptualization: bool,
+    show_psychiatric_diagnosis: bool,
+    show_medication: bool,
+    show_medical_history: bool,
+
+    // 相關人員
+    show_related_person_name: bool,
+    show_related_person_role: bool,
+    show_professional_contact: bool,
+
+    // 其他資訊
+    show_case_tags: bool,
+    show_remarks: bool,
+    show_attachment_1: bool,
+    show_attachment_2: bool,
+    show_attachment_3: bool,
+}
+
+impl Default for FieldVisibilitySettings {
+    fn default() -> Self {
+        Self {
+            // 基本資訊 - 預設顯示
+            show_gender: true, // 性別
+            show_birth_date: true, // 出生日期
+            show_identifier_no: true, // 身分證字號
+
+            // 聯絡方式 - 預設不顯示
+            show_phone: false, // 電話
+            show_email: false, // 電子郵件
+            show_address: false, // 地址
+
+            // 個案管理
+            show_risk_level: true, // 危機程度
+            show_report_status: true, // 通報狀態
+            show_case_status: true, // 個案狀態
+            show_case_manager: true, // 個管
+            show_case_open_date: false, // 開案日期 預設不顯示
+            show_case_close_date: false,  // 結案日期 預設不顯示（未結案時用不到）
+            show_case_close_reason: false, // 結案原因 預設不顯示
+            show_case_source: false, // 個案來源 預設不顯示
+            show_leave_count: true, // 請假次數 預設顯示
+
+            // 晤談資訊 - 預設顯示
+            show_is_recorded: true, // 是否錄音
+            show_recurr_day_of_week: true, // 固定晤談日
+            show_recurr_start_time: true, // 固定晤談時間
+            show_is_flexible_time: true, // 不固定時段的標記
+            show_counseling_location: true, // 晤談地點
+
+            // 緊急聯絡人 - 預設不顯示
+            show_emergency_contact_name: false, // 緊急聯絡人姓名
+            show_emergency_contact_relation: false, // 與緊急聯絡人關係
+            show_emergency_contact_phone: false, // 緊急聯絡人電話
+
+            // 專業背景 - 預設不顯示
+            show_occupation: false, // 職業
+            show_education_level: false, // 教育程度
+            show_department: true, // 系級 - 預設顯示
+
+            // 家庭背景
+            show_family_situation: true, // 家庭現況 - 預設顯示
+            show_family_genogram: false, // 家庭圖 - 預設不顯示（與其他附件一致）
+
+            // 服務資訊 - 預設不顯示
+            show_service_plan: false, // 使用方案
+
+            // 臨床資訊 - 預設部分顯示
+            show_case_conceptualization: true, // 個案概念化
+            show_psychiatric_diagnosis: true, // 身心科診斷
+            show_medication: true, // 目前用藥
+            show_medical_history: false,  // 過去病史 預設不顯示
+
+            // 相關人員 - 預設不顯示
+            show_related_person_name: false,  // 預設不顯示
+            show_related_person_role: false,   // 預設不顯示
+            show_professional_contact: false,  // 預設不顯示
+
+            // 其他資訊 - 預設部分顯示
+            show_case_tags: true,
+            show_remarks: true,
+            show_attachment_1: false,  // 預設不顯示
+            show_attachment_2: false,  // 預設不顯示
+            show_attachment_3: false,  // 預設不顯示
+        }
+    }
+}
+
+
+// --- 輔助函式：設定檔管理 ---
+fn get_settings_path(app_handle: &AppHandle) -> PathBuf {
+    let config_dir = app_handle.path().app_config_dir().unwrap();
+    if !config_dir.exists() {
+        fs::create_dir_all(&config_dir).expect("無法建立設定資料夾");
+    }
+    config_dir.join("settings.json")
+}
+
+// 取得資料目錄中的檔案路徑（與 .db 檔案同目錄）
+fn get_data_file_path(app_handle: &AppHandle, filename: &str) -> PathBuf {
+    let data_dir = get_data_dir(app_handle);
+    data_dir.join(filename)
+}
+
+// 取得 system 資料夾路徑（用於存放系統設定檔）
+fn get_system_dir(app_handle: &AppHandle) -> PathBuf {
+    let data_dir = get_data_dir(app_handle);
+    let system_dir = data_dir.join("system");
+
+    // 自動建立 system 資料夾（如果不存在）
+    if !system_dir.exists() {
+        fs::create_dir_all(&system_dir).expect("無法建立 system 資料夾");
+    }
+
+    system_dir
+}
+
+// 載入 UI 狀態
+fn load_ui_state(app_handle: &AppHandle) -> UiState {
+    let system_dir = get_system_dir(app_handle);
+    let ui_state_path = system_dir.join("ui_state.json");
+
+    if ui_state_path.exists() {
+        let content = fs::read_to_string(&ui_state_path).unwrap_or_default();
+        serde_json::from_str(&content).unwrap_or_default()
+    } else {
+        UiState::default()
+    }
+}
+
+// 儲存 UI 狀態
+fn save_ui_state(app_handle: &AppHandle, state: &UiState) -> Result<(), String> {
+    let system_dir = get_system_dir(app_handle);
+    let ui_state_path = system_dir.join("ui_state.json");
+
+    let content = serde_json::to_string_pretty(state).map_err(|e| e.to_string())?;
+    fs::write(&ui_state_path, content).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// 載入備份設定
+fn load_backup_settings(app_handle: &AppHandle) -> BackupSettings {
+    let system_dir = get_system_dir(app_handle);
+    let settings_path = system_dir.join("backup_settings.json");
+
+    if settings_path.exists() {
+        let content = fs::read_to_string(&settings_path).unwrap_or_default();
+        serde_json::from_str(&content).unwrap_or(BackupSettings {
+            enabled: false,
+            backup_dir: None,
+            frequency: "weekly".to_string(),
+            keep_days: 7,
+            last_backup_time: None,
+        })
+    } else {
+        BackupSettings {
+            enabled: false,
+            backup_dir: None,
+            frequency: "weekly".to_string(),
+            keep_days: 7,
+            last_backup_time: None,
+        }
+    }
+}
+
+// 儲存備份設定
+fn save_backup_settings_file(app_handle: &AppHandle, settings: &BackupSettings) -> Result<(), String> {
+    let system_dir = get_system_dir(app_handle);
+    let settings_path = system_dir.join("backup_settings.json");
+
+    let content = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    fs::write(&settings_path, content).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// 載入欄位可見性設定 (v1.6.0)
+fn load_field_visibility_settings(app_handle: &AppHandle) -> FieldVisibilitySettings {
+    let system_dir = get_system_dir(app_handle);
+    let field_visibility_path = system_dir.join("field_visibility.json");
+
+    if field_visibility_path.exists() {
+        let content = fs::read_to_string(&field_visibility_path).unwrap_or_default();
+        serde_json::from_str(&content).unwrap_or_default()
+    } else {
+        FieldVisibilitySettings::default()
+    }
+}
+
+// 儲存欄位可見性設定 (v1.6.0)
+fn save_field_visibility_settings_file(app_handle: &AppHandle, settings: &FieldVisibilitySettings) -> Result<(), String> {
+    let system_dir = get_system_dir(app_handle);
+    let field_visibility_path = system_dir.join("field_visibility.json");
+
+    let content = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    fs::write(&field_visibility_path, content).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn load_settings(app_handle: &AppHandle) -> AppSettings {
+    let settings_path = get_settings_path(app_handle);
+    if settings_path.exists() {
+        let content = fs::read_to_string(&settings_path).unwrap_or_default();
+        serde_json::from_str(&content).unwrap_or(AppSettings {
+            custom_db_dir: None,
+            donation_prompt_shown: None
+        })
+    } else {
+        AppSettings {
+            custom_db_dir: None,
+            donation_prompt_shown: None
+        }
+    }
+}
+
+fn save_settings(app_handle: &AppHandle, settings: &AppSettings) -> Result<(), String> {
+    let settings_path = get_settings_path(app_handle);
+    let content = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    fs::write(&settings_path, content).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// 自動遷移舊配置檔到 system 資料夾
+fn migrate_config_files_to_system(app_handle: &AppHandle) {
+    let data_dir = get_data_dir(app_handle);
+    let system_dir = get_system_dir(app_handle);
+
+    // 要遷移的檔案列表：(舊路徑來源函式, 檔案名稱)
+    let files_to_migrate = vec![
+        ("ui_state.json", data_dir.join("ui_state.json")),
+        ("backup_settings.json", data_dir.join("backup_settings.json")),
+    ];
+
+    // 遷移從資料目錄根目錄的檔案
+    for (filename, old_path) in files_to_migrate {
+        let new_path = system_dir.join(filename);
+
+        // 如果舊位置有檔案，且新位置沒有，則遷移
+        if old_path.exists() && !new_path.exists() {
+            if let Err(e) = fs::copy(&old_path, &new_path) {
+                eprintln!("遷移 {} 失敗: {}", filename, e);
+            } else {
+                println!("已遷移 {} 到 system 資料夾", filename);
+                // 遷移成功後，可選擇刪除舊檔案或保留作為備份
+                // 這裡選擇保留舊檔案作為備份
+            }
+        }
+    }
+
+    // 遷移 field_visibility.json（從安裝路徑的 config_dir）
+    let settings_path = get_settings_path(app_handle);
+    let config_dir = settings_path.parent().unwrap();
+    let old_field_visibility = config_dir.join("field_visibility.json");
+    let new_field_visibility = system_dir.join("field_visibility.json");
+
+    if old_field_visibility.exists() && !new_field_visibility.exists() {
+        if let Err(e) = fs::copy(&old_field_visibility, &new_field_visibility) {
+            eprintln!("遷移 field_visibility.json 失敗: {}", e);
+        } else {
+            println!("已遷移 field_visibility.json 到 system 資料夾");
+            // 保留舊檔案作為備份
+        }
+    }
+}
+
+// --- Tauri Commands ---
+
+#[tauri::command]
+fn unlock_database(password: String, db_path: State<DbPath>, db_conn: State<DbConnection>, create_if_not_exists: Option<bool>) -> Result<(), String> {
+    let current_path = db_path.0.lock().unwrap().clone();
+
+    // 檢查資料庫檔案是否存在
+    let db_exists = current_path.exists();
+    let should_create = create_if_not_exists.unwrap_or(false);
+
+    // 如果檔案不存在且不允許創建,返回錯誤
+    if !db_exists && !should_create {
+        return Err("DB_FILE_NOT_FOUND".to_string());
+    }
+
+    let conn = Connection::open(&current_path).map_err(|e| e.to_string())?;
+    conn.pragma_update(None, "key", &password).map_err(|e| e.to_string())?;
+
+    // 如果是新創建的資料庫,需要驗證密碼是否設定成功
+    conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(())).map_err(|e| {
+        if e.to_string().contains("unauthorized") || e.to_string().contains("file is not a database") {
+            if db_exists {
+                "資料庫密碼錯誤或檔案已損毀".to_string()
+            } else {
+                "密碼設定失敗".to_string()
+            }
+        } else {
+            e.to_string()
+        }
+    })?;
+
+    if db_exists {
+        println!("密碼驗證成功。");
+    } else {
+        println!("新資料庫創建成功。");
+    }
+
+    // 執行資料庫遷移 (自動升級到最新版本)
+    migrations::run_migrations(&conn).map_err(|e| {
+        format!("資料庫遷移失敗: {}", e)
+    })?;
+    println!("資料庫遷移檢查完成！");
+    
+    *db_conn.0.lock().unwrap() = Some(conn);
+    println!("資料庫連線已存入全域狀態。");
+
+    Ok(())
+}
+
+#[tauri::command]
+fn list_cases(db_conn: State<DbConnection>) -> Result<Vec<Case>, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    // [修改] 明確列出所有要查詢的欄位，這是一個好習慣
+    let mut stmt = conn.prepare("
+        SELECT
+            id, client_id, name, gender, birth_date, identifier_no,
+            phone, email, address,
+            risk_level, report_status, case_status, case_manager,
+            case_open_date, case_close_date, case_close_reason, case_source,
+            is_recorded, recurr_day_of_week, recurr_start_time, is_flexible_time,
+            counseling_location,
+            emergency_contact_name, emergency_contact_relation, emergency_contact_phone,
+            occupation, education_level, department,
+            family_situation, family_genogram,
+            service_plan,
+            case_conceptualization, psychiatric_diagnosis, medication, medical_history,
+            related_person_name, related_person_role, professional_contact,
+            case_tags, remarks, attachment_1, attachment_2, attachment_3,
+            created_at
+        FROM cases ORDER BY created_at DESC
+    ").map_err(|e| e.to_string())?;
+
+    let cases_iter = stmt.query_map([], |row| {
+        Ok(Case {
+            id: row.get(0)?,
+            client_id: row.get(1)?,
+            name: row.get(2)?,
+            gender: row.get(3)?,
+            birth_date: row.get(4)?,
+            identifier_no: row.get(5)?,
+            phone: row.get(6)?,
+            email: row.get(7)?,
+            address: row.get(8)?,
+            risk_level: row.get(9)?,
+            report_status: row.get(10)?,
+            case_status: row.get(11)?,
+            case_manager: row.get(12)?,
+            case_open_date: row.get(13)?,
+            case_close_date: row.get(14)?,
+            case_close_reason: row.get(15)?,
+            case_source: row.get(16)?,
+            is_recorded: row.get(17)?,
+            recurr_day_of_week: row.get(18)?,
+            recurr_start_time: row.get(19)?,
+            is_flexible_time: row.get(20)?,
+            counseling_location: row.get(21)?,
+            emergency_contact_name: row.get(22)?,
+            emergency_contact_relation: row.get(23)?,
+            emergency_contact_phone: row.get(24)?,
+            occupation: row.get(25)?,
+            education_level: row.get(26)?,
+            department: row.get(27)?,
+            family_situation: row.get(28)?,
+            family_genogram: row.get(29)?,
+            service_plan: row.get(30)?,
+            case_conceptualization: row.get(31)?,
+            psychiatric_diagnosis: row.get(32)?,
+            medication: row.get(33)?,
+            medical_history: row.get(34)?,
+            related_person_name: row.get(35)?,
+            related_person_role: row.get(36)?,
+            professional_contact: row.get(37)?,
+            case_tags: row.get(38)?,
+            remarks: row.get(39)?,
+            attachment_1: row.get(40)?,
+            attachment_2: row.get(41)?,
+            attachment_3: row.get(42)?,
+            leave_count: None, // 在 list_cases 中不計算請假次數以提升效能
+            created_at: row.get(43)?,
+        })
+    }).map_err(|e| e.to_string())?;
+
+    let mut cases = Vec::new();
+    for case_result in cases_iter {
+        cases.push(case_result.map_err(|e| e.to_string())?);
+    }
+
+    Ok(cases)
+}
+
+#[tauri::command]
+fn get_case_details(id: i64, db_conn: State<DbConnection>) -> Result<Case, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    let mut stmt = conn.prepare("
+        SELECT
+            id, client_id, name, gender, birth_date, identifier_no,
+            phone, email, address,
+            risk_level, report_status, case_status, case_manager,
+            case_open_date, case_close_date, case_close_reason, case_source,
+            is_recorded, recurr_day_of_week, recurr_start_time, is_flexible_time,
+            counseling_location,
+            emergency_contact_name, emergency_contact_relation, emergency_contact_phone,
+            occupation, education_level, department,
+            family_situation, family_genogram,
+            service_plan,
+            case_conceptualization, psychiatric_diagnosis, medication, medical_history,
+            related_person_name, related_person_role, professional_contact,
+            case_tags, remarks, attachment_1, attachment_2, attachment_3,
+            created_at
+        FROM cases WHERE id = ?1
+    ").map_err(|e| e.to_string())?;
+
+    let mut case = stmt.query_row([id], |row| {
+        Ok(Case {
+            id: row.get(0)?,
+            client_id: row.get(1)?,
+            name: row.get(2)?,
+            gender: row.get(3)?,
+            birth_date: row.get(4)?,
+            identifier_no: row.get(5)?,
+            phone: row.get(6)?,
+            email: row.get(7)?,
+            address: row.get(8)?,
+            risk_level: row.get(9)?,
+            report_status: row.get(10)?,
+            case_status: row.get(11)?,
+            case_manager: row.get(12)?,
+            case_open_date: row.get(13)?,
+            case_close_date: row.get(14)?,
+            case_close_reason: row.get(15)?,
+            case_source: row.get(16)?,
+            is_recorded: row.get(17)?,
+            recurr_day_of_week: row.get(18)?,
+            recurr_start_time: row.get(19)?,
+            is_flexible_time: row.get(20)?,
+            counseling_location: row.get(21)?,
+            emergency_contact_name: row.get(22)?,
+            emergency_contact_relation: row.get(23)?,
+            emergency_contact_phone: row.get(24)?,
+            occupation: row.get(25)?,
+            education_level: row.get(26)?,
+            department: row.get(27)?,
+            family_situation: row.get(28)?,
+            family_genogram: row.get(29)?,
+            service_plan: row.get(30)?,
+            case_conceptualization: row.get(31)?,
+            psychiatric_diagnosis: row.get(32)?,
+            medication: row.get(33)?,
+            medical_history: row.get(34)?,
+            related_person_name: row.get(35)?,
+            related_person_role: row.get(36)?,
+            professional_contact: row.get(37)?,
+            case_tags: row.get(38)?,
+            remarks: row.get(39)?,
+            attachment_1: row.get(40)?,
+            attachment_2: row.get(41)?,
+            attachment_3: row.get(42)?,
+            leave_count: None, // 將在下方計算
+            created_at: row.get(43)?,
+        })
+    }).map_err(|e| e.to_string())?;
+
+    // 計算請假次數（status = 'cancelled' 的預約記錄）
+    let leave_count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM appointments WHERE case_id = ?1 AND status = 'cancelled'",
+        [id],
+        |row| row.get(0)
+    ).unwrap_or(0);
+
+    case.leave_count = Some(leave_count);
+
+    Ok(case)
+}
+
+#[tauri::command]
+fn update_case(case_data: Case, db_conn: State<DbConnection>) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    conn.execute(
+        "UPDATE cases SET
+            client_id = ?1, name = ?2, gender = ?3, birth_date = ?4, identifier_no = ?5,
+            phone = ?6, email = ?7, address = ?8,
+            risk_level = ?9, report_status = ?10, case_status = ?11,
+            case_manager = ?12, case_open_date = ?13, case_close_date = ?14,
+            case_close_reason = ?15, case_source = ?16,
+            is_recorded = ?17, recurr_day_of_week = ?18,
+            recurr_start_time = ?19, is_flexible_time = ?20, counseling_location = ?21,
+            emergency_contact_name = ?22, emergency_contact_relation = ?23, emergency_contact_phone = ?24,
+            occupation = ?25, education_level = ?26, department = ?27,
+            family_situation = ?28, family_genogram = ?29,
+            service_plan = ?30,
+            case_conceptualization = ?31, psychiatric_diagnosis = ?32, medication = ?33, medical_history = ?34,
+            related_person_name = ?35, related_person_role = ?36, professional_contact = ?37,
+            case_tags = ?38, remarks = ?39, attachment_1 = ?40, attachment_2 = ?41, attachment_3 = ?42
+         WHERE id = ?43",
+        rusqlite::params![
+            case_data.client_id, case_data.name, case_data.gender, case_data.birth_date,
+            case_data.identifier_no,
+            case_data.phone, case_data.email, case_data.address,
+            case_data.risk_level, case_data.report_status, case_data.case_status,
+            case_data.case_manager, case_data.case_open_date, case_data.case_close_date,
+            case_data.case_close_reason, case_data.case_source,
+            case_data.is_recorded, case_data.recurr_day_of_week, case_data.recurr_start_time,
+            case_data.is_flexible_time, case_data.counseling_location,
+            case_data.emergency_contact_name, case_data.emergency_contact_relation, case_data.emergency_contact_phone,
+            case_data.occupation, case_data.education_level, case_data.department,
+            case_data.family_situation, case_data.family_genogram,
+            case_data.service_plan,
+            case_data.case_conceptualization, case_data.psychiatric_diagnosis, case_data.medication, case_data.medical_history,
+            case_data.related_person_name, case_data.related_person_role, case_data.professional_contact,
+            case_data.case_tags, case_data.remarks, case_data.attachment_1, case_data.attachment_2, case_data.attachment_3,
+            case_data.id
+        ],
+    ).map_err(|e| e.to_string())?;
+
+    println!("成功更新個案: {}", case_data.name);
+    Ok(())
+}
+
+#[tauri::command]
+fn add_case(
+    // 基本資訊
+    client_id: String,
+    name: String,
+    gender: String,
+    birth_date: String,
+    identifier_no: String,
+    // 聯絡方式
+    phone: Option<String>,
+    email: Option<String>,
+    address: Option<String>,
+    // 個案管理
+    risk_level: Option<String>,
+    report_status: Option<String>,
+    case_status: String,
+    case_manager: Option<String>,
+    case_open_date: Option<String>,
+    case_close_date: Option<String>,
+    case_close_reason: Option<String>,
+    case_source: Option<String>,
+    // 晤談資訊
+    is_recorded: bool,
+    recurr_day_of_week: Option<i64>,
+    recurr_start_time: Option<String>,
+    is_flexible_time: bool,
+    counseling_location: Option<String>,
+    // 緊急聯絡人
+    emergency_contact_name: Option<String>,
+    emergency_contact_relation: Option<String>,
+    emergency_contact_phone: Option<String>,
+    // 專業背景
+    occupation: Option<String>,
+    education_level: Option<String>,
+    department: Option<String>,
+    // 家庭背景
+    family_situation: Option<String>,
+    family_genogram: Option<String>,
+    // 服務資訊
+    service_plan: Option<String>,
+    // 臨床資訊
+    case_conceptualization: Option<String>,
+    psychiatric_diagnosis: Option<String>,
+    medication: Option<String>,
+    medical_history: Option<String>,
+    // 相關人員
+    related_person_name: Option<String>,
+    related_person_role: Option<String>,
+    professional_contact: Option<String>,
+    // 其他資訊
+    case_tags: Option<String>,
+    remarks: Option<String>,
+    attachment_1: Option<String>,
+    attachment_2: Option<String>,
+    attachment_3: Option<String>,
+    // State
+    db_conn: State<DbConnection>
+) -> Result<(), String> {
+
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    conn.execute(
+        "INSERT INTO cases (
+            client_id, name, gender, birth_date, identifier_no,
+            phone, email, address,
+            risk_level, report_status, case_status, case_manager,
+            case_open_date, case_close_date, case_close_reason, case_source,
+            is_recorded, recurr_day_of_week, recurr_start_time, is_flexible_time,
+            counseling_location,
+            emergency_contact_name, emergency_contact_relation, emergency_contact_phone,
+            occupation, education_level, department,
+            family_situation, family_genogram,
+            service_plan,
+            case_conceptualization, psychiatric_diagnosis, medication, medical_history,
+            related_person_name, related_person_role, professional_contact,
+            case_tags, remarks, attachment_1, attachment_2, attachment_3
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42)",
+        rusqlite::params![
+            client_id, name, gender, birth_date, identifier_no,
+            phone, email, address,
+            risk_level, report_status, case_status, case_manager,
+            case_open_date, case_close_date, case_close_reason, case_source,
+            is_recorded, recurr_day_of_week, recurr_start_time, is_flexible_time,
+            counseling_location,
+            emergency_contact_name, emergency_contact_relation, emergency_contact_phone,
+            occupation, education_level, department,
+            family_situation, family_genogram,
+            service_plan,
+            case_conceptualization, psychiatric_diagnosis, medication, medical_history,
+            related_person_name, related_person_role, professional_contact,
+            case_tags, remarks, attachment_1, attachment_2, attachment_3
+        ],
+    ).map_err(|e| e.to_string())?;
+
+    println!("成功新增個案: {}", name);
+    Ok(())
+}
+
+#[tauri::command]
+fn delete_case(id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    // 先刪除關聯的諮商紀錄
+    conn.execute("DELETE FROM sessions WHERE case_id = ?1", rusqlite::params![id])
+        .map_err(|e| e.to_string())?;
+
+    // 再刪除個案本身
+    let rows_affected = conn.execute("DELETE FROM cases WHERE id = ?1", rusqlite::params![id])
+        .map_err(|e| e.to_string())?;
+
+    if rows_affected == 0 {
+        return Err("找不到指定的個案".to_string());
+    }
+
+    println!("成功刪除個案 ID: {}", id);
+    Ok(())
+}
+
+// --- 諮商紀錄 CRUD Commands ---
+
+#[tauri::command]
+fn add_session(
+    case_id: i64,
+    session_date: String,
+    session_time: String,
+    title: String,
+    notes: String,
+    psychologist_notes: String,
+    db_conn: State<DbConnection>
+) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    conn.execute(
+        "INSERT INTO sessions (case_id, session_date, session_time, title, notes, psychologist_notes)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        rusqlite::params![case_id, session_date, session_time, title, notes, psychologist_notes],
+    ).map_err(|e| e.to_string())?;
+
+    println!("成功新增諮商紀錄，個案 ID: {}", case_id);
+    Ok(())
+}
+
+#[tauri::command]
+fn list_sessions(case_id: i64, db_conn: State<DbConnection>) -> Result<Vec<Session>, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    let mut stmt = conn.prepare(
+        "SELECT id, case_id, session_date, session_time, title, notes, psychologist_notes, created_at
+         FROM sessions WHERE case_id = ?1 ORDER BY session_date DESC"
+    ).map_err(|e| e.to_string())?;
+
+    let sessions_iter = stmt.query_map([case_id], |row| {
+        Ok(Session {
+            id: row.get(0)?,
+            case_id: row.get(1)?,
+            session_date: row.get(2)?,
+            session_time: row.get(3)?,
+            title: row.get(4)?,
+            notes: row.get(5)?,
+            psychologist_notes: row.get(6)?,
+            created_at: row.get(7)?,
+        })
+    }).map_err(|e| e.to_string())?;
+
+    let mut sessions = Vec::new();
+    for session_result in sessions_iter {
+        sessions.push(session_result.map_err(|e| e.to_string())?);
+    }
+
+    Ok(sessions)
+}
+
+#[tauri::command]
+fn get_session_details(id: i64, db_conn: State<DbConnection>) -> Result<Session, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    let session = conn.query_row(
+        "SELECT id, case_id, session_date, session_time, title, notes, psychologist_notes, created_at
+         FROM sessions WHERE id = ?1",
+        [id],
+        |row| {
+            Ok(Session {
+                id: row.get(0)?,
+                case_id: row.get(1)?,
+                session_date: row.get(2)?,
+                session_time: row.get(3)?,
+                title: row.get(4)?,
+                notes: row.get(5)?,
+                psychologist_notes: row.get(6)?,
+                created_at: row.get(7)?,
+            })
+        }
+    ).map_err(|e| e.to_string())?;
+
+    Ok(session)
+}
+
+#[tauri::command]
+fn update_session(session_data: Session, db_conn: State<DbConnection>) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    conn.execute(
+        "UPDATE sessions SET session_date = ?1, session_time = ?2, title = ?3, notes = ?4, psychologist_notes = ?5
+         WHERE id = ?6",
+        rusqlite::params![
+            session_data.session_date,
+            session_data.session_time,
+            session_data.title,
+            session_data.notes,
+            session_data.psychologist_notes,
+            session_data.id
+        ],
+    ).map_err(|e| e.to_string())?;
+
+    println!("成功更新諮商紀錄 ID: {}", session_data.id);
+    Ok(())
+}
+
+#[tauri::command]
+fn delete_session(id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    let rows_affected = conn.execute("DELETE FROM sessions WHERE id = ?1", rusqlite::params![id])
+        .map_err(|e| e.to_string())?;
+
+    if rows_affected == 0 {
+        return Err("找不到指定的諮商紀錄".to_string());
+    }
+
+    println!("成功刪除諮商紀錄 ID: {}", id);
+    Ok(())
+}
+
+// --- 預約管理 CRUD Commands ---
+
+#[tauri::command]
+fn add_appointment(
+    case_id: i64,
+    appointment_date: String,
+    appointment_time: String,
+    duration: i64,
+    status: String,
+    is_from_recurring: bool,
+    notes: String,
+    db_conn: State<DbConnection>
+) -> Result<i64, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    conn.execute(
+        "INSERT INTO appointments (case_id, appointment_date, appointment_time, duration, status, is_from_recurring, notes)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        rusqlite::params![
+            case_id,
+            appointment_date,
+            appointment_time,
+            duration,
+            status,
+            is_from_recurring as i64,
+            notes
+        ],
+    ).map_err(|e| e.to_string())?;
+
+    let appointment_id = conn.last_insert_rowid();
+    println!("成功新增預約，個案 ID: {}, 預約 ID: {}", case_id, appointment_id);
+    Ok(appointment_id)
+}
+
+#[tauri::command]
+fn list_appointments_by_date_range(
+    start_date: String,
+    end_date: String,
+    db_conn: State<DbConnection>
+) -> Result<Vec<Appointment>, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    let mut stmt = conn.prepare(
+        "SELECT id, case_id, appointment_date, appointment_time, duration, status,
+                is_from_recurring, notes, created_at, updated_at
+         FROM appointments
+         WHERE appointment_date BETWEEN ?1 AND ?2
+         ORDER BY appointment_date, appointment_time"
+    ).map_err(|e| e.to_string())?;
+
+    let appointments_iter = stmt.query_map([&start_date, &end_date], |row| {
+        Ok(Appointment {
+            id: row.get(0)?,
+            case_id: row.get(1)?,
+            appointment_date: row.get(2)?,
+            appointment_time: row.get(3)?,
+            duration: row.get(4)?,
+            status: row.get(5)?,
+            is_from_recurring: row.get(6)?,
+            notes: row.get(7)?,
+            created_at: row.get(8)?,
+            updated_at: row.get(9)?,
+        })
+    }).map_err(|e| e.to_string())?;
+
+    let mut appointments = Vec::new();
+    for appointment_result in appointments_iter {
+        appointments.push(appointment_result.map_err(|e| e.to_string())?);
+    }
+
+    Ok(appointments)
+}
+
+#[tauri::command]
+fn get_case_appointments(
+    case_id: i64,
+    db_conn: State<DbConnection>
+) -> Result<Vec<Appointment>, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    let mut stmt = conn.prepare(
+        "SELECT id, case_id, appointment_date, appointment_time, duration, status,
+                is_from_recurring, notes, created_at, updated_at
+         FROM appointments
+         WHERE case_id = ?1
+         ORDER BY appointment_date DESC, appointment_time DESC"
+    ).map_err(|e| e.to_string())?;
+
+    let appointments_iter = stmt.query_map([case_id], |row| {
+        Ok(Appointment {
+            id: row.get(0)?,
+            case_id: row.get(1)?,
+            appointment_date: row.get(2)?,
+            appointment_time: row.get(3)?,
+            duration: row.get(4)?,
+            status: row.get(5)?,
+            is_from_recurring: row.get(6)?,
+            notes: row.get(7)?,
+            created_at: row.get(8)?,
+            updated_at: row.get(9)?,
+        })
+    }).map_err(|e| e.to_string())?;
+
+    let mut appointments = Vec::new();
+    for appointment_result in appointments_iter {
+        appointments.push(appointment_result.map_err(|e| e.to_string())?);
+    }
+
+    Ok(appointments)
+}
+
+#[tauri::command]
+fn update_appointment(
+    appointment_data: Appointment,
+    db_conn: State<DbConnection>
+) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    conn.execute(
+        "UPDATE appointments SET
+            appointment_date = ?1, appointment_time = ?2, duration = ?3, status = ?4,
+            notes = ?5, updated_at = datetime('now', 'localtime')
+         WHERE id = ?6",
+        rusqlite::params![
+            appointment_data.appointment_date,
+            appointment_data.appointment_time,
+            appointment_data.duration,
+            appointment_data.status,
+            appointment_data.notes,
+            appointment_data.id
+        ],
+    ).map_err(|e| e.to_string())?;
+
+    println!("成功更新預約 ID: {}", appointment_data.id);
+    Ok(())
+}
+
+#[tauri::command]
+fn delete_appointment(id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    let rows_affected = conn.execute(
+        "DELETE FROM appointments WHERE id = ?1",
+        rusqlite::params![id]
+    ).map_err(|e| e.to_string())?;
+
+    if rows_affected == 0 {
+        return Err("找不到指定的預約".to_string());
+    }
+
+    println!("成功刪除預約 ID: {}", id);
+    Ok(())
+}
+
+// --- 匯出功能相關結構與函式 ---
+
+#[derive(serde::Deserialize)]
+struct ExportRequest {
+    case_id: i64,
+    session_ids: Vec<i64>,
+    format: String,  // "txt", "pdf", "docx"
+    include_case_info: bool,
+    output_path: String,
+}
+
+// 取得個案與諮商紀錄資料（用於匯出）
+fn get_export_data(
+    case_id: i64,
+    session_ids: &[i64],
+    include_case_info: bool,
+    db_conn: &Connection
+) -> Result<(Option<Case>, Vec<Session>), String> {
+    // 如果需要個案資訊，則查詢
+    let case_info = if include_case_info {
+        let mut stmt = db_conn.prepare("
+            SELECT id, client_id, name, gender, birth_date, identifier_no,
+                   phone, email, address,
+                   risk_level, report_status, case_status, case_manager,
+                   case_open_date, case_close_date, case_close_reason, case_source,
+                   is_recorded, recurr_day_of_week, recurr_start_time, is_flexible_time,
+                   counseling_location,
+                   emergency_contact_name, emergency_contact_relation, emergency_contact_phone,
+                   occupation, education_level, department,
+                   family_situation, family_genogram,
+                   service_plan,
+                   case_conceptualization, psychiatric_diagnosis, medication, medical_history,
+                   related_person_name, related_person_role, professional_contact,
+                   case_tags, remarks, attachment_1, attachment_2, attachment_3,
+                   created_at
+            FROM cases WHERE id = ?1
+        ").map_err(|e| e.to_string())?;
+
+        let case_data = stmt.query_row([case_id], |row| {
+            Ok(Case {
+                id: row.get(0)?,
+                client_id: row.get(1)?,
+                name: row.get(2)?,
+                gender: row.get(3)?,
+                birth_date: row.get(4)?,
+                identifier_no: row.get(5)?,
+                phone: row.get(6)?,
+                email: row.get(7)?,
+                address: row.get(8)?,
+                risk_level: row.get(9)?,
+                report_status: row.get(10)?,
+                case_status: row.get(11)?,
+                case_manager: row.get(12)?,
+                case_open_date: row.get(13)?,
+                case_close_date: row.get(14)?,
+                case_close_reason: row.get(15)?,
+                case_source: row.get(16)?,
+                is_recorded: row.get(17)?,
+                recurr_day_of_week: row.get(18)?,
+                recurr_start_time: row.get(19)?,
+                is_flexible_time: row.get(20)?,
+                counseling_location: row.get(21)?,
+                emergency_contact_name: row.get(22)?,
+                emergency_contact_relation: row.get(23)?,
+                emergency_contact_phone: row.get(24)?,
+                occupation: row.get(25)?,
+                education_level: row.get(26)?,
+                department: row.get(27)?,
+                family_situation: row.get(28)?,
+                family_genogram: row.get(29)?,
+                service_plan: row.get(30)?,
+                case_conceptualization: row.get(31)?,
+                psychiatric_diagnosis: row.get(32)?,
+                medication: row.get(33)?,
+                medical_history: row.get(34)?,
+                related_person_name: row.get(35)?,
+                related_person_role: row.get(36)?,
+                professional_contact: row.get(37)?,
+                case_tags: row.get(38)?,
+                remarks: row.get(39)?,
+                attachment_1: row.get(40)?,
+                attachment_2: row.get(41)?,
+                attachment_3: row.get(42)?,
+                leave_count: None, // 在匯出功能中不計算請假次數
+                created_at: row.get(43)?,
+            })
+        }).map_err(|e| e.to_string())?;
+        Some(case_data)
+    } else {
+        None
+    };
+
+    // 查詢指定的諮商紀錄（按日期排序）
+    let placeholders = session_ids.iter()
+        .map(|_| "?")
+        .collect::<Vec<_>>()
+        .join(",");
+
+    let query = format!(
+        "SELECT id, case_id, session_date, session_time, title, notes, psychologist_notes, created_at
+         FROM sessions WHERE id IN ({}) ORDER BY session_date ASC",
+        placeholders
+    );
+
+    let mut stmt = db_conn.prepare(&query).map_err(|e| e.to_string())?;
+
+    let params: Vec<&dyn rusqlite::ToSql> = session_ids.iter()
+        .map(|id| id as &dyn rusqlite::ToSql)
+        .collect();
+
+    let sessions_iter = stmt.query_map(params.as_slice(), |row| {
+        Ok(Session {
+            id: row.get(0)?,
+            case_id: row.get(1)?,
+            session_date: row.get(2)?,
+            session_time: row.get(3)?,
+            title: row.get(4)?,
+            notes: row.get(5)?,
+            psychologist_notes: row.get(6)?,
+            created_at: row.get(7)?,
+        })
+    }).map_err(|e| e.to_string())?;
+
+    let mut sessions = Vec::new();
+    for session_result in sessions_iter {
+        sessions.push(session_result.map_err(|e| e.to_string())?);
+    }
+
+    Ok((case_info, sessions))
+}
+
+// 生成純文字格式匯出
+fn generate_text_export(
+    case_info: Option<&Case>,
+    field_settings: Option<&FieldVisibilitySettings>,
+    sessions: &[Session],
+    output_path: &str
+) -> Result<(), String> {
+    let mut content = String::new();
+
+    // 標題
+    content.push_str("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
+    content.push_str("  TheraNotes 諮商紀錄匯出\n");
+    content.push_str("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
+    content.push_str(&format!("匯出日期：{}\n\n", Local::now().format("%Y-%m-%d %H:%M")));
+
+    // 個案資訊（如果有）
+    if let Some(case) = case_info {
+        content.push_str("【個案資訊】\n");
+
+        // 必填欄位（總是顯示）
+        content.push_str(&format!("個案代號：{}\n", case.client_id));
+        content.push_str(&format!("姓名：{}\n", case.name));
+
+        // 使用巨集簡化欄位檢查邏輯
+        macro_rules! add_field {
+            ($settings:expr, $field_flag:ident, $label:expr, $value:expr) => {
+                if $settings.map_or(true, |s| s.$field_flag) {
+                    if let Some(val) = $value {
+                        if !val.is_empty() {
+                            content.push_str(&format!("{}：{}\n", $label, val));
+                        }
+                    }
+                }
+            };
+            ($settings:expr, $field_flag:ident, $label:expr, $value:expr, required) => {
+                if $settings.map_or(true, |s| s.$field_flag) {
+                    content.push_str(&format!("{}：{}\n", $label, $value));
+                }
+            };
+        }
+
+        // 基本資訊
+        add_field!(field_settings, show_gender, "性別", &case.gender, required);
+        add_field!(field_settings, show_birth_date, "出生日期", &case.birth_date, required);
+        add_field!(field_settings, show_identifier_no, "身分證字號/學號", &case.identifier_no, required);
+        add_field!(field_settings, show_department, "系級", case.department.as_ref());
+
+        // 聯絡方式
+        add_field!(field_settings, show_phone, "電話", case.phone.as_ref());
+        add_field!(field_settings, show_email, "Email", case.email.as_ref());
+        add_field!(field_settings, show_address, "地址", case.address.as_ref());
+
+        // 個案管理
+        add_field!(field_settings, show_case_status, "個案狀態", &case.case_status, required);
+        add_field!(field_settings, show_risk_level, "風險等級", case.risk_level.as_ref());
+        add_field!(field_settings, show_report_status, "通報狀態", case.report_status.as_ref());
+        add_field!(field_settings, show_case_manager, "個案管理員", case.case_manager.as_ref());
+        add_field!(field_settings, show_case_open_date, "開案日期", case.case_open_date.as_ref());
+        add_field!(field_settings, show_case_close_date, "結案日期", case.case_close_date.as_ref());
+        add_field!(field_settings, show_case_close_reason, "結案原因", case.case_close_reason.as_ref());
+        add_field!(field_settings, show_case_source, "個案來源", case.case_source.as_ref());
+
+        // 請假次數（特殊處理：如果有值才顯示）
+        if field_settings.map_or(true, |s| s.show_leave_count) {
+            if let Some(leave_count) = case.leave_count {
+                content.push_str(&format!("請假次數：{}\n", leave_count));
+            }
+        }
+
+        // 晤談資訊
+        if field_settings.map_or(true, |s| s.show_is_recorded) {
+            content.push_str(&format!("同意諮商錄音：{}\n", if case.is_recorded == 1 { "是" } else { "否" }));
+        }
+        if field_settings.map_or(true, |s| s.show_recurr_day_of_week) {
+            if let Some(day) = case.recurr_day_of_week {
+                content.push_str(&format!("固定星期幾：{}\n", day));
+            }
+        }
+        add_field!(field_settings, show_recurr_start_time, "固定開始時間", case.recurr_start_time.as_ref());
+        if field_settings.map_or(true, |s| s.show_is_flexible_time) {
+            content.push_str(&format!("彈性時間：{}\n", if case.is_flexible_time == 1 { "是" } else { "否" }));
+        }
+        add_field!(field_settings, show_counseling_location, "晤談地點", case.counseling_location.as_ref());
+
+        // 緊急聯絡人
+        add_field!(field_settings, show_emergency_contact_name, "緊急聯絡人姓名", case.emergency_contact_name.as_ref());
+        add_field!(field_settings, show_emergency_contact_relation, "緊急聯絡人關係", case.emergency_contact_relation.as_ref());
+        add_field!(field_settings, show_emergency_contact_phone, "緊急聯絡人電話", case.emergency_contact_phone.as_ref());
+
+        // 專業背景
+        add_field!(field_settings, show_occupation, "職業", case.occupation.as_ref());
+        add_field!(field_settings, show_education_level, "教育程度", case.education_level.as_ref());
+
+        // 家庭背景
+        add_field!(field_settings, show_family_situation, "家庭現況", case.family_situation.as_ref());
+        add_field!(field_settings, show_family_genogram, "家庭圖", case.family_genogram.as_ref());
+
+        // 服務資訊
+        add_field!(field_settings, show_service_plan, "使用方案", case.service_plan.as_ref());
+
+        // 臨床資訊
+        add_field!(field_settings, show_case_conceptualization, "個案概念化", case.case_conceptualization.as_ref());
+        add_field!(field_settings, show_psychiatric_diagnosis, "精神科診斷", case.psychiatric_diagnosis.as_ref());
+        add_field!(field_settings, show_medication, "用藥情況", case.medication.as_ref());
+        add_field!(field_settings, show_medical_history, "病史", case.medical_history.as_ref());
+
+        // 相關人員
+        add_field!(field_settings, show_related_person_name, "相關人員姓名", case.related_person_name.as_ref());
+        add_field!(field_settings, show_related_person_role, "相關人員角色", case.related_person_role.as_ref());
+        add_field!(field_settings, show_professional_contact, "專業聯絡人", case.professional_contact.as_ref());
+
+        // 其他資訊
+        add_field!(field_settings, show_case_tags, "個案標籤", case.case_tags.as_ref());
+        add_field!(field_settings, show_remarks, "備註", case.remarks.as_ref());
+        add_field!(field_settings, show_attachment_1, "附件1", case.attachment_1.as_ref());
+        add_field!(field_settings, show_attachment_2, "附件2", case.attachment_2.as_ref());
+        add_field!(field_settings, show_attachment_3, "附件3", case.attachment_3.as_ref());
+
+        content.push_str("\n");
+    }
+
+    // 諮商紀錄
+    for session in sessions.iter() {
+        content.push_str("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
+
+        // 使用標題作為主標題
+        let session_title = session.title.as_ref()
+            .filter(|t| !t.is_empty())
+            .map(|t| t.as_str())
+            .unwrap_or("未命名");
+        content.push_str(&format!("{}\n", session_title));
+        content.push_str("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
+
+        content.push_str(&format!("日期：{}\n", session.session_date));
+        if let Some(time) = &session.session_time {
+            if !time.is_empty() {
+                content.push_str(&format!("時間：{}\n", time));
+            }
+        }
+        content.push_str("\n");
+
+        if let Some(notes) = &session.notes {
+            if !notes.is_empty() {
+                content.push_str("【諮商紀錄】\n");
+                content.push_str(notes);
+                content.push_str("\n\n");
+            }
+        }
+
+        if let Some(psych_notes) = &session.psychologist_notes {
+            if !psych_notes.is_empty() {
+                content.push_str("【心理師札記】\n");
+                content.push_str(psych_notes);
+                content.push_str("\n\n");
+            }
+        }
+    }
+
+    // 寫入檔案（使用 UTF-8 with BOM 確保在 Windows 記事本中正確顯示）
+    let bom = "\u{FEFF}";
+    let content_with_bom = format!("{}{}", bom, content);
+    fs::write(output_path, content_with_bom).map_err(|e| format!("寫入檔案失敗：{}", e))?;
+
+    Ok(())
+}
+
+// 生成 PDF 格式匯出（使用 Windows 系統字型）
+fn generate_pdf_export(
+    case_info: Option<&Case>,
+    field_settings: Option<&FieldVisibilitySettings>,
+    sessions: &[Session],
+    output_path: &str,
+    _app_handle: &AppHandle
+) -> Result<(), String> {
+    use printpdf::*;
+    use std::io::BufWriter;
+
+    // 嘗試載入 Windows 系統字型（微軟正黑體）
+    let font_path = std::path::Path::new("C:\\Windows\\Fonts\\msjh.ttc"); // 微軟正黑體
+
+    if !font_path.exists() {
+        return Err("無法找到系統字型（微軟正黑體）。請改用 Word (DOCX) 或純文字 (TXT) 格式。".to_string());
+    }
+
+    let font_bytes = std::fs::read(font_path)
+        .map_err(|e| format!("無法讀取系統字型：{}。請改用 Word (DOCX) 或純文字 (TXT) 格式。", e))?;
+
+    // 建立 PDF 文件
+    let (doc, page1, layer1) = PdfDocument::new("TheraNotes 諮商紀錄匯出", Mm(210.0), Mm(297.0), "Layer 1");
+
+    // 載入字型
+    let font = doc.add_external_font(&font_bytes[..])
+        .map_err(|e| format!("無法載入字型：{}。請改用 Word (DOCX) 或純文字 (TXT) 格式。", e))?;
+
+    let mut y_position = Mm(270.0);
+    let margin_left = Mm(20.0);
+    let margin_right = Mm(20.0);
+    let page_width = Mm(210.0);
+    let _max_width = page_width - margin_left - margin_right;
+
+    // 追蹤當前頁面和圖層
+    let mut current_page_index = page1;
+    let mut current_layer_index = layer1;
+
+    // 根據字體大小調整行高
+    let get_line_height = |size: f32| -> Mm {
+        Mm(size)  // 字體大小的 1倍作為行高
+    };
+
+    // 輔助函數：文字換行
+    let wrap_text = |text: &str, max_chars: usize| -> Vec<String> {
+        let mut lines = Vec::new();
+        let mut current_line = String::new();
+        let mut char_count = 0;
+
+        for ch in text.chars() {
+            // 中文字元算 2 個字元寬度，英文算 1 個
+            let char_width = if ch.is_ascii() { 1 } else { 2 };
+
+            if char_count + char_width > max_chars && !current_line.is_empty() {
+                lines.push(current_line.clone());
+                current_line.clear();
+                char_count = 0;
+            }
+
+            current_line.push(ch);
+            char_count += char_width;
+        }
+
+        if !current_line.is_empty() {
+            lines.push(current_line);
+        }
+
+        if lines.is_empty() {
+            lines.push(String::new());
+        }
+
+        lines
+    };
+
+    // 輔助函數：添加文字（返回新的 y 位置）
+    let mut add_text = |y: Mm, text: &str, size: f32| -> Result<Mm, String> {
+        let mut new_y = y;
+        let line_height = get_line_height(size);
+
+        // 根據字體大小決定每行最大字元數
+        let max_chars = match size as i32 {
+            18 => 50,  // 標題
+            14 => 50,  // 次標題
+            11 => 50,  // 小標題
+            _ => 96,   // 一般文字
+        };
+
+        let lines = wrap_text(text, max_chars);
+
+        for line in lines {
+            // 檢查是否需要新頁面
+            if new_y < Mm(30.0) {
+                let (new_page, new_layer) = doc.add_page(Mm(210.0), Mm(297.0), "Layer 1");
+                current_page_index = new_page;
+                current_layer_index = new_layer;
+                new_y = Mm(270.0);
+            }
+
+            // 獲取當前圖層並寫入文字
+            let current_layer = doc.get_page(current_page_index).get_layer(current_layer_index);
+            current_layer.begin_text_section();
+            current_layer.set_font(&font, size);
+            current_layer.set_text_cursor(margin_left, new_y);
+            current_layer.write_text(&line, &font);
+            current_layer.end_text_section();
+
+            new_y = new_y - line_height;
+        }
+
+        Ok(new_y)
+    };
+
+    // 標題
+    y_position = add_text(y_position, "TheraNotes 諮商紀錄匯出", 18.0)?;
+    y_position = y_position - get_line_height(10.0) * 0.5;
+
+    let export_date = format!("匯出日期：{}", Local::now().format("%Y-%m-%d %H:%M"));
+    y_position = add_text(y_position, &export_date, 10.0)?;
+    y_position = y_position - get_line_height(10.0);
+
+    // 個案資訊
+    if let Some(case) = case_info {
+        y_position = add_text(y_position, "【個案資訊】", 14.0)?;
+
+        // 必填欄位（總是顯示）
+        y_position = add_text(y_position, &format!("個案代號：{}", case.client_id), 10.0)?;
+        y_position = add_text(y_position, &format!("姓名：{}", case.name), 10.0)?;
+
+        // 使用巨集簡化欄位檢查邏輯
+        macro_rules! add_field_pdf {
+            ($settings:expr, $field_flag:ident, $label:expr, $value:expr) => {
+                if $settings.map_or(true, |s| s.$field_flag) {
+                    if let Some(val) = $value {
+                        if !val.is_empty() {
+                            y_position = add_text(y_position, &format!("{}：{}", $label, val), 10.0)?;
+                        }
+                    }
+                }
+            };
+            ($settings:expr, $field_flag:ident, $label:expr, $value:expr, required) => {
+                if $settings.map_or(true, |s| s.$field_flag) {
+                    y_position = add_text(y_position, &format!("{}：{}", $label, $value), 10.0)?;
+                }
+            };
+        }
+
+        // 基本資訊
+        add_field_pdf!(field_settings, show_gender, "性別", &case.gender, required);
+        add_field_pdf!(field_settings, show_birth_date, "出生日期", &case.birth_date, required);
+        add_field_pdf!(field_settings, show_identifier_no, "身分證字號/學號", &case.identifier_no, required);
+        add_field_pdf!(field_settings, show_department, "系級", case.department.as_ref());
+
+        // 聯絡方式
+        add_field_pdf!(field_settings, show_phone, "電話", case.phone.as_ref());
+        add_field_pdf!(field_settings, show_email, "Email", case.email.as_ref());
+        add_field_pdf!(field_settings, show_address, "地址", case.address.as_ref());
+
+        // 個案管理
+        add_field_pdf!(field_settings, show_case_status, "個案狀態", &case.case_status, required);
+        add_field_pdf!(field_settings, show_risk_level, "風險等級", case.risk_level.as_ref());
+        add_field_pdf!(field_settings, show_report_status, "通報狀態", case.report_status.as_ref());
+        add_field_pdf!(field_settings, show_case_manager, "個案管理員", case.case_manager.as_ref());
+        add_field_pdf!(field_settings, show_case_open_date, "開案日期", case.case_open_date.as_ref());
+        add_field_pdf!(field_settings, show_case_close_date, "結案日期", case.case_close_date.as_ref());
+        add_field_pdf!(field_settings, show_case_close_reason, "結案原因", case.case_close_reason.as_ref());
+        add_field_pdf!(field_settings, show_case_source, "個案來源", case.case_source.as_ref());
+
+        // 請假次數
+        if field_settings.map_or(true, |s| s.show_leave_count) {
+            if let Some(leave_count) = case.leave_count {
+                y_position = add_text(y_position, &format!("請假次數：{}", leave_count), 10.0)?;
+            }
+        }
+
+        // 晤談資訊
+        if field_settings.map_or(true, |s| s.show_is_recorded) {
+            let recording = if case.is_recorded == 1 { "是" } else { "否" };
+            y_position = add_text(y_position, &format!("同意諮商錄音：{}", recording), 10.0)?;
+        }
+        if field_settings.map_or(true, |s| s.show_recurr_day_of_week) {
+            if let Some(day) = case.recurr_day_of_week {
+                y_position = add_text(y_position, &format!("固定星期幾：{}", day), 10.0)?;
+            }
+        }
+        add_field_pdf!(field_settings, show_recurr_start_time, "固定開始時間", case.recurr_start_time.as_ref());
+        if field_settings.map_or(true, |s| s.show_is_flexible_time) {
+            let flexible = if case.is_flexible_time == 1 { "是" } else { "否" };
+            y_position = add_text(y_position, &format!("彈性時間：{}", flexible), 10.0)?;
+        }
+        add_field_pdf!(field_settings, show_counseling_location, "晤談地點", case.counseling_location.as_ref());
+
+        // 緊急聯絡人
+        add_field_pdf!(field_settings, show_emergency_contact_name, "緊急聯絡人姓名", case.emergency_contact_name.as_ref());
+        add_field_pdf!(field_settings, show_emergency_contact_relation, "緊急聯絡人關係", case.emergency_contact_relation.as_ref());
+        add_field_pdf!(field_settings, show_emergency_contact_phone, "緊急聯絡人電話", case.emergency_contact_phone.as_ref());
+
+        // 專業背景
+        add_field_pdf!(field_settings, show_occupation, "職業", case.occupation.as_ref());
+        add_field_pdf!(field_settings, show_education_level, "教育程度", case.education_level.as_ref());
+
+        // 家庭背景
+        add_field_pdf!(field_settings, show_family_situation, "家庭現況", case.family_situation.as_ref());
+        add_field_pdf!(field_settings, show_family_genogram, "家庭圖", case.family_genogram.as_ref());
+
+        // 服務資訊
+        add_field_pdf!(field_settings, show_service_plan, "使用方案", case.service_plan.as_ref());
+
+        // 臨床資訊
+        add_field_pdf!(field_settings, show_case_conceptualization, "個案概念化", case.case_conceptualization.as_ref());
+        add_field_pdf!(field_settings, show_psychiatric_diagnosis, "精神科診斷", case.psychiatric_diagnosis.as_ref());
+        add_field_pdf!(field_settings, show_medication, "用藥情況", case.medication.as_ref());
+        add_field_pdf!(field_settings, show_medical_history, "病史", case.medical_history.as_ref());
+
+        // 相關人員
+        add_field_pdf!(field_settings, show_related_person_name, "相關人員姓名", case.related_person_name.as_ref());
+        add_field_pdf!(field_settings, show_related_person_role, "相關人員角色", case.related_person_role.as_ref());
+        add_field_pdf!(field_settings, show_professional_contact, "專業聯絡人", case.professional_contact.as_ref());
+
+        // 其他資訊
+        add_field_pdf!(field_settings, show_case_tags, "個案標籤", case.case_tags.as_ref());
+        add_field_pdf!(field_settings, show_remarks, "備註", case.remarks.as_ref());
+        add_field_pdf!(field_settings, show_attachment_1, "附件1", case.attachment_1.as_ref());
+        add_field_pdf!(field_settings, show_attachment_2, "附件2", case.attachment_2.as_ref());
+        add_field_pdf!(field_settings, show_attachment_3, "附件3", case.attachment_3.as_ref());
+
+        y_position = y_position - get_line_height(10.0);
+    }
+
+    // 諮商紀錄
+    for session in sessions.iter() {
+        let session_title = session.title.as_ref()
+            .filter(|t| !t.is_empty())
+            .map(|t| t.as_str())
+            .unwrap_or("未命名");
+
+        y_position = add_text(y_position, "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━", 10.0)?;
+        y_position = add_text(y_position, session_title, 14.0)?;
+        y_position = add_text(y_position, "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━", 10.0)?;
+
+        y_position = add_text(y_position, &format!("日期：{}", session.session_date), 10.0)?;
+
+        if let Some(time) = &session.session_time {
+            if !time.is_empty() {
+                y_position = add_text(y_position, &format!("時間：{}", time), 10.0)?;
+            }
+        }
+
+        y_position = y_position - get_line_height(10.0) * 0.5;
+
+        if let Some(notes) = &session.notes {
+            if !notes.is_empty() {
+                y_position = add_text(y_position, "【諮商紀錄】", 11.0)?;
+
+                for line in notes.lines() {
+                    y_position = add_text(y_position, line, 10.0)?;
+                }
+                y_position = y_position - get_line_height(10.0) * 0.5;
+            }
+        }
+
+        if let Some(psych_notes) = &session.psychologist_notes {
+            if !psych_notes.is_empty() {
+                y_position = add_text(y_position, "【心理師札記】", 11.0)?;
+
+                for line in psych_notes.lines() {
+                    y_position = add_text(y_position, line, 10.0)?;
+                }
+                y_position = y_position - get_line_height(10.0) * 0.5;
+            }
+        }
+
+        y_position = y_position - get_line_height(10.0);
+    }
+
+    // 儲存 PDF
+    let file = std::fs::File::create(output_path)
+        .map_err(|e| format!("無法建立 PDF 檔案：{}", e))?;
+    let mut writer = BufWriter::new(file);
+    doc.save(&mut writer)
+        .map_err(|e| format!("儲存 PDF 檔案失敗：{}", e))?;
+
+    Ok(())
+}
+
+// 生成 Word (DOCX) 格式匯出
+fn generate_docx_export(
+    case_info: Option<&Case>,
+    field_settings: Option<&FieldVisibilitySettings>,
+    sessions: &[Session],
+    output_path: &str
+) -> Result<(), String> {
+    use docx_rs::*;
+
+    // 輔助函數：建立段落
+    fn create_para(text: &str, size: usize, bold: bool) -> Paragraph {
+        if bold {
+            Paragraph::new().add_run(Run::new().add_text(text).size(size).bold())
+        } else {
+            Paragraph::new().add_run(Run::new().add_text(text).size(size))
+        }
+    }
+
+    let mut docx = Docx::new();
+
+    // 標題
+    docx = docx.add_paragraph(
+        Paragraph::new()
+            .add_run(Run::new().add_text("TheraNotes 諮商紀錄匯出").size(32).bold())
+            .align(AlignmentType::Center)
+    );
+
+    docx = docx.add_paragraph(
+        Paragraph::new()
+            .add_run(Run::new().add_text(&format!("匯出日期：{}", Local::now().format("%Y-%m-%d %H:%M"))).size(20))
+            .align(AlignmentType::Center)
+    );
+
+    docx = docx.add_paragraph(Paragraph::new());
+
+    // 個案資訊
+    if let Some(case) = case_info {
+        docx = docx.add_paragraph(create_para("【個案資訊】", 26, true));
+
+        // 收集所有要顯示的欄位
+        let mut fields: Vec<String> = Vec::new();
+
+        // 必填欄位（總是顯示）
+        fields.push(format!("個案代號：{}", case.client_id));
+        fields.push(format!("姓名：{}", case.name));
+
+        // 基本資訊
+        if field_settings.map_or(true, |s| s.show_gender) {
+            fields.push(format!("性別：{}", case.gender));
+        }
+        if field_settings.map_or(true, |s| s.show_birth_date) {
+            fields.push(format!("出生日期：{}", case.birth_date));
+        }
+        if field_settings.map_or(true, |s| s.show_identifier_no) {
+            fields.push(format!("身分證字號/學號：{}", case.identifier_no));
+        }
+        if field_settings.map_or(true, |s| s.show_department) {
+            if let Some(val) = &case.department {
+                if !val.is_empty() {
+                    fields.push(format!("系級：{}", val));
+                }
+            }
+        }
+
+        // 聯絡方式
+        if field_settings.map_or(true, |s| s.show_phone) {
+            if let Some(val) = &case.phone {
+                if !val.is_empty() {
+                    fields.push(format!("電話：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_email) {
+            if let Some(val) = &case.email {
+                if !val.is_empty() {
+                    fields.push(format!("Email：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_address) {
+            if let Some(val) = &case.address {
+                if !val.is_empty() {
+                    fields.push(format!("地址：{}", val));
+                }
+            }
+        }
+
+        // 個案管理
+        if field_settings.map_or(true, |s| s.show_case_status) {
+            fields.push(format!("個案狀態：{}", case.case_status));
+        }
+        if field_settings.map_or(true, |s| s.show_risk_level) {
+            if let Some(val) = &case.risk_level {
+                if !val.is_empty() {
+                    fields.push(format!("風險等級：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_report_status) {
+            if let Some(val) = &case.report_status {
+                if !val.is_empty() {
+                    fields.push(format!("通報狀態：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_case_manager) {
+            if let Some(val) = &case.case_manager {
+                if !val.is_empty() {
+                    fields.push(format!("個案管理員：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_case_open_date) {
+            if let Some(val) = &case.case_open_date {
+                if !val.is_empty() {
+                    fields.push(format!("開案日期：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_case_close_date) {
+            if let Some(val) = &case.case_close_date {
+                if !val.is_empty() {
+                    fields.push(format!("結案日期：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_case_close_reason) {
+            if let Some(val) = &case.case_close_reason {
+                if !val.is_empty() {
+                    fields.push(format!("結案原因：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_case_source) {
+            if let Some(val) = &case.case_source {
+                if !val.is_empty() {
+                    fields.push(format!("個案來源：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_leave_count) {
+            if let Some(leave_count) = case.leave_count {
+                fields.push(format!("請假次數：{}", leave_count));
+            }
+        }
+
+        // 晤談資訊
+        if field_settings.map_or(true, |s| s.show_is_recorded) {
+            fields.push(format!("同意諮商錄音：{}", if case.is_recorded == 1 { "是" } else { "否" }));
+        }
+        if field_settings.map_or(true, |s| s.show_recurr_day_of_week) {
+            if let Some(day) = case.recurr_day_of_week {
+                fields.push(format!("固定星期幾：{}", day));
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_recurr_start_time) {
+            if let Some(val) = &case.recurr_start_time {
+                if !val.is_empty() {
+                    fields.push(format!("固定開始時間：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_is_flexible_time) {
+            fields.push(format!("彈性時間：{}", if case.is_flexible_time == 1 { "是" } else { "否" }));
+        }
+        if field_settings.map_or(true, |s| s.show_counseling_location) {
+            if let Some(val) = &case.counseling_location {
+                if !val.is_empty() {
+                    fields.push(format!("晤談地點：{}", val));
+                }
+            }
+        }
+
+        // 緊急聯絡人
+        if field_settings.map_or(true, |s| s.show_emergency_contact_name) {
+            if let Some(val) = &case.emergency_contact_name {
+                if !val.is_empty() {
+                    fields.push(format!("緊急聯絡人姓名：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_emergency_contact_relation) {
+            if let Some(val) = &case.emergency_contact_relation {
+                if !val.is_empty() {
+                    fields.push(format!("緊急聯絡人關係：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_emergency_contact_phone) {
+            if let Some(val) = &case.emergency_contact_phone {
+                if !val.is_empty() {
+                    fields.push(format!("緊急聯絡人電話：{}", val));
+                }
+            }
+        }
+
+        // 專業背景
+        if field_settings.map_or(true, |s| s.show_occupation) {
+            if let Some(val) = &case.occupation {
+                if !val.is_empty() {
+                    fields.push(format!("職業：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_education_level) {
+            if let Some(val) = &case.education_level {
+                if !val.is_empty() {
+                    fields.push(format!("教育程度：{}", val));
+                }
+            }
+        }
+
+        // 家庭背景
+        if field_settings.map_or(true, |s| s.show_family_situation) {
+            if let Some(val) = &case.family_situation {
+                if !val.is_empty() {
+                    fields.push(format!("家庭現況：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_family_genogram) {
+            if let Some(val) = &case.family_genogram {
+                if !val.is_empty() {
+                    fields.push(format!("家庭圖：{}", val));
+                }
+            }
+        }
+
+        // 服務資訊
+        if field_settings.map_or(true, |s| s.show_service_plan) {
+            if let Some(val) = &case.service_plan {
+                if !val.is_empty() {
+                    fields.push(format!("使用方案：{}", val));
+                }
+            }
+        }
+
+        // 臨床資訊
+        if field_settings.map_or(true, |s| s.show_case_conceptualization) {
+            if let Some(val) = &case.case_conceptualization {
+                if !val.is_empty() {
+                    fields.push(format!("個案概念化：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_psychiatric_diagnosis) {
+            if let Some(val) = &case.psychiatric_diagnosis {
+                if !val.is_empty() {
+                    fields.push(format!("精神科診斷：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_medication) {
+            if let Some(val) = &case.medication {
+                if !val.is_empty() {
+                    fields.push(format!("用藥情況：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_medical_history) {
+            if let Some(val) = &case.medical_history {
+                if !val.is_empty() {
+                    fields.push(format!("病史：{}", val));
+                }
+            }
+        }
+
+        // 相關人員
+        if field_settings.map_or(true, |s| s.show_related_person_name) {
+            if let Some(val) = &case.related_person_name {
+                if !val.is_empty() {
+                    fields.push(format!("相關人員姓名：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_related_person_role) {
+            if let Some(val) = &case.related_person_role {
+                if !val.is_empty() {
+                    fields.push(format!("相關人員角色：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_professional_contact) {
+            if let Some(val) = &case.professional_contact {
+                if !val.is_empty() {
+                    fields.push(format!("專業聯絡人：{}", val));
+                }
+            }
+        }
+
+        // 其他資訊
+        if field_settings.map_or(true, |s| s.show_case_tags) {
+            if let Some(val) = &case.case_tags {
+                if !val.is_empty() {
+                    fields.push(format!("個案標籤：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_remarks) {
+            if let Some(val) = &case.remarks {
+                if !val.is_empty() {
+                    fields.push(format!("備註：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_attachment_1) {
+            if let Some(val) = &case.attachment_1 {
+                if !val.is_empty() {
+                    fields.push(format!("附件1：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_attachment_2) {
+            if let Some(val) = &case.attachment_2 {
+                if !val.is_empty() {
+                    fields.push(format!("附件2：{}", val));
+                }
+            }
+        }
+        if field_settings.map_or(true, |s| s.show_attachment_3) {
+            if let Some(val) = &case.attachment_3 {
+                if !val.is_empty() {
+                    fields.push(format!("附件3：{}", val));
+                }
+            }
+        }
+
+        // 一次性加入所有欄位
+        for field in fields {
+            docx = docx.add_paragraph(create_para(&field, 20, false));
+        }
+
+        docx = docx.add_paragraph(Paragraph::new());
+    }
+
+    // 諮商紀錄
+    for session in sessions.iter() {
+        // 使用標題作為主標題
+        let session_title = session.title.as_ref()
+            .filter(|t| !t.is_empty())
+            .map(|t| t.as_str())
+            .unwrap_or("未命名");
+
+        docx = docx.add_paragraph(
+            Paragraph::new()
+                .add_run(Run::new().add_text(session_title).size(26).bold())
+        );
+
+        docx = docx.add_paragraph(
+            Paragraph::new().add_run(Run::new().add_text(&format!("日期：{}", session.session_date)).size(20))
+        );
+
+        if let Some(time) = &session.session_time {
+            if !time.is_empty() {
+                docx = docx.add_paragraph(
+                    Paragraph::new().add_run(Run::new().add_text(&format!("時間：{}", time)).size(20))
+                );
+            }
+        }
+
+        docx = docx.add_paragraph(Paragraph::new());
+
+        if let Some(notes) = &session.notes {
+            if !notes.is_empty() {
+                docx = docx.add_paragraph(
+                    Paragraph::new().add_run(Run::new().add_text("【諮商紀錄】").size(22).bold())
+                );
+                // 將整個諮商紀錄作為一個段落
+                docx = docx.add_paragraph(
+                    Paragraph::new().add_run(Run::new().add_text(notes).size(20))
+                );
+                docx = docx.add_paragraph(Paragraph::new());
+            }
+        }
+
+        if let Some(psych_notes) = &session.psychologist_notes {
+            if !psych_notes.is_empty() {
+                docx = docx.add_paragraph(
+                    Paragraph::new().add_run(Run::new().add_text("【心理師札記】").size(22).bold())
+                );
+                // 將整個心理師札記作為一個段落
+                docx = docx.add_paragraph(
+                    Paragraph::new().add_run(Run::new().add_text(psych_notes).size(20))
+                );
+                docx = docx.add_paragraph(Paragraph::new());
+            }
+        }
+
+        docx = docx.add_paragraph(Paragraph::new());
+    }
+
+    // 寫入檔案
+    let file = std::fs::File::create(output_path)
+        .map_err(|e| format!("建立 DOCX 檔案失敗：{}", e))?;
+
+    docx.build()
+        .pack(file)
+        .map_err(|e| format!("寫入 DOCX 檔案失敗：{}", e))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+fn export_sessions(
+    request: ExportRequest,
+    db_conn: State<DbConnection>,
+    app_handle: AppHandle
+) -> Result<String, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    // 取得匯出資料
+    let (case_info, sessions) = get_export_data(
+        request.case_id,
+        &request.session_ids,
+        request.include_case_info,
+        conn
+    )?;
+
+    if sessions.is_empty() {
+        return Err("沒有要匯出的諮商紀錄".to_string());
+    }
+
+    // 如果需要匯出個案資訊，則載入欄位顯示設定
+    let field_settings = if request.include_case_info {
+        Some(load_field_visibility_settings(&app_handle))
+    } else {
+        None
+    };
+
+    // 根據格式生成對應的匯出檔案
+    match request.format.as_str() {
+        "txt" => generate_text_export(case_info.as_ref(), field_settings.as_ref(), &sessions, &request.output_path)?,
+        "pdf" => generate_pdf_export(case_info.as_ref(), field_settings.as_ref(), &sessions, &request.output_path, &app_handle)?,
+        "docx" => generate_docx_export(case_info.as_ref(), field_settings.as_ref(), &sessions, &request.output_path)?,
+        _ => return Err(format!("不支援的匯出格式：{}", request.format)),
+    }
+
+    println!("成功匯出 {} 筆諮商紀錄至：{}", sessions.len(), request.output_path);
+    Ok(request.output_path)
+}
+
+#[tauri::command]
+fn get_session_count(case_id: i64, db_conn: State<DbConnection>) -> Result<i64, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sessions WHERE case_id = ?1",
+        [case_id],
+        |row| row.get(0)
+    ).map_err(|e| e.to_string())?;
+
+    Ok(count)
+}
+
+#[tauri::command]
+fn get_total_session_count(db_conn: State<DbConnection>) -> Result<i64, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sessions",
+        [],
+        |row| row.get(0)
+    ).map_err(|e| e.to_string())?;
+
+    Ok(count)
+}
+
+#[tauri::command]
+fn get_case_count(db_conn: State<DbConnection>) -> Result<i64, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM cases",
+        [],
+        |row| row.get(0)
+    ).map_err(|e| e.to_string())?;
+
+    Ok(count)
+}
+
+// --- 輔助函式：取得資料目錄 ---
+fn get_data_dir(app_handle: &AppHandle) -> PathBuf {
+    let settings = load_settings(app_handle);
+
+    // 如果有自訂資料夾，直接使用
+    if let Some(custom_dir) = settings.custom_db_dir {
+        let path = PathBuf::from(custom_dir);
+        if path.exists() && path.is_dir() {
+            return path;
+        }
+    }
+
+    // 預設使用本機 AppData
+    app_handle.path().app_data_dir().unwrap()
+}
+
+// --- 新增的 Tauri Commands ---
+
+#[tauri::command]
+fn get_current_db_dir(app_handle: AppHandle) -> Result<String, String> {
+    let settings = load_settings(&app_handle);
+
+    if let Some(custom_dir) = settings.custom_db_dir {
+        Ok(custom_dir)
+    } else {
+        let default_dir = app_handle.path().app_data_dir().unwrap();
+        Ok(default_dir.to_string_lossy().to_string())
+    }
+}
+
+#[tauri::command]
+fn is_first_run(app_handle: AppHandle) -> Result<bool, String> {
+    let settings_path = get_settings_path(&app_handle);
+    Ok(!settings_path.exists())
+}
+
+#[tauri::command]
+fn get_default_db_dirs(app_handle: AppHandle) -> Result<Vec<String>, String> {
+    let mut dirs = Vec::new();
+
+    // P:\ 資料夾路徑
+    let pcloud_dir = Path::new("P:\\[90]TheraNotes");
+    if pcloud_dir.exists() {
+        dirs.push(pcloud_dir.to_string_lossy().to_string());
+    }
+
+    // AppData 資料夾路徑
+    let appdata_dir = app_handle.path().app_data_dir().unwrap();
+    dirs.push(appdata_dir.to_string_lossy().to_string());
+
+    Ok(dirs)
+}
+
+#[tauri::command]
+fn set_custom_db_dir(
+    app_handle: AppHandle,
+    new_dir: String,
+    move_existing: bool,
+    db_path: State<DbPath>,
+    db_conn: State<DbConnection>
+) -> Result<(), String> {
+    let new_dir_buf = PathBuf::from(&new_dir);
+
+    // 驗證是否為有效的資料夾，如果不存在則建立
+    if !new_dir_buf.exists() {
+        fs::create_dir_all(&new_dir_buf).map_err(|e| {
+            format!("無法建立目錄 {}: {}", new_dir_buf.display(), e)
+        })?;
+    } else if !new_dir_buf.is_dir() {
+        return Err(format!("{} 不是一個有效的資料夾", new_dir_buf.display()));
+    }
+
+    // 計算新的資料庫檔案完整路徑
+    let new_db_path = new_dir_buf.join("TheraNotes.db");
+
+    // 先檢查目標路徑是否已有 TheraNotes.db 檔案
+    if new_db_path.exists() {
+        println!("目標路徑已存在 TheraNotes.db 檔案,將使用現有檔案: {}", new_db_path.display());
+        // 關閉現有連線
+        {
+            let mut conn_lock = db_conn.0.lock().unwrap();
+            *conn_lock = None;
+        }
+    } else {
+        // 目標路徑沒有資料庫檔案,如果需要遷移現有資料庫
+        if move_existing {
+            let old_path = db_path.0.lock().unwrap().clone();
+
+            // 關閉現有連線
+            {
+                let mut conn_lock = db_conn.0.lock().unwrap();
+                *conn_lock = None;
+            }
+
+            // 複製資料庫檔案
+            if old_path.exists() && old_path != new_db_path {
+                fs::copy(&old_path, &new_db_path).map_err(|e| {
+                    format!("複製資料庫檔案失敗: {}", e)
+                })?;
+                println!("已複製資料庫檔案到: {}", new_db_path.display());
+            }
+        } else {
+            // 不遷移現有資料庫,只關閉連線
+            let mut conn_lock = db_conn.0.lock().unwrap();
+            *conn_lock = None;
+            println!("目標路徑沒有資料庫檔案,後續將創建新的資料庫");
+        }
+    }
+
+    // 更新設定檔（儲存資料夾路徑）
+    let mut settings = load_settings(&app_handle);
+    settings.custom_db_dir = Some(new_dir.clone());
+    save_settings(&app_handle, &settings)?;
+
+    // 更新全域路徑（使用完整檔案路徑）
+    {
+        let mut path_lock = db_path.0.lock().unwrap();
+        *path_lock = new_db_path;
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+fn set_existing_db_path(
+    app_handle: AppHandle,
+    db_file_path: String,
+    db_path: State<DbPath>,
+    db_conn: State<DbConnection>
+) -> Result<(), String> {
+    let db_file_buf = PathBuf::from(&db_file_path);
+
+    // 驗證檔案是否存在
+    if !db_file_buf.exists() {
+        return Err(format!("找不到檔案: {}", db_file_buf.display()));
+    }
+
+    // 驗證是否為檔案(非資料夾)
+    if !db_file_buf.is_file() {
+        return Err(format!("{} 不是一個有效的檔案", db_file_buf.display()));
+    }
+
+    // 驗證副檔名是否為 .db
+    if db_file_buf.extension().and_then(|s| s.to_str()) != Some("db") {
+        return Err("請選擇 .db 檔案".to_string());
+    }
+
+    // 取得檔案所在的資料夾路徑
+    let parent_dir = db_file_buf.parent().ok_or("無法取得檔案所在資料夾")?;
+
+    // 關閉現有連線
+    {
+        let mut conn_lock = db_conn.0.lock().unwrap();
+        *conn_lock = None;
+    }
+
+    // 儲存資料夾路徑到設定檔
+    let mut settings = load_settings(&app_handle);
+    settings.custom_db_dir = Some(parent_dir.to_string_lossy().to_string());
+    save_settings(&app_handle, &settings)?;
+
+    // 更新全域路徑(使用完整檔案路徑)
+    {
+        let mut path_lock = db_path.0.lock().unwrap();
+        *path_lock = db_file_buf;
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+fn reset_to_default_path(
+    app_handle: AppHandle,
+    db_path: State<DbPath>,
+    db_conn: State<DbConnection>
+) -> Result<(), String> {
+    // 關閉現有連線
+    {
+        let mut conn_lock = db_conn.0.lock().unwrap();
+        *conn_lock = None;
+    }
+
+    // 清除自訂設定
+    let mut settings = load_settings(&app_handle);
+    settings.custom_db_dir = None;
+    save_settings(&app_handle, &settings)?;
+
+    // 重新計算預設路徑
+    let default_dir = get_data_dir(&app_handle);
+    let default_path = default_dir.join("TheraNotes.db");
+
+    // 更新全域路徑
+    {
+        let mut path_lock = db_path.0.lock().unwrap();
+        *path_lock = default_path;
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+fn reset_first_run(app_handle: AppHandle) -> Result<(), String> {
+    let settings_path = get_settings_path(&app_handle);
+    if settings_path.exists() {
+        fs::remove_file(&settings_path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_donation_prompt_shown(app_handle: AppHandle) -> Result<bool, String> {
+    let settings = load_settings(&app_handle);
+    Ok(settings.donation_prompt_shown.unwrap_or(false))
+}
+
+#[tauri::command]
+fn set_donation_prompt_shown(app_handle: AppHandle) -> Result<(), String> {
+    let mut settings = load_settings(&app_handle);
+    settings.donation_prompt_shown = Some(true);
+    save_settings(&app_handle, &settings)?;
+    Ok(())
+}
+
+#[tauri::command]
+fn get_ui_state(app_handle: AppHandle) -> Result<UiState, String> {
+    Ok(load_ui_state(&app_handle))
+}
+
+#[tauri::command]
+fn save_ui_state_cmd(app_handle: AppHandle, state: UiState) -> Result<(), String> {
+    save_ui_state(&app_handle, &state)
+}
+
+// --- 備份與還原相關 Commands ---
+
+#[tauri::command]
+fn backup_database(
+    backup_dir: String,
+    app_handle: AppHandle,
+    db_path: State<DbPath>
+) -> Result<Vec<String>, String> {
+    let base_dir = PathBuf::from(&backup_dir);
+
+    // 在選擇的路徑下建立 backups 子資料夾
+    let backup_dir_path = base_dir.join("backups");
+
+    // 確保備份資料夾存在
+    if !backup_dir_path.exists() {
+        fs::create_dir_all(&backup_dir_path).map_err(|e| {
+            format!("無法建立備份資料夾: {}", e)
+        })?;
+    }
+
+    // 生成時間戳記
+    let timestamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let mut backed_up_files = Vec::new();
+
+    // 1. 備份資料庫檔案
+    let current_db_path = db_path.0.lock().unwrap().clone();
+    if current_db_path.exists() {
+        let backup_db_name = format!("TheraNotes_backup_{}.db", timestamp);
+        let backup_db_path = backup_dir_path.join(&backup_db_name);
+
+        fs::copy(&current_db_path, &backup_db_path).map_err(|e| {
+            format!("備份資料庫檔案失敗: {}", e)
+        })?;
+
+        backed_up_files.push(backup_db_path.to_string_lossy().to_string());
+        println!("已備份資料庫: {}", backup_db_path.display());
+    }
+
+
+    if backed_up_files.is_empty() {
+        return Err("找不到可備份的檔案".to_string());
+    }
+
+    Ok(backed_up_files)
+}
+
+#[tauri::command]
+fn restore_database(
+    backup_db_path: String,
+    backup_json_path: Option<String>,
+    app_handle: AppHandle,
+    db_path: State<DbPath>,
+    db_conn: State<DbConnection>
+) -> Result<(), String> {
+    let backup_db = PathBuf::from(&backup_db_path);
+
+    // 驗證備份檔案存在
+    if !backup_db.exists() {
+        return Err("找不到備份的資料庫檔案".to_string());
+    }
+
+    // 1. 關閉當前資料庫連線
+    {
+        let mut conn_lock = db_conn.0.lock().unwrap();
+        *conn_lock = None;
+    }
+    println!("已關閉資料庫連線");
+
+    // 2. 備份當前資料庫為 .old（安全措施）
+    let current_db_path = db_path.0.lock().unwrap().clone();
+    if current_db_path.exists() {
+        let old_db_path = current_db_path.with_extension("db.old");
+        fs::copy(&current_db_path, &old_db_path).map_err(|e| {
+            format!("無法建立安全備份: {}", e)
+        })?;
+        println!("已建立安全備份: {}", old_db_path.display());
+    }
+
+    // 3. 還原資料庫檔案
+    fs::copy(&backup_db, &current_db_path).map_err(|e| {
+        format!("還原資料庫檔案失敗: {}", e)
+    })?;
+    println!("已還原資料庫: {}", current_db_path.display());
+
+
+    println!("資料庫還原完成");
+    Ok(())
+}
+
+#[tauri::command]
+fn get_backup_settings(app_handle: AppHandle) -> Result<BackupSettings, String> {
+    Ok(load_backup_settings(&app_handle))
+}
+
+#[tauri::command]
+fn save_backup_settings(app_handle: AppHandle, settings: BackupSettings) -> Result<(), String> {
+    save_backup_settings_file(&app_handle, &settings)
+}
+
+// --- 欄位可見性設定 Commands (v1.6.0) ---
+
+#[tauri::command]
+fn get_field_visibility_settings(app_handle: AppHandle) -> Result<FieldVisibilitySettings, String> {
+    Ok(load_field_visibility_settings(&app_handle))
+}
+
+#[tauri::command]
+fn save_field_visibility_settings(app_handle: AppHandle, settings: FieldVisibilitySettings) -> Result<(), String> {
+    save_field_visibility_settings_file(&app_handle, &settings)
+}
+
+#[tauri::command]
+fn reset_field_visibility_to_defaults(app_handle: AppHandle) -> Result<FieldVisibilitySettings, String> {
+    let default_settings = FieldVisibilitySettings::default();
+    save_field_visibility_settings_file(&app_handle, &default_settings)?;
+    Ok(default_settings)
+}
+
+#[tauri::command]
+fn cleanup_old_backups(backup_dir: String, keep_days: u32) -> Result<u32, String> {
+    let base_dir = PathBuf::from(&backup_dir);
+    let backup_dir_path = base_dir.join("backups");
+
+    if !backup_dir_path.exists() {
+        return Ok(0);
+    }
+
+    let now = Local::now().date_naive();
+    let mut deleted_count = 0;
+
+    let entries = fs::read_dir(&backup_dir_path).map_err(|e| {
+        format!("無法讀取備份資料夾: {}", e)
+    })?;
+
+    for entry in entries {
+        if let Ok(entry) = entry {
+            let path = entry.path();
+
+            // 只處理備份檔案
+            if let Some(filename) = path.file_name().and_then(|n| n.to_str()) {
+                if filename.starts_with("TheraNotes_backup_") && filename.ends_with(".db") {
+
+                    // 從檔名中提取日期時間戳記
+                    // 格式: TheraNotes_backup_YYYYMMDD_HHMMSS.db
+                    let date_str = filename.strip_prefix("TheraNotes_backup_")
+                        .and_then(|s| s.strip_suffix(".db"));
+
+                    if let Some(date_time_str) = date_str {
+                        // 分割 "YYYYMMDD_HHMMSS" 取得日期部分
+                        if let Some(date_part) = date_time_str.split('_').next() {
+                            // 解析 YYYYMMDD 格式
+                            if date_part.len() == 8 {
+                                if let Ok(year) = date_part[0..4].parse::<i32>() {
+                                    if let Ok(month) = date_part[4..6].parse::<u32>() {
+                                        if let Ok(day) = date_part[6..8].parse::<u32>() {
+                                            // 建立日期物件
+                                            if let Some(backup_date) = chrono::NaiveDate::from_ymd_opt(year, month, day) {
+                                                // 計算日期差異
+                                                let age_days = now.signed_duration_since(backup_date).num_days();
+
+                                                if age_days > keep_days as i64 {
+                                                    if fs::remove_file(&path).is_ok() {
+                                                        deleted_count += 1;
+                                                        println!("已刪除舊備份 ({}天前): {}", age_days, path.display());
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(deleted_count)
+}
+
+#[tauri::command]
+fn check_and_auto_backup(
+    app_handle: AppHandle,
+    db_path: State<DbPath>
+) -> Result<Option<Vec<String>>, String> {
+    let mut settings = load_backup_settings(&app_handle);
+
+    // 如果未啟用自動備份，直接返回
+    if !settings.enabled {
+        return Ok(None);
+    }
+
+    // 檢查是否有備份資料夾
+    let backup_dir = match &settings.backup_dir {
+        Some(dir) => dir.clone(),
+        None => return Err("未設定備份資料夾".to_string()),
+    };
+
+    // 檢查是否需要備份
+    let should_backup = if let Some(last_backup) = &settings.last_backup_time {
+        match chrono::DateTime::parse_from_rfc3339(last_backup) {
+            Ok(last_time) => {
+                let now = chrono::Local::now();
+                let duration = now.signed_duration_since(last_time);
+
+                match settings.frequency.as_str() {
+                    "on_startup" => true,  // 每次啟動時都執行
+                    "on_exit" => false,    // 由關閉時觸發
+                    "daily" => duration.num_hours() >= 24,
+                    "weekly" => duration.num_days() >= 7,
+                    _ => false,
+                }
+            }
+            Err(_) => true,  // 解析失敗，執行備份
+        }
+    } else {
+        true  // 從未備份過，執行備份
+    };
+
+    if !should_backup {
+        return Ok(None);
+    }
+
+    // 執行備份
+    let backed_up_files = backup_database(backup_dir.clone(), app_handle.clone(), db_path)?;
+
+    // 更新最後備份時間
+    settings.last_backup_time = Some(chrono::Local::now().to_rfc3339());
+    save_backup_settings_file(&app_handle, &settings)?;
+
+    // 清理舊備份
+    let _ = cleanup_old_backups(backup_dir, settings.keep_days);
+
+    Ok(Some(backed_up_files))
+}
+
+#[tauri::command]
+fn check_and_auto_backup_on_exit(
+    app_handle: AppHandle,
+    db_path: State<DbPath>
+) -> Result<Option<Vec<String>>, String> {
+    let mut settings = load_backup_settings(&app_handle);
+
+    // 如果未啟用自動備份，直接返回
+    if !settings.enabled {
+        return Ok(None);
+    }
+
+    // 檢查備份頻率是否為「每次關閉時」
+    if settings.frequency != "on_exit" {
+        return Ok(None);
+    }
+
+    // 檢查是否有備份資料夾
+    let backup_dir = match &settings.backup_dir {
+        Some(dir) => dir.clone(),
+        None => return Err("未設定備份資料夾".to_string()),
+    };
+
+    // 執行備份
+    let backed_up_files = backup_database(backup_dir.clone(), app_handle.clone(), db_path)?;
+
+    // 更新最後備份時間
+    settings.last_backup_time = Some(chrono::Local::now().to_rfc3339());
+    save_backup_settings_file(&app_handle, &settings)?;
+
+    // 清理舊備份
+    let _ = cleanup_old_backups(backup_dir, settings.keep_days);
+
+    println!("應用程式關閉時備份完成");
+    Ok(Some(backed_up_files))
+}
+
+#[tauri::command]
+fn change_database_password(
+    old_password: String,
+    new_password: String,
+    db_path: State<DbPath>,
+    db_conn: State<DbConnection>
+) -> Result<(), String> {
+    // 1. 驗證舊密碼
+    let current_path = db_path.0.lock().unwrap().clone();
+    let conn = Connection::open(&current_path).map_err(|e| e.to_string())?;
+    conn.pragma_update(None, "key", &old_password).map_err(|e| e.to_string())?;
+
+    // 測試舊密碼是否正確
+    conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(())).map_err(|e| {
+        if e.to_string().contains("unauthorized") || e.to_string().contains("file is not a database") {
+            "舊密碼錯誤".to_string()
+        } else {
+            e.to_string()
+        }
+    })?;
+
+    // 2. 使用 PRAGMA rekey 修改密碼
+    conn.pragma_update(None, "rekey", &new_password).map_err(|e| {
+        format!("修改密碼失敗: {}", e)
+    })?;
+
+    println!("資料庫密碼已成功修改");
+
+    // 3. 關閉舊連線
+    drop(conn);
+    {
+        let mut conn_lock = db_conn.0.lock().unwrap();
+        *conn_lock = None;
+    }
+
+    // 4. 使用新密碼重新連線
+    let new_conn = Connection::open(&current_path).map_err(|e| e.to_string())?;
+    new_conn.pragma_update(None, "key", &new_password).map_err(|e| e.to_string())?;
+
+    // 驗證新密碼
+    new_conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(())).map_err(|e| {
+        format!("新密碼驗證失敗: {}", e)
+    })?;
+
+    // 5. 更新全域連線
+    {
+        let mut conn_lock = db_conn.0.lock().unwrap();
+        *conn_lock = Some(new_conn);
+    }
+
+    Ok(())
+}
+
+// --- 附件管理相關指令 ---
+
+/// 上傳附件：將檔案複製到 attachments/{個案姓名}/ 目錄
+#[tauri::command]
+fn upload_attachment(
+    file_path: String,
+    case_name: String,
+    db_path: State<DbPath>,
+) -> Result<String, String> {
+    let source_path = PathBuf::from(&file_path);
+
+    // 驗證檔案是否存在
+    if !source_path.exists() {
+        return Err("檔案不存在".to_string());
+    }
+
+    // 驗證檔案類型
+    let allowed_extensions = ["jpg", "jpeg", "png", "pdf", "txt", "docx"];
+    let extension = source_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_lowercase())
+        .ok_or("無法判斷檔案類型")?;
+
+    if !allowed_extensions.contains(&extension.as_str()) {
+        return Err(format!("不支援的檔案類型：{}", extension));
+    }
+
+    // 驗證檔案大小（10MB 限制）
+    let metadata = fs::metadata(&source_path).map_err(|e| e.to_string())?;
+    if metadata.len() > 10 * 1024 * 1024 {
+        return Err("檔案大小超過 10MB 限制".to_string());
+    }
+
+    // 取得資料庫目錄
+    let db_file_path = db_path.0.lock().unwrap().clone();
+    let db_dir = db_file_path.parent().ok_or("無法取得資料庫目錄")?;
+
+    // 建立 attachments/{個案姓名}/ 目錄
+    let attachments_dir = db_dir.join("attachments").join(&case_name);
+    fs::create_dir_all(&attachments_dir).map_err(|e| format!("無法建立附件目錄: {}", e))?;
+
+    // 取得原始檔案名稱
+    let file_name = source_path
+        .file_name()
+        .ok_or("無法取得檔案名稱")?
+        .to_string_lossy()
+        .to_string();
+
+    // 如果檔案已存在，加上時間戳記避免覆蓋
+    let mut dest_file_name = file_name.clone();
+    let mut dest_path = attachments_dir.join(&dest_file_name);
+
+    if dest_path.exists() {
+        let timestamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
+        let stem = source_path.file_stem().unwrap().to_string_lossy();
+        dest_file_name = format!("{}_{}.{}", stem, timestamp, extension);
+        dest_path = attachments_dir.join(&dest_file_name);
+    }
+
+    // 複製檔案
+    fs::copy(&source_path, &dest_path).map_err(|e| format!("無法複製檔案: {}", e))?;
+
+    // 回傳相對路徑（從資料庫目錄開始）
+    let relative_path = format!("attachments/{}/{}", case_name, dest_file_name);
+    Ok(relative_path)
+}
+
+/// 開啟附件：用系統預設程式開啟
+#[tauri::command]
+fn open_attachment(
+    relative_path: String,
+    db_path: State<DbPath>,
+) -> Result<(), String> {
+    // 取得資料庫目錄
+    let db_file_path = db_path.0.lock().unwrap().clone();
+    let db_dir = db_file_path.parent().ok_or("無法取得資料庫目錄")?;
+
+    // 組合完整路徑
+    let full_path = db_dir.join(&relative_path);
+
+    // 驗證檔案是否存在
+    if !full_path.exists() {
+        return Err("附件檔案不存在".to_string());
+    }
+
+    // 使用系統預設程式開啟
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &full_path.to_string_lossy()])
+            .spawn()
+            .map_err(|e| format!("無法開啟檔案: {}", e))?;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&full_path)
+            .spawn()
+            .map_err(|e| format!("無法開啟檔案: {}", e))?;
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&full_path)
+            .spawn()
+            .map_err(|e| format!("無法開啟檔案: {}", e))?;
+    }
+
+    Ok(())
+}
+
+/// 刪除附件檔案
+#[tauri::command]
+fn delete_attachment_file(
+    relative_path: String,
+    db_path: State<DbPath>,
+) -> Result<(), String> {
+    // 取得資料庫目錄
+    let db_file_path = db_path.0.lock().unwrap().clone();
+    let db_dir = db_file_path.parent().ok_or("無法取得資料庫目錄")?;
+
+    // 組合完整路徑
+    let full_path = db_dir.join(&relative_path);
+
+    // 驗證檔案是否存在
+    if !full_path.exists() {
+        return Err("附件檔案不存在".to_string());
+    }
+
+    // 刪除檔案
+    fs::remove_file(&full_path).map_err(|e| format!("無法刪除檔案: {}", e))?;
+
+    Ok(())
+}
+
+/// 檢查附件是否存在
+#[tauri::command]
+fn check_attachment_exists(
+    relative_path: String,
+    db_path: State<DbPath>,
+) -> Result<bool, String> {
+    // 取得資料庫目錄
+    let db_file_path = db_path.0.lock().unwrap().clone();
+    let db_dir = db_file_path.parent().ok_or("無法取得資料庫目錄")?;
+
+    // 組合完整路徑
+    let full_path = db_dir.join(&relative_path);
+
+    // 檢查檔案是否存在
+    Ok(full_path.exists())
+}
+
+/// 上傳貼上的檔案（直接接收檔案數據，支援圖片、PDF、TXT、DOC 等）
+#[tauri::command]
+fn upload_pasted_image(
+    image_data: Vec<u8>,
+    file_name: String,
+    case_name: String,
+    db_path: State<DbPath>,
+) -> Result<String, String> {
+    // 驗證檔案類型（擴展支援更多類型）
+    let allowed_extensions = ["jpg", "jpeg", "png", "gif", "bmp", "pdf", "txt", "doc", "docx"];
+    let extension = file_name
+        .split('.')
+        .last()
+        .map(|e| e.to_lowercase())
+        .ok_or("無法判斷檔案類型")?;
+
+    if !allowed_extensions.contains(&extension.as_str()) {
+        return Err(format!("不支援的檔案類型：{}", extension));
+    }
+
+    // 驗證檔案大小（10MB 限制）
+    if image_data.len() > 10 * 1024 * 1024 {
+        return Err("檔案大小超過 10MB 限制".to_string());
+    }
+
+    // 取得資料庫目錄
+    let db_file_path = db_path.0.lock().unwrap().clone();
+    let db_dir = db_file_path.parent().ok_or("無法取得資料庫目錄")?;
+
+    // 建立 attachments/{個案姓名}/ 目錄
+    let attachments_dir = db_dir.join("attachments").join(&case_name);
+    fs::create_dir_all(&attachments_dir).map_err(|e| format!("無法建立附件目錄: {}", e))?;
+
+    // 如果檔案已存在，加上時間戳記避免覆蓋
+    let mut dest_file_name = file_name.clone();
+    let mut dest_path = attachments_dir.join(&dest_file_name);
+
+    if dest_path.exists() {
+        let timestamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
+        let stem = file_name.split('.').next().unwrap_or("image");
+        dest_file_name = format!("{}_{}.{}", stem, timestamp, extension);
+        dest_path = attachments_dir.join(&dest_file_name);
+    }
+
+    // 寫入檔案數據
+    fs::write(&dest_path, &image_data).map_err(|e| format!("無法儲存檔案: {}", e))?;
+
+    // 回傳相對路徑（從資料庫目錄開始）
+    let relative_path = format!("attachments/{}/{}", case_name, dest_file_name);
+    Ok(relative_path)
+}
+
+// --- 程式主入口 (保持不變) ---
+fn main() {
+    // ... 內容不變 ...
+    tauri::Builder::default()
+        .plugin(tauri_plugin_process::init())
+        .setup(|app| {
+            // 複製 OpenSSL DLL 到 exe 所在目錄（如果需要的話）
+            #[cfg(target_os = "windows")]
+            {
+                use std::env;
+
+                if let Ok(exe_path) = env::current_exe() {
+                    if let Some(exe_dir) = exe_path.parent() {
+                        // 從 resources 目錄複製 DLL（如果存在）
+                        let resource_dir = app.path().resource_dir().ok();
+                        if let Some(res_dir) = resource_dir {
+                            let dlls = ["libcrypto-3-x64.dll", "libssl-3-x64.dll"];
+                            for dll in &dlls {
+                                let src = res_dir.join(dll);
+                                let dst = exe_dir.join(dll);
+                                if src.exists() && !dst.exists() {
+                                    let _ = fs::copy(&src, &dst);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            let data_dir = get_data_dir(app.handle());
+            if !data_dir.exists() {
+                fs::create_dir_all(&data_dir).expect("無法建立資料夾");
+            }
+
+            // 遷移舊配置檔到 system 資料夾（向下相容）
+            migrate_config_files_to_system(app.handle());
+
+            let db_path = data_dir.join("TheraNotes.db");
+
+            app.manage(DbPath(Mutex::new(db_path.clone())));
+            app.manage(DbConnection(Mutex::new(None)));
+
+            Ok(())
+        })
+        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+    add_case,
+    unlock_database,
+    list_cases,
+    get_case_details,
+    update_case,
+    delete_case,
+    add_session,
+    list_sessions,
+    get_session_details,
+    update_session,
+    delete_session,
+    add_appointment,
+    list_appointments_by_date_range,
+    get_case_appointments,
+    update_appointment,
+    delete_appointment,
+    get_session_count,
+    get_total_session_count,
+    get_case_count,
+    get_current_db_dir,
+    get_default_db_dirs,
+    set_custom_db_dir,
+    set_existing_db_path,
+    reset_to_default_path,
+    is_first_run,
+    reset_first_run,
+    change_database_password,
+    export_sessions,
+    get_donation_prompt_shown,
+    set_donation_prompt_shown,
+    get_ui_state,
+    save_ui_state_cmd,
+    backup_database,
+    restore_database,
+    get_backup_settings,
+    save_backup_settings,
+    cleanup_old_backups,
+    check_and_auto_backup,
+    check_and_auto_backup_on_exit,
+    get_field_visibility_settings,
+    save_field_visibility_settings,
+    reset_field_visibility_to_defaults,
+    upload_attachment,
+    open_attachment,
+    delete_attachment_file,
+    check_attachment_exists,
+    upload_pasted_image
+])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

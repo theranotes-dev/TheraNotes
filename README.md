@@ -8,12 +8,14 @@
 
 A secure, local-first personal counseling record system
 
-[![Version](https://img.shields.io/badge/version-1.6.6-blue.svg)](https://theranotes.net/)
-[![License](https://img.shields.io/badge/license-免費軟體-green.svg)](https://theranotes.net/)
+[![Version](https://img.shields.io/github/v/release/theranotes-dev/TheraNotes?label=version&color=blue)](https://github.com/theranotes-dev/TheraNotes/releases/latest)
+[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-green.svg)](LICENSE)
 [![Tauri](https://img.shields.io/badge/Tauri-2.0-brightgreen.svg)](https://tauri.app/)
 [![Svelte](https://img.shields.io/badge/Svelte-5.0-orange.svg)](https://svelte.dev/)
 
 [官方網站](https://theranotes.net/) • [下載安裝](https://theranotes.net/TheraNotesDownload) • [贊助支持](https://portaly.cc/TheraNotes/support)
+
+**繁體中文** | [English](README.en.md)
 
 </div>
 
@@ -31,13 +33,19 @@ TheraNotes 是一款專為心理健康從業人員設計的**個人諮商紀錄�
 > 
 > 一開始我嘗試用 Google Sheets 記錄，但雲端儲存有資安風險；改用 Excel 後，又發現不適合儲存長篇文字。因此，**TheraNotes 誕生了**——一個本機優先、注重資料安全的個案管理系統。
 
+### 📸 畫面預覽
+
+| 個案總覽 | 多工分頁 | 紀錄匯出 |
+| --- | --- | --- |
+| ![個案總覽](docs/screenshots/case-overview.png) | ![個案資料多工分頁](docs/screenshots/case-tabs.png) | ![紀錄匯出](docs/screenshots/session-export.png) |
+
 ---
 
 ## ✨ 主要功能
 
 ### 🎯 核心特色
 
-- **完全免費**：無需付費即可使用完整功能
+- **免費且開源**：以 GPL-3.0-or-later 授權釋出，無需付費即可使用完整功能，原始碼公開可供檢視
 - **隱私至上**：所有資料完全本機儲存，不上傳雲端
 - **專業設計**：為心理師量身打造的介面與工作流程
 - **穩定可靠**：經過實際諮商場域測試與最佳化
@@ -121,7 +129,7 @@ TheraNotes 是一款專為心理健康從業人員設計的**個人諮商紀錄�
 
 ### 下載方式
 
-請前往 [官方網站下載頁面](https://theranotes.net/TheraNotesDownload) 下載最新版本。
+請前往 [官方網站下載頁面](https://theranotes.net/TheraNotesDownload) 或 [GitHub Releases](https://github.com/theranotes-dev/TheraNotes/releases) 下載最新版本。
 
 ### 安裝選項
 
@@ -231,35 +239,61 @@ TheraNotes 採用現代化技術，確保效能、安全性與使用者體驗：
 
 ---
 
-## 💬 問題回報與功能建議
+## 🧑‍💻 從原始碼建置
 
-如果您在使用過程中遇到任何問題，或有功能改進建議，歡迎透過以下方式聯繫：
+需要先安裝 [Node.js](https://nodejs.org/) 20 以上、[Rust](https://www.rust-lang.org/tools/install) stable，以及您的作業系統所需的 [Tauri 系統相依套件](https://tauri.app/start/prerequisites/)。
 
-- **Email**：[contact@theranotes.net](mailto:contact@theranotes.net)
-- 詳細描述您遇到的問題或建議內容
-- 附上螢幕截圖或錯誤訊息（如有）
+```bash
+git clone https://github.com/theranotes-dev/TheraNotes.git
+cd TheraNotes
+npm install
+npm run tauri dev      # 啟動開發版
+npm run check          # 型別檢查
+npm run tauri build    # 建置安裝檔
+```
 
-您的回饋對 TheraNotes 的改進非常重要！
+資料庫遷移的測試在 `src-tauri` 目錄下執行 `cargo test --lib`。
+
+### Windows 需要 OpenSSL
+
+資料庫加密使用 SQLCipher，在 Windows 上需要 OpenSSL 3（64 位元）。OpenSSL 的 DLL 不放在版本庫裡，建置前請自行準備：
+
+1. 安裝 OpenSSL 3 的 Win64 完整版（例如 `choco install openssl`，或 [Win64 OpenSSL](https://slproweb.com/products/Win32OpenSSL.html) 的非 Light 版）。
+2. 將環境變數 `OPENSSL_DIR` 設為安裝路徑，例如 `C:\Program Files\OpenSSL-Win64`。若建置時找不到 `libcrypto.lib`，請再把 `OPENSSL_LIB_DIR` 設為 `lib\VC\x64\MD` 的完整路徑。
+3. 從安裝路徑的 `bin` 資料夾複製 `libcrypto-3-x64.dll` 與 `libssl-3-x64.dll` 到 `src-tauri/`。這兩個檔案會隨安裝檔一起打包，且已列在 `.gitignore` 中。
+
+macOS 與 Linux 不需要這個步驟。正式發布的安裝檔由 GitHub Actions 建置，流程在 [.github/workflows/build.yml](.github/workflows/build.yml)。
 
 ---
 
-## 📄 授權與使用條款
+## 🤝 參與貢獻
 
-TheraNotes 是**免費軟體**，您可以自由下載使用。
+TheraNotes 是開源專案，歡迎回報問題、提出想法或貢獻程式碼。
 
-**使用限制：**
+- 使用問題與想法：[GitHub Discussions](https://github.com/theranotes-dev/TheraNotes/discussions)
+- 錯誤回報與功能需求：[GitHub Issues](https://github.com/theranotes-dev/TheraNotes/issues)
+- 貢獻程式碼前請先閱讀[貢獻指南](.github/CONTRIBUTING.md)與[行為準則](.github/CODE_OF_CONDUCT.md)。專案的決策方式見 [GOVERNANCE.md](.github/GOVERNANCE.md)。
+- 安全性漏洞請勿公開回報，請寄信到 [contact@theranotes.net](mailto:contact@theranotes.net)。
 
-- ✅ 個人使用
-- ✅ 機構內部使用
-- ✅ 教學與研究用途
-- ❌ 不得將本軟體重新打包後販售或散佈
-- ❌ 不得逆向工程或反編譯
+**請不要在 Issue、PR、截圖或測試資料中放入任何真實個案資料。**
+
+---
+
+## 📄 授權
+
+Copyright © 2025 Ori_Lee 與 TheraNotes 貢獻者
+
+TheraNotes 是自由軟體，以 [GNU 通用公共授權條款第 3 版或任何後續版本](LICENSE)（SPDX：`GPL-3.0-or-later`）釋出。您可以自由使用、研究、修改與散布本軟體；散布修改後的版本時，必須以相同條款釋出並提供原始碼。本軟體不提供任何擔保，詳見授權條款全文。
+
+TheraNotes 的名稱與 Logo 用於識別本專案。散布修改版時，請清楚標示它與官方版本不同。
+
+本專案使用的第三方元件與其授權列於 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ---
 
 ## 💖 支持專案
 
-TheraNotes 是完全免費的軟體。如果這個專案對您有幫助，歡迎：
+TheraNotes 是免費的開源軟體。如果這個專案對您有幫助，歡迎：
 
 - 📢 推薦給您的同事或朋友
 - 🐛 回報問題或建議功能
@@ -272,6 +306,7 @@ TheraNotes 是完全免費的軟體。如果這個專案對您有幫助，歡迎
 - **開發者**：Ori_Lee
 - **Email**：[contact@theranotes.net](mailto:contact@theranotes.net)
 - **官方網站**：[https://theranotes.net/](https://theranotes.net/)
+- **原始碼**：[https://github.com/theranotes-dev/TheraNotes](https://github.com/theranotes-dev/TheraNotes)
 - **贊助支持**：[https://portaly.cc/TheraNotes/support](https://portaly.cc/TheraNotes/support)
 
 ---
@@ -290,261 +325,7 @@ TheraNotes 是完全免費的軟體。如果這個專案對您有幫助，歡迎
 
 ## 📝 更新日誌
 
-### v1.6.6
-
-- 更新應用程式圖標，以符合對比度要求
-
-### v1.6.5
-
-- 小型bugs修正
-
-### v1.6.4
-
-#### 新功能
-
-- ✨ **新增諮商紀錄自動帶入晤談時間功能**：新增晤談紀錄時，若個案有設定固定晤談時間，會自動帶入該時間，提升記錄效率
-- ✨ **請假次數自動統計**：系統自動統計個案請假次數，方便追蹤個案出席狀況
-- ✨ **個案欄位擴充**：新增「家庭背景」、「系級」欄位，提供更完整的個案資訊記錄
-
-#### 改進
-
-- 🧹 **移除軟體更新相關功能**：刪除自動檢查更新、測試頻道與背景下載流程，改以手動下載更新檔維護
-- 🔧 **匯出功能最佳化**：改進個案資料匯出功能，現在會根據使用者勾選的欄位動態匯出，且只顯示有資料的欄位，使匯出文件更簡潔
-- 🔧 **設定檔路徑調整**：優化 UI 狀態、欄位設定、備份設定的儲存路徑，提升資料管理效率
-- 🔧 **備份功能優化**：簡化備份機制，移除不必要的 calendar_adjustments 備份，提升備份效率
-
-#### 修復
-
-- 🐛 **修復行事曆視圖更新問題**：
-  - 修正將個案從非固定晤談時間改為固定晤談時間後，行事曆視圖不會立即渲染的問題
-  - 修正更新個案固定晤談時間後，行事曆視圖的卡片位置不會正常更新的錯誤
-
-### v1.6.3
-
-- 修正：在個案諮商紀錄編輯模式時，如果點按分頁切換到其他個案，原先正在編輯的諮商紀錄畫面會留在畫面上的錯誤
-
-### v1.6.2
-
-#### 新增
-
-- ✨ 應用程式導覽頁面
-
-### v1.6.1
-
-#### 修復
-
-- 🐛 **修復無法新增個案的重大錯誤**：解決 v1.6.0 版本中導致無法成功新增個案的關鍵問題
-- 🔧 確認下載功能正常運作
-
-#### 改進
-
-### v1.6.0
-
-#### 🎯 重大更新：可配置欄位系統
-
-##### 新功能
-
-- ✨ **個案欄位大幅擴充**：從 17 個欄位增加至 41 個欄位
-  
-  - 聯絡方式：電話、Email、地址
-  - 緊急聯絡人：姓名、關係、電話
-  - 專業背景：職業、教育程度
-  - 晤談資訊：晤談地點
-  - 個案管理：開案日期、結案日期、結案原因、個案來源
-  - 服務資訊：使用方案
-  - 臨床資訊：個案概念化、精神科診斷、用藥資訊、病史
-  - 相關人員：相關人員姓名、角色、專業人員聯絡資訊
-  - 其他資訊：個案標籤、備註、附件 1-3
-
-- ✨ **欄位配置系統**：使用者可以自訂表單顯示的欄位
-  
-  - 在設定頁面新增「表單欄位」分頁
-  - 可以開啟/關閉 39 個可配置欄位（個案編號和姓名為必填）
-  - 欄位按 10 個分類組織顯示
-  - 支援全選/取消全選/恢復預設功能
-  - 設定即時儲存，自動持久化
-
-- ✨ **動態表單系統**：表單欄位根據設定動態渲染
-  
-  - 新增個案表單、編輯個案表單、個案詳細資料頁面全部支援動態顯示
-  - 只顯示使用者啟用的欄位
-  - 分類區塊根據可見欄位自動顯示/隱藏
-
-- ✨ **附件管理功能**：支援上傳和管理個案相關文件
-  
-  - 每個個案可上傳最多 3 個附件
-  - 支援格式：JPG, PNG, PDF, TXT, DOCX
-  - 附件儲存在安全的本機資料夾
-  - 支援預覽、下載和刪除附件
-
-- ✨ **個案標籤功能**：使用 Hash-tag 方式管理個案標籤
-  
-  - 支援 #標籤 格式（例如：#大學生 #高風險）
-  - 在個案總覽頁面顯示標籤列表
-  - 點擊標籤快速搜尋相關個案
-  - 搜尋功能支援標籤搜尋（列表視圖與日曆視圖）
-  - 標籤按使用次數排序，預設顯示前 8 個，支援展開查看全部
-
-- ✨ **貢獻者感謝頁面**：新增關於頁面中的貢獻者名單
-
-##### 改進
-
-- 🔧 **資料庫架構升級**：
-  
-  - 自動遷移系統，確保舊版資料完整升級
-  - 向後兼容，所有新欄位都是選填
-
-- 🔧 **設定頁面重構**：採用模組化 Tab 架構
-  
-  - 分為 3 個分頁：一般設定、備份與還原、表單欄位
-  - 每個設定獨立管理，更易維護
-  - Tab 切換流暢，提升使用體驗
-
-- 🔧 **日曆視圖最佳化**：調整可選擇的時間範圍
-  
-  - 最晚可登記時間從 21:00 延長至 22:00
-
-- 🎨 **使用者介面改進**：
-  
-  - 修改關於頁面之佈局
-  - 最佳化個案詳細資料頁面顯示
-
-### v1.5.4
-
-#### 新功能
-
-- ✨ 完成不固定晤談時間個案的功能實作:支援針對不固定晤談時間的個案進行管理
-
-#### 改進
-
-- 🔧 修改資料庫架構使其向上兼容,確保舊版資料可順利升級
-- 🐛 修正更換資料庫路徑時的錯誤
-
-### v1.5.3:
-
-#### 新功能
-
-- ✨ 介面新增不固定晤談時間按鈕,支援管理非定期個案
-
-#### 改進
-
-- 🔧 完成資料庫遷移機制
-- 🔧 Case 結構更新,最佳化個案資料架構
-- 🔧 預約表結構更新,提升預約功能穩定性
-- 🌐 更新官方網站地址
-
-#### 修復
-
-- 🐛 修復關閉自動備份時無法正常關閉視窗的 BUG
-
-### v1.5.2
-
-#### 改進
-
-- 🔧 更新並最佳化刪除舊備份功能
-- 🗑️ 改進備份管理機制，自動清理過期備份檔案
-
-### v1.5.1
-
-#### 修復
-
-- 🐛 修正關閉應用程式時自動備份不會正常運作的錯誤
-- 🔧 改進關閉流程的備份觸發機制
-
-### v1.5.0
-
-#### 新功能
-
-- ✨ 實現資料庫備份功能：支援自動備份與手動備份
-- ✨ 資料庫底層架構大更新，提升穩定性與效能
-
-#### 改進
-
-- 🔧 修正一些小錯誤，提升整體穩定性
-
-### v1.4.2
-
-#### 改進
-
-- ✨ 改進使用者體驗：現在滑鼠左鍵雙擊可以自動編號個案代號
-- 🎯 簡化個案代號輸入流程
-
-### v1.4.1
-
-#### 改進
-
-- 🔧 改進個案表單驗證邏輯：現在僅有姓名與案號為必填欄位
-- ✨ 降低表單填寫門檻，提升使用便利性
-
-### v1.4.0
-
-#### 新功能
-
-- ✨ 新增日曆視圖功能：以行事曆方式檢視個案晤談時間
-- 📅 支援依固定晤談時間在行事曆上顯示個案
-- ⏱️ 預設 session 時長為 50 分鐘
-
-### v1.3.0
-
-#### 新功能
-
-- ✨ 新增記錄匯出功能：現在可以匯出 PDF、Word 或 TXT 文字檔了！
-- ✨ 支援選擇是否連同個案資料一同匯出
-- ✨ 支援選擇特定晤談次數進行匯出
-- 🎨 美化 PDF 排版，提升匯出文件的可讀性
-- 🔧 嘗試 MacOS 相容性打包發布
-
-#### 備註
-
-- 📌 目前 PDF 匯出效果可能仍不盡人意，建議匯出文字格式編輯後再自行轉成 PDF
-
-### v1.2.4
-
-#### 改進
-
-- 🔧 改進登入頁面邏輯
-- 🐛 修復已知問題
-
-### v1.2.3
-
-#### 改進
-
-- ✨ 改進首次開啟時的流程與用戶體驗
-- ✨ 強化登入指引
-
-### v1.2.0
-
-#### 新功能
-
-- ✨ 新增隱藏已結案個案篩選按鈕
-
-#### 修復
-
-- 🐛 修復在非首頁按下快速搜尋及快速新增個案快捷鍵無效的問題
-
-### v1.1.0
-
-#### 新功能
-
-- ✨ 新增首次開啟應用程式時的設定流程
-
-### v1.0.0 (2025-10-05) - 正式發布
-
-#### 核心功能
-
-- ✨ 完整的個案管理系統
-- ✨ 諮商紀錄撰寫與管理
-- ✨ 自動儲存功能
-- ✨ 鍵盤快捷鍵支援
-- ✨ 畫面縮放功能（50%-200%）
-- ✨ 搜尋與排序功能
-- ✨ 資料庫加密保護
-
-#### 技術
-
-- 🔧 使用 Tauri 2.0 + Svelte 5
-- 🔧 SQLCipher 加密資料庫
-- 🔧 完整的安裝檔打包（MSI、NSIS、攜帶版）
+各版本的變更請見 [CHANGELOG.md](CHANGELOG.md)。
 
 ---
 
