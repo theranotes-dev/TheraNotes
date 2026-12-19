@@ -3,8 +3,8 @@
   import { isAuthenticated } from '$lib/stores/authStore';
   import { tabStore } from '$lib/stores/tabStore';
   import Login from '$lib/components/Login.svelte';
-  import { onMount } from 'svelte';
-  let { children } = $props<{ children: () => unknown }>();
+  import { onMount, type Snippet } from 'svelte';
+  let { children }: { children: Snippet } = $props();
 
   // 縮放狀態
   let zoomLevel = $state(1);

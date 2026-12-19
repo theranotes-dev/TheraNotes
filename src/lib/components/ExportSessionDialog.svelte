@@ -3,13 +3,13 @@
   import { save } from '@tauri-apps/plugin-dialog';
   import type { Session } from '$lib/types';
 
-  let { caseId, caseName, clientId, sessions, onClose } = $props<{
+  let { caseId, caseName, clientId, sessions, onClose }: {
     caseId: number;
     caseName: string;
     clientId: string;
     sessions: Session[];
     onClose: () => void;
-  }>();
+  } = $props();
 
   // 狀態
   let selectedSessionIds = $state<Set<number>>(new Set());

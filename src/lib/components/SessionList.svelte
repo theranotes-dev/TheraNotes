@@ -2,14 +2,14 @@
   import { invoke } from '@tauri-apps/api/core';
   import type { Session } from '$lib/types';
 
-  let { caseId, caseName, clientId, onAddSession, onEditSession, onExport } = $props<{
+  let { caseId, caseName, clientId, onAddSession, onEditSession, onExport }: {
     caseId: number;
     caseName: string;
     clientId: string;
     onAddSession: () => void;
     onEditSession: (session: Session) => void;
     onExport: () => void;
-  }>();
+  } = $props();
 
   let sessions = $state<Session[]>([]);
   let error = $state<string | null>(null);

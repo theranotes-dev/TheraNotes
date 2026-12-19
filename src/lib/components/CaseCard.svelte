@@ -3,7 +3,7 @@
   import type { Case } from '$lib/types';
   import { tabStore } from '$lib/stores/tabStore';
 
-  let { case: caseData } = $props<{ case: Case }>();
+  let { case: caseData }: { case: Case } = $props();
 
   // 諮商紀錄筆數
   let sessionCount = $state<number>(0);

@@ -9,7 +9,7 @@
   import { FIELD_CONFIGS, getFieldMetadata, CATEGORY_ORDER } from '$lib/fieldConfig';
 
   // 這個元件會從 TabContainer 接收要顯示的個案 ID
-  let { caseId } = $props<{ caseId: number }>();
+  let { caseId }: { caseId: number } = $props();
 
   // 存放從後端抓取到的完整個案資料
   let caseData = $state<Case | null>(null);

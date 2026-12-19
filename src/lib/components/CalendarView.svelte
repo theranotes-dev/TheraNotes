@@ -28,11 +28,11 @@
     cases = [],
     hideClosedCases = true,
     searchQuery = ''
-  } = $props<{
+  }: {
     cases: Case[];
     hideClosedCases: boolean;
     searchQuery: string;
-  }>();
+  } = $props();
 
   // 時間設定
   const START_HOUR = 8;

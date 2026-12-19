@@ -9,14 +9,14 @@
     isPast = false,
     onContextMenu,
     onClick
-  } = $props<{
+  }: {
     caseData: Case;
     adjustment: CalendarAdjustment | null;
     isAdjustable: boolean;
     isPast: boolean;
     onContextMenu: (e: MouseEvent, caseData: Case) => void;
     onClick: (caseData: Case) => void;
-  }>();
+  } = $props();
 
   // 判斷是否為請假
   let isOnLeave = $derived(adjustment?.type === 'leave');
