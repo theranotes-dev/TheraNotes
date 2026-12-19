@@ -1,51 +1,51 @@
-name: ✨ 功能需求 / Feature request
-description: 提出新功能或改進建議 / Suggest a new feature or an improvement
+name: ✨ Feature request / 功能需求
+description: Suggest a new feature or an improvement / 提出新功能或改進建議
 labels: ["enhancement", "needs-triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        感謝您的建議！可以用中文或英文填寫。想法還不明確的話，歡迎先到 [Discussions](https://github.com/theranotes-dev/TheraNotes/discussions) 聊聊。
-        Thank you for the suggestion. You can write in Chinese or English. If the idea is still rough, feel free to start in [Discussions](https://github.com/theranotes-dev/TheraNotes/discussions) first.
+        Thank you for the suggestion. You can write in English or Chinese. If the idea is still rough, feel free to start in [Discussions](https://github.com/theranotes-dev/TheraNotes/discussions) first.
+        感謝您的建議！可以用英文或中文填寫。想法還不明確的話，歡迎先到 [Discussions](https://github.com/theranotes-dev/TheraNotes/discussions) 聊聊。
 
-        > ⚠️ 描述工作情境時，請勿提及任何真實個案資料。
         > ⚠️ Do not mention real client data when you describe your workflow.
+        > ⚠️ 描述工作情境時，請勿提及任何真實個案資料。
   - type: textarea
     id: problem
     attributes:
-      label: 想解決的問題 / The problem you want to solve
-      description: 您在實務工作中遇到什麼困難或不便？ / What difficulty do you run into in your work?
+      label: The problem you want to solve / 想解決的問題
+      description: What difficulty do you run into in your work? / 您在實務工作中遇到什麼困難或不便？
     validations:
       required: true
   - type: textarea
     id: solution
     attributes:
-      label: 希望的功能或做法 / The feature or solution you would like
+      label: The feature or solution you would like / 希望的功能或做法
     validations:
       required: true
   - type: textarea
     id: alternatives
     attributes:
-      label: 考慮過的替代方案 / Alternatives you have considered
+      label: Alternatives you have considered / 考慮過的替代方案
   - type: dropdown
     id: role
     attributes:
-      label: 您的身分 / Your role
+      label: Your role / 您的身分
       options:
-        - 心理師或其他助人工作者 / Therapist or other helping professional
-        - 實習生或學生 / Intern or student
-        - 開發者 / Developer
-        - 其他 / Other
+        - Therapist or other helping professional / 心理師或其他助人工作者
+        - Intern or student / 實習生或學生
+        - Developer / 開發者
+        - Other / 其他
   - type: checkboxes
     id: contribute
     attributes:
-      label: 參與意願 / Contribution
+      label: Contribution / 參與意願
       options:
-        - label: 我願意協助實作這個功能。 / I am willing to help implement this.
+        - label: I am willing to help implement this. / 我願意協助實作這個功能。
   - type: checkboxes
     id: checks
     attributes:
-      label: 送出前確認 / Before you submit
+      label: Before you submit / 送出前確認
       options:
-        - label: 我已搜尋過現有的 Issue 與 Discussions，沒有找到相同的建議。 / I searched existing issues and discussions and did not find a duplicate.
+        - label: I searched existing issues and discussions and did not find a duplicate. / 我已搜尋過現有的 Issue 與 Discussions，沒有找到相同的建議。
           required: true
