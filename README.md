@@ -140,6 +140,8 @@ macOS and Linux do not need this step. Release installers are built by GitHub Ac
 
 Bug reports, ideas and code contributions are welcome.
 
+TheraNotes is maintained by one person in their spare time, so a reply to an issue, discussion or pull request may take a few days. Thanks for your patience.
+
 - Questions and ideas: [GitHub Discussions](https://github.com/theranotes-dev/TheraNotes/discussions)
 - Bug reports and feature requests: [GitHub Issues](https://github.com/theranotes-dev/TheraNotes/issues)
 - Before contributing code, please read the [contributing guide](.github/CONTRIBUTING.md) and the [code of conduct](.github/CODE_OF_CONDUCT.md). See [GOVERNANCE.md](.github/GOVERNANCE.md) for how decisions are made.
