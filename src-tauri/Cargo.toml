@@ -33,7 +33,7 @@ rusqlite = { version = "0.31.0", features = ["bundled-sqlcipher"] }
 tauri-plugin-dialog = "~2.9"
 docx-rs = "0.4"
 chrono = "0.4"
-printpdf = "0.7"
+printpdf = "0.10"
 
 
 [lints.clippy]
