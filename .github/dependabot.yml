@@ -1,0 +1,60 @@
+# Dependabot 每週一檢查相依套件，有新版就開 PR。
+# - 小版本與修補版本合併成一個 PR；大版本（可能有不相容變更）各自開 PR，方便個別評估。
+# - PR 標題用 build(deps) / ci(deps)，符合 Conventional Commits，而且不會單獨觸發發布。
+#   如果某次更新修掉了會影響使用者的安全性問題，合併前把標題改成 fix(deps): ...，下一版的更新日誌就會列出來。
+# - 安全性更新（Dependabot security updates）不受這裡的排程限制，發現漏洞時會立即開 PR。
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Taipei
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message:
+      prefix: build(deps)
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Taipei
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message:
+      prefix: build(deps)
+    groups:
+      cargo-minor-and-patch:
+        update-types: [minor, patch]
+
+  # Rust 編譯器版本（src-tauri/rust-toolchain.toml）
+  - package-ecosystem: rust-toolchain
+    directory: /src-tauri
+    schedule:
+      interval: monthly
+    labels: [dependencies]
+    commit-message:
+      prefix: build(deps)
+
+  # workflow 裡以 commit SHA 固定的 Actions
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Taipei
+    labels: [dependencies]
+    commit-message:
+      prefix: ci(deps)
+    groups:
+      actions:
+        patterns: ['*']

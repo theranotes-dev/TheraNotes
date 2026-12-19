@@ -1,0 +1,47 @@
+name: CodeQL
+
+# 靜態分析：找出程式碼與 workflow 中常見的安全性問題。
+# 結果在倉庫的 Security → Code scanning。PR 上新出現的問題會直接標在變更的那幾行。
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    # 每週一 02:30（台北時間 10:30），用最新的規則重新掃描一次
+    - cron: '30 2 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # 上傳掃描結果
+    strategy:
+      fail-fast: false
+      matrix:
+        # 三種語言都不需要編譯就能分析
+        language: [javascript-typescript, rust, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

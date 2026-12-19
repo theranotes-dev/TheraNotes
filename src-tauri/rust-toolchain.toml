@@ -1,0 +1,6 @@
+# 固定 Rust 版本，讓本機與 CI 用同一個編譯器、同一套 clippy 規則。
+# 版本由 Dependabot 定期開 PR 更新，不會因為 Rust 出新版就讓不相干的 PR 突然檢查失敗。
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
