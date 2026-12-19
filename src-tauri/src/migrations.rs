@@ -53,25 +53,30 @@ pub fn run_migrations(conn: &Connection) -> Result<(), MigrationError> {
 
     println!("資料庫當前版本: {}", current_version);
     println!("應用程式期望版本: {}", CURRENT_SCHEMA_VERSION);
-    println!("支援的版本範圍: {} - {}", MIN_COMPATIBLE_VERSION, CURRENT_SCHEMA_VERSION + MAX_COMPATIBLE_OFFSET);
+    println!(
+        "支援的版本範圍: {} - {}",
+        MIN_COMPATIBLE_VERSION,
+        CURRENT_SCHEMA_VERSION + MAX_COMPATIBLE_OFFSET
+    );
 
     // 檢查資料庫版本是否在兼容範圍內
     let max_compatible_version = CURRENT_SCHEMA_VERSION + MAX_COMPATIBLE_OFFSET;
 
     // 只有當資料庫版本遠超兼容範圍時才拒絕
     if current_version > max_compatible_version {
-        return Err(MigrationError::VersionError(
-            format!(
-                "資料庫版本 ({}) 遠高於應用程式支援的版本範圍 ({} - {})。\n\
+        return Err(MigrationError::VersionError(format!(
+            "資料庫版本 ({}) 遠高於應用程式支援的版本範圍 ({} - {})。\n\
                 請更新 TheraNotes 到最新版本，或使用建立此資料庫的版本。",
-                current_version, MIN_COMPATIBLE_VERSION, max_compatible_version
-            )
-        ));
+            current_version, MIN_COMPATIBLE_VERSION, max_compatible_version
+        )));
     }
 
     // 如果資料庫版本比應用程式新，但在兼容範圍內
     if current_version > CURRENT_SCHEMA_VERSION {
-        println!("⚠️  警告：資料庫版本 ({}) 比應用程式版本 ({}) 新", current_version, CURRENT_SCHEMA_VERSION);
+        println!(
+            "⚠️  警告：資料庫版本 ({}) 比應用程式版本 ({}) 新",
+            current_version, CURRENT_SCHEMA_VERSION
+        );
         println!("⚠️  這個資料庫可能是用較新版本的 TheraNotes 建立的");
         println!("⚠️  可以讀取資料，但某些新功能可能無法使用");
         println!("⚠️  建議更新 TheraNotes 到最新版本以獲得最佳體驗");
@@ -122,9 +127,10 @@ fn execute_migration(conn: &Connection, to_version: u32) -> Result<(), Migration
         6 => migrate_to_v6(conn),
         7 => migrate_to_v7(conn),
         8 => migrate_to_v8(conn),
-        _ => Err(MigrationError::VersionError(
-            format!("未知的遷移版本: {}", to_version)
-        )),
+        _ => Err(MigrationError::VersionError(format!(
+            "未知的遷移版本: {}",
+            to_version
+        ))),
     }
 }
 
@@ -232,7 +238,7 @@ fn migrate_to_v4(conn: &Connection) -> Result<(), MigrationError> {
         // 新增欄位，預設值為「晤談中」
         conn.execute(
             "ALTER TABLE cases ADD COLUMN case_status TEXT NOT NULL DEFAULT '晤談中'",
-            []
+            [],
         )?;
         println!("  [v4] case_status 欄位已新增");
     } else {
@@ -307,7 +313,7 @@ fn migrate_to_v6(conn: &Connection) -> Result<(), MigrationError> {
         // 新增欄位，預設值為 0（固定時間）
         conn.execute(
             "ALTER TABLE cases ADD COLUMN is_flexible_time INTEGER NOT NULL DEFAULT 0",
-            []
+            [],
         )?;
         println!("  [v6] is_flexible_time 欄位已新增");
     } else {
@@ -326,39 +332,31 @@ fn migrate_to_v7(conn: &Connection) -> Result<(), MigrationError> {
         // 聯絡方式
         ("phone", "TEXT"),
         ("email", "TEXT"),
-
         // 緊急聯絡人
         ("emergency_contact_name", "TEXT"),
         ("emergency_contact_relation", "TEXT"),
         ("emergency_contact_phone", "TEXT"),
-
         // 專業背景
         ("occupation", "TEXT"),
         ("education_level", "TEXT"),
-
         // 晤談資訊
         ("counseling_location", "TEXT"),
-
         // 個案管理
         ("case_open_date", "TEXT"),
         ("case_close_date", "TEXT"),
         ("case_close_reason", "TEXT"),
         ("case_source", "TEXT"),
-
         // 服務資訊
         ("service_plan", "TEXT"),
-
         // 臨床資訊
         ("case_conceptualization", "TEXT"),
         ("psychiatric_diagnosis", "TEXT"),
         ("medication", "TEXT"),
         ("medical_history", "TEXT"),
-
         // 相關人員
         ("related_person_name", "TEXT"),
         ("related_person_role", "TEXT"),
         ("professional_contact", "TEXT"),
-
         // 其他資訊
         ("case_tags", "TEXT"),
         ("attachment_1", "TEXT"),
@@ -379,10 +377,7 @@ fn migrate_to_v7(conn: &Connection) -> Result<(), MigrationError> {
             })?;
 
         if !column_exists {
-            let sql = format!(
-                "ALTER TABLE cases ADD COLUMN {} {}",
-                field_name, field_type
-            );
+            let sql = format!("ALTER TABLE cases ADD COLUMN {} {}", field_name, field_type);
             conn.execute(&sql, [])?;
             println!("    ✓ {} 欄位已新增", field_name);
         } else {
@@ -402,7 +397,6 @@ fn migrate_to_v8(conn: &Connection) -> Result<(), MigrationError> {
     let fields_to_add = vec![
         // 專業背景
         ("department", "TEXT"),
-
         // 家庭背景
         ("family_situation", "TEXT"),
         ("family_genogram", "TEXT"),
@@ -421,10 +415,7 @@ fn migrate_to_v8(conn: &Connection) -> Result<(), MigrationError> {
             })?;
 
         if !column_exists {
-            let sql = format!(
-                "ALTER TABLE cases ADD COLUMN {} {}",
-                field_name, field_type
-            );
+            let sql = format!("ALTER TABLE cases ADD COLUMN {} {}", field_name, field_type);
             conn.execute(&sql, [])?;
             println!("    ✓ {} 欄位已新增", field_name);
         } else {
@@ -499,7 +490,7 @@ mod tests {
         assert!(result.is_err());
 
         match result {
-            Err(MigrationError::VersionError(_)) => {},
+            Err(MigrationError::VersionError(_)) => {}
             _ => panic!("Expected VersionError"),
         }
     }
@@ -569,7 +560,8 @@ mod tests {
                 created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
             )",
             [],
-        ).unwrap();
+        )
+        .unwrap();
 
         conn.execute(
             "CREATE TABLE sessions (
@@ -583,33 +575,34 @@ mod tests {
                 FOREIGN KEY (case_id) REFERENCES cases (id)
             )",
             [],
-        ).unwrap();
+        )
+        .unwrap();
 
         // 插入一些舊資料
         conn.execute(
             "INSERT INTO cases (client_id, name, gender, birth_date, identifier_no)
              VALUES ('C001', '測試個案', '男', '1990-01-01', 'A123456789')",
             [],
-        ).unwrap();
+        )
+        .unwrap();
 
-        let case_id: i64 = conn.query_row(
-            "SELECT id FROM cases WHERE client_id = 'C001'",
-            [],
-            |row| row.get(0)
-        ).unwrap();
+        let case_id: i64 = conn
+            .query_row("SELECT id FROM cases WHERE client_id = 'C001'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
 
         conn.execute(
             "INSERT INTO sessions (case_id, session_date, title, notes)
              VALUES (?1, '2024-01-15', '首次晤談', '個案初次諮商')",
             [case_id],
-        ).unwrap();
+        )
+        .unwrap();
 
         // 驗證舊資料存在
-        let old_case_count: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM cases",
-            [],
-            |row| row.get(0)
-        ).unwrap();
+        let old_case_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM cases", [], |row| row.get(0))
+            .unwrap();
         assert_eq!(old_case_count, 1);
 
         // 驗證舊結構沒有新欄位
@@ -665,25 +658,27 @@ mod tests {
         assert!(case_status_exists, "遷移後應該有 case_status 欄位");
 
         // 驗證舊資料完整保留
-        let case_count_after: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM cases",
-            [],
-            |row| row.get(0)
-        ).unwrap();
+        let case_count_after: i64 = conn
+            .query_row("SELECT COUNT(*) FROM cases", [], |row| row.get(0))
+            .unwrap();
         assert_eq!(case_count_after, 1, "舊資料應該完整保留");
 
-        let case_name: String = conn.query_row(
-            "SELECT name FROM cases WHERE client_id = 'C001'",
-            [],
-            |row| row.get(0)
-        ).unwrap();
+        let case_name: String = conn
+            .query_row(
+                "SELECT name FROM cases WHERE client_id = 'C001'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
         assert_eq!(case_name, "測試個案", "舊資料內容應該不變");
 
-        let session_count: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM sessions WHERE case_id = ?1",
-            [case_id],
-            |row| row.get(0)
-        ).unwrap();
+        let session_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sessions WHERE case_id = ?1",
+                [case_id],
+                |row| row.get(0),
+            )
+            .unwrap();
         assert_eq!(session_count, 1, "諮商紀錄應該完整保留");
 
         // 驗證可以使用新欄位
@@ -692,11 +687,13 @@ mod tests {
             [],
         ).unwrap();
 
-        let remarks: String = conn.query_row(
-            "SELECT remarks FROM cases WHERE client_id = 'C001'",
-            [],
-            |row| row.get(0)
-        ).unwrap();
+        let remarks: String = conn
+            .query_row(
+                "SELECT remarks FROM cases WHERE client_id = 'C001'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
         assert_eq!(remarks, "這是新增的備註");
 
         println!("=== 舊資料庫升級測試通過！===\n");

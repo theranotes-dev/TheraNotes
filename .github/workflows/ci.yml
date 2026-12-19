@@ -1,5 +1,10 @@
 name: CI
 
+# 每個 PR 與 main 的每次推送都會執行。
+# 分支保護只需要把最後的「CI passed」列為必要檢查：它會等所有檢查結束，
+# 任何一項失敗或被取消就失敗。之後增減檢查項目不必再改分支保護設定。
+#
+# 只改文件的 PR 會略過耗時的編譯與測試（「CI passed」照樣通過）。
 on:
   pull_request:
   push:
@@ -11,11 +16,66 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # PR 有新的推送時取消舊的執行；main 上的每個 commit 都跑完
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
+  changes:
+    name: Detect changed files
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Decide which checks are needed
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # 不屬於下列文件類路徑的變更，都視為程式碼變更
+          docs_only='^(docs/|README(\.[A-Za-z-]+)?\.md$|CHANGELOG\.md$|LICENSE$|\.github/[^/]+\.md$|\.github/ISSUE_TEMPLATE/|\.github/FUNDING\.yml$|\.github/labels\.yml$|\.github/CODEOWNERS$)'
+          changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+          echo "$changed"
+          if printf '%s\n' "$changed" | grep -Evq "$docs_only"; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "Documentation-only change: skipping build and tests. / 只有文件變更，略過編譯與測試。" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  workflows:
+    name: Lint workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+
+  versions:
+    name: Version numbers agree
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node .github/scripts/check-versions.mjs
+
   frontend:
     name: Frontend check and build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,18 +90,77 @@ jobs:
         run: npm run build
 
   rust:
-    name: Rust tests (database migrations)
-    runs-on: ubuntu-latest
+    name: Rust (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install system dependencies
+
+      - name: Install system dependencies (Linux)
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev pkg-config
+
+      - uses: ./.github/actions/setup-windows-openssl
+
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+
+      # Tauri 在編譯時會檢查前端輸出資料夾是否存在；這裡不需要真的建置前端
+      - name: Create a placeholder frontend output
+        shell: bash
+        run: mkdir -p build
+
+      # 格式在各平台都一樣，檢查一次就夠
+      - name: Check formatting
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: cargo fmt --check
+
+      - name: Lint with Clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
       - name: Run tests
         working-directory: src-tauri
-        run: cargo test --lib
+        run: cargo test
+
+  ci-passed:
+    name: CI passed
+    needs: [changes, workflows, versions, frontend, rust]
+    # 即使前面有工作失敗或被略過也要執行，才能回報正確的結果
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the result of every job
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if echo "$RESULTS" | jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' > /dev/null; then
+            echo "::error::At least one check failed or was cancelled. / 有檢查失敗或被取消。"
+            exit 1
+          fi
+          # changes 自己失敗時，其他工作會被略過，不能當成通過
+          if [ "$(echo "$RESULTS" | jq -r '.changes.result')" != "success" ]; then
+            echo "::error::Could not determine the changed files. / 無法判斷變更的檔案。"
+            exit 1
+          fi
+          echo "All checks passed. / 所有檢查通過。"

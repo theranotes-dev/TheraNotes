@@ -43,6 +43,18 @@ npm run tauri dev    # run the app in development mode
 npm run check        # type check
 ```
 
+Before opening a pull request, run the same checks CI runs. A pull request can only be merged when the `CI passed` check is green.
+
+```bash
+npm run check                                  # type check
+cd src-tauri
+cargo fmt                                      # format Rust code
+cargo clippy --all-targets -- -D warnings      # lint Rust code
+cargo test                                     # run tests
+```
+
+Version numbers are updated by release-please. Do not change them by hand.
+
 ## Pull request workflow
 
 1. Fork the repository and create a branch from `main`, for example `fix/calendar-refresh`.
