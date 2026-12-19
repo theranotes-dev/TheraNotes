@@ -68,6 +68,10 @@ TheraNotes 由一位諮商工作者獨立開發，並與社群一起維護。
 
 TheraNotes 尚未取得 Apple 的數位簽章，第一次開啟前需要手動放行，步驟請見[下載頁面](https://theranotes.net/TheraNotesDownload)。macOS 版目前無法匯出 PDF。
 
+### 驗證下載的檔案
+
+每個版本都附有 `SHA256SUMS.txt` 檢查碼與 GitHub 的來源證明，可以確認安裝檔沒有被竄改，而且確實由這個倉庫建置。驗證方式見 [docs/RELEASING.md](docs/RELEASING.md#使用者如何驗證下載的檔案)。
+
 ### 首次啟動
 
 首次啟動時會請你設定資料庫密碼。**請妥善保管，密碼遺失無法復原。**

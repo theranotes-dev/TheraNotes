@@ -1,25 +1,30 @@
 name: Build
 
-# 建置安裝檔。三種觸發方式：
-# 1. release-please 建立 Release 後由 release-please.yml 呼叫，建置並把安裝檔上傳到該 Release。
-#    （release-please 用 GITHUB_TOKEN 建立的 tag 不會觸發其他 workflow，所以不能用 tag push 觸發。）
-# 2. 手動執行（workflow_dispatch），可選擇上傳到既有的 Release。
-# 3. PR 變更建置相關檔案時試建置，確認打包沒有壞掉。
+# 建置三個平台的安裝檔，放在這次執行的 Artifacts。這個 workflow 只有讀取權限，不會發布任何東西。
+# 三種觸發方式：
+# 1. 發布時由 release-please.yml 呼叫（release: true），建好的安裝檔由該 workflow 上傳到草稿 Release。
+# 2. 檢查發布 PR 時由 ci.yml 呼叫，確認三個平台都能建置。
+# 3. PR 變更建置相關檔案時試建置；也可以手動執行（workflow_dispatch）。
 #
 # Windows 工作另外會包出 Microsoft Store 用的 MSIX，放在這次執行的 Artifacts（TheraNotes-msix），
 # 不會上傳到 Release。上架步驟見 docs/MICROSOFT_STORE.md。
 on:
   workflow_call:
     inputs:
-      tag:
-        description: 要上傳安裝檔的 Release tag（留空則只建置）
+      ref:
+        description: 要建置的 commit、tag 或分支（留空則建置觸發這次執行的 commit）
         required: false
         type: string
         default: ''
+      release:
+        description: 是否為正式發布的建置
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
-      tag:
-        description: 要上傳安裝檔的 Release tag，例如 v1.6.7（留空則只建置）
+      ref:
+        description: 要建置的 commit、tag 或分支（留空則建置所選的分支）
         required: false
         type: string
         default: ''
@@ -29,6 +34,7 @@ on:
       - .github/actions/**
       - src-tauri/Cargo.toml
       - src-tauri/Cargo.lock
+      - src-tauri/rust-toolchain.toml
       - src-tauri/build.rs
       - src-tauri/tauri*.conf.json
       - src-tauri/capabilities/**
@@ -41,10 +47,6 @@ permissions:
 jobs:
   build:
     name: ${{ matrix.name }}
-    # 建置只需要讀取權限。上傳到 Release 由下方的 publish 工作負責，
-    # 讓有寫入權限的工作不執行任何第三方 action 或專案的建置指令。
-    permissions:
-      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -65,7 +67,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Setup Node.js
@@ -96,7 +98,8 @@ jobs:
         run: npm ci
 
       - name: Build the app
-        run: npm run tauri build -- --target ${{ matrix.target }}
+        # 最後的 --locked 交給 cargo：Cargo.lock 與 Cargo.toml 不一致時直接失敗，不會偷偷改用別的版本
+        run: npm run tauri build -- --target ${{ matrix.target }} -- --locked
 
       - name: Collect installers
         shell: bash
@@ -123,14 +126,14 @@ jobs:
       - name: Package MSIX for Microsoft Store (Windows)
         id: msix
         if: runner.os == 'Windows'
-        continue-on-error: ${{ inputs.tag != '' }}
+        continue-on-error: ${{ inputs.release == true }}
         shell: pwsh
         run: ./packaging/msix/build-msix.ps1 -Target ${{ matrix.target }} -AllowTestPublisher
 
       # 試建置時實際安裝並啟動一次，確認 manifest 與套件內容可用。
       # 僅供參考：runner 環境的問題不應該擋下 PR。
       - name: Smoke test the MSIX layout (Windows, PR only)
-        if: runner.os == 'Windows' && inputs.tag == '' && steps.msix.outcome == 'success'
+        if: runner.os == 'Windows' && inputs.release != true && steps.msix.outcome == 'success'
         continue-on-error: true
         shell: pwsh
         run: ./packaging/msix/smoke-test.ps1 -Msix '${{ steps.msix.outputs.msix }}'
@@ -155,27 +158,3 @@ jobs:
           ``$name``（版本 ${{ steps.msix.outputs.version }}）已放在這次執行的 Artifacts：**TheraNotes-msix**。
           下載後解壓縮，把裡面的 .msix 上傳到 Partner Center。步驟見 docs/MICROSOFT_STORE.md。
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-
-  publish:
-    name: Upload installers to the release
-    needs: build
-    # 即使某個平台建置失敗，也把成功的安裝檔先上傳
-    if: ${{ !cancelled() && inputs.tag != '' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write # 上傳安裝檔到 Release
-    steps:
-      - name: Download build artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: dist-installers
-          merge-multiple: true
-
-      - name: Upload installers to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-        run: |
-          ls -l dist-installers
-          gh release upload "$TAG" dist-installers/* --clobber --repo "$GITHUB_REPOSITORY"

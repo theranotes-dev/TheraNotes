@@ -127,7 +127,7 @@ CI 會檢查 PR 中每個 commit 是否都有簽署。
 
 ## 版本發布
 
-版本號遵循 [語意化版本（SemVer）](https://semver.org/lang/zh-TW/)。[release-please](https://github.com/googleapis/release-please) 會根據 `main` 上的 commit 自動開出發布用的 PR，裡面包含更新後的版本號與 CHANGELOG。維護者合併該 PR 後就會建立 Release。貢獻者不需要手動修改版本號或 CHANGELOG。
+版本號遵循 [語意化版本（SemVer）](https://semver.org/lang/zh-TW/)。[release-please](https://github.com/googleapis/release-please) 會根據 `main` 上的 commit 自動開出發布用的 PR，裡面包含更新後的版本號與 CHANGELOG。維護者合併該 PR 後，安裝檔會自動建置並在維護者核可後發布。貢獻者不需要手動修改版本號或 CHANGELOG。完整流程見 [docs/RELEASING.md](../docs/RELEASING.md)。
 
 ## 授權
 
