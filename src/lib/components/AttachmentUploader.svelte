@@ -1,7 +1,4 @@
-<script lang="ts">
-  import { invoke } from '@tauri-apps/api/core';
-  import { open } from '@tauri-apps/plugin-dialog';
-
+<script module lang="ts">
   // 待上傳的檔案資訊
   export interface PendingFile {
     type: 'file' | 'paste';
@@ -10,6 +7,11 @@
     fileName?: string;        // 檔案名稱
     displayName: string;      // 顯示名稱
   }
+</script>
+
+<script lang="ts">
+  import { invoke } from '@tauri-apps/api/core';
+  import { open } from '@tauri-apps/plugin-dialog';
 
   // Props
   let {
@@ -18,13 +20,13 @@
     currentPath = $bindable(''),
     pendingUpload = $bindable<PendingFile | null>(null),
     onDeleteSuccess
-  } = $props<{
+  }: {
     caseName: string;
     fieldLabel: string;
     currentPath?: string;
     pendingUpload?: PendingFile | null;
     onDeleteSuccess?: () => void;
-  }>();
+  } = $props();
 
   // 狀態
   let uploadError = $state<string | null>(null);

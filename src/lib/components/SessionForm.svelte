@@ -4,13 +4,13 @@
   import { onMount } from 'svelte';
   import type { Session, Case } from '$lib/types';
 
-  let { caseId, sessionData, caseData, onSaved, onCancel } = $props<{
+  let { caseId, sessionData, caseData, onSaved, onCancel }: {
     caseId: number;
     sessionData?: Session | null;
     caseData?: Case | null;
     onSaved: () => void;
     onCancel: () => void;
-  }>();
+  } = $props();
 
   // 表單元素引用
   let formElement: HTMLFormElement;

@@ -12,7 +12,7 @@
     onMarkLeave,
     onRestore,
     onViewDetails
-  } = $props<{
+  }: {
     visible: boolean;
     x: number;
     y: number;
@@ -22,7 +22,7 @@
     onMarkLeave: (caseData: Case) => void;
     onRestore: (caseData: Case) => void;
     onViewDetails: (caseData: Case) => void;
-  }>();
+  } = $props();
 
   // 判斷狀態
   let isOnLeave = $derived(adjustment?.type === 'leave');

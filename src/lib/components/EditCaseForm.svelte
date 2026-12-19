@@ -7,11 +7,11 @@
   import AttachmentUploader, { type PendingFile } from './AttachmentUploader.svelte';
 
   // Props
-  let { caseData, onCaseUpdated, onCancel } = $props<{
+  let { caseData, onCaseUpdated, onCancel }: {
     caseData: Case;
     onCaseUpdated: () => void;
     onCancel: () => void;
-  }>();
+  } = $props();
 
   // 必填欄位（固定顯示）
   let clientId = $state(caseData.client_id);

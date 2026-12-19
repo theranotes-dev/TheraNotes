@@ -5,10 +5,10 @@
   let { 
     cases,
     onTagClick 
-  } = $props<{
+  }: {
     cases: Case[];
     onTagClick: (tag: string) => void;
-  }>();
+  } = $props();
 
   let showAll = $state(false);
   const PREVIEW_COUNT = 8; // 預設顯示的標籤數量

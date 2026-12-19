@@ -3,7 +3,7 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
 
-  let { onComplete } = $props<{ onComplete: () => void }>();
+  let { onComplete }: { onComplete: () => void } = $props();
 
   // 步驟管理
   let currentStep = $state(1); // 1: 歡迎, 2: 路徑設定, 3: 密碼設定
