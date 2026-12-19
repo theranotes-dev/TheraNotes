@@ -285,12 +285,6 @@ fn get_settings_path(app_handle: &AppHandle) -> PathBuf {
     config_dir.join("settings.json")
 }
 
-// 取得資料目錄中的檔案路徑（與 .db 檔案同目錄）
-fn get_data_file_path(app_handle: &AppHandle, filename: &str) -> PathBuf {
-    let data_dir = get_data_dir(app_handle);
-    data_dir.join(filename)
-}
-
 // 取得 system 資料夾路徑（用於存放系統設定檔）
 fn get_system_dir(app_handle: &AppHandle) -> PathBuf {
     let data_dir = get_data_dir(app_handle);
@@ -1429,20 +1423,20 @@ fn generate_text_export(
         );
 
         // 請假次數（特殊處理：如果有值才顯示）
-        if field_settings.map_or(true, |s| s.show_leave_count) {
+        if field_settings.is_none_or(|s| s.show_leave_count) {
             if let Some(leave_count) = case.leave_count {
                 content.push_str(&format!("請假次數：{}\n", leave_count));
             }
         }
 
         // 晤談資訊
-        if field_settings.map_or(true, |s| s.show_is_recorded) {
+        if field_settings.is_none_or(|s| s.show_is_recorded) {
             content.push_str(&format!(
                 "同意諮商錄音：{}\n",
                 if case.is_recorded == 1 { "是" } else { "否" }
             ));
         }
-        if field_settings.map_or(true, |s| s.show_recurr_day_of_week) {
+        if field_settings.is_none_or(|s| s.show_recurr_day_of_week) {
             if let Some(day) = case.recurr_day_of_week {
                 content.push_str(&format!("固定星期幾：{}\n", day));
             }
@@ -1453,7 +1447,7 @@ fn generate_text_export(
             "固定開始時間",
             case.recurr_start_time.as_ref()
         );
-        if field_settings.map_or(true, |s| s.show_is_flexible_time) {
+        if field_settings.is_none_or(|s| s.show_is_flexible_time) {
             content.push_str(&format!(
                 "彈性時間：{}\n",
                 if case.is_flexible_time == 1 {
@@ -1599,7 +1593,7 @@ fn generate_text_export(
             case.attachment_3.as_ref()
         );
 
-        content.push_str("\n");
+        content.push('\n');
     }
 
     // 諮商紀錄
@@ -1622,7 +1616,7 @@ fn generate_text_export(
                 content.push_str(&format!("時間：{}\n", time));
             }
         }
-        content.push_str("\n");
+        content.push('\n');
 
         if let Some(notes) = &session.notes {
             if !notes.is_empty() {
@@ -1768,7 +1762,7 @@ fn generate_pdf_export(
             current_layer.write_text(&line, &font);
             current_layer.end_text_section();
 
-            new_y = new_y - line_height;
+            new_y -= line_height;
         }
 
         Ok(new_y)
@@ -1776,11 +1770,11 @@ fn generate_pdf_export(
 
     // 標題
     y_position = add_text(y_position, "TheraNotes 諮商紀錄匯出", 18.0)?;
-    y_position = y_position - get_line_height(10.0) * 0.5;
+    y_position -= get_line_height(10.0) * 0.5;
 
     let export_date = format!("匯出日期：{}", Local::now().format("%Y-%m-%d %H:%M"));
     y_position = add_text(y_position, &export_date, 10.0)?;
-    y_position = y_position - get_line_height(10.0);
+    y_position -= get_line_height(10.0);
 
     // 個案資訊
     if let Some(case) = case_info {
@@ -1889,18 +1883,18 @@ fn generate_pdf_export(
         );
 
         // 請假次數
-        if field_settings.map_or(true, |s| s.show_leave_count) {
+        if field_settings.is_none_or(|s| s.show_leave_count) {
             if let Some(leave_count) = case.leave_count {
                 y_position = add_text(y_position, &format!("請假次數：{}", leave_count), 10.0)?;
             }
         }
 
         // 晤談資訊
-        if field_settings.map_or(true, |s| s.show_is_recorded) {
+        if field_settings.is_none_or(|s| s.show_is_recorded) {
             let recording = if case.is_recorded == 1 { "是" } else { "否" };
             y_position = add_text(y_position, &format!("同意諮商錄音：{}", recording), 10.0)?;
         }
-        if field_settings.map_or(true, |s| s.show_recurr_day_of_week) {
+        if field_settings.is_none_or(|s| s.show_recurr_day_of_week) {
             if let Some(day) = case.recurr_day_of_week {
                 y_position = add_text(y_position, &format!("固定星期幾：{}", day), 10.0)?;
             }
@@ -1911,7 +1905,7 @@ fn generate_pdf_export(
             "固定開始時間",
             case.recurr_start_time.as_ref()
         );
-        if field_settings.map_or(true, |s| s.show_is_flexible_time) {
+        if field_settings.is_none_or(|s| s.show_is_flexible_time) {
             let flexible = if case.is_flexible_time == 1 {
                 "是"
             } else {
@@ -2055,7 +2049,7 @@ fn generate_pdf_export(
             case.attachment_3.as_ref()
         );
 
-        y_position = y_position - get_line_height(10.0);
+        y_position -= get_line_height(10.0);
     }
 
     // 諮商紀錄
@@ -2079,7 +2073,7 @@ fn generate_pdf_export(
             }
         }
 
-        y_position = y_position - get_line_height(10.0) * 0.5;
+        y_position -= get_line_height(10.0) * 0.5;
 
         if let Some(notes) = &session.notes {
             if !notes.is_empty() {
@@ -2088,7 +2082,7 @@ fn generate_pdf_export(
                 for line in notes.lines() {
                     y_position = add_text(y_position, line, 10.0)?;
                 }
-                y_position = y_position - get_line_height(10.0) * 0.5;
+                y_position -= get_line_height(10.0) * 0.5;
             }
         }
 
@@ -2099,11 +2093,11 @@ fn generate_pdf_export(
                 for line in psych_notes.lines() {
                     y_position = add_text(y_position, line, 10.0)?;
                 }
-                y_position = y_position - get_line_height(10.0) * 0.5;
+                y_position -= get_line_height(10.0) * 0.5;
             }
         }
 
-        y_position = y_position - get_line_height(10.0);
+        y_position -= get_line_height(10.0);
     }
 
     // 儲存 PDF
@@ -2152,7 +2146,7 @@ fn generate_docx_export(
         Paragraph::new()
             .add_run(
                 Run::new()
-                    .add_text(&format!(
+                    .add_text(format!(
                         "匯出日期：{}",
                         Local::now().format("%Y-%m-%d %H:%M")
                     ))
@@ -2175,16 +2169,16 @@ fn generate_docx_export(
         fields.push(format!("姓名：{}", case.name));
 
         // 基本資訊
-        if field_settings.map_or(true, |s| s.show_gender) {
+        if field_settings.is_none_or(|s| s.show_gender) {
             fields.push(format!("性別：{}", case.gender));
         }
-        if field_settings.map_or(true, |s| s.show_birth_date) {
+        if field_settings.is_none_or(|s| s.show_birth_date) {
             fields.push(format!("出生日期：{}", case.birth_date));
         }
-        if field_settings.map_or(true, |s| s.show_identifier_no) {
+        if field_settings.is_none_or(|s| s.show_identifier_no) {
             fields.push(format!("身分證字號/學號：{}", case.identifier_no));
         }
-        if field_settings.map_or(true, |s| s.show_department) {
+        if field_settings.is_none_or(|s| s.show_department) {
             if let Some(val) = &case.department {
                 if !val.is_empty() {
                     fields.push(format!("系級：{}", val));
@@ -2193,21 +2187,21 @@ fn generate_docx_export(
         }
 
         // 聯絡方式
-        if field_settings.map_or(true, |s| s.show_phone) {
+        if field_settings.is_none_or(|s| s.show_phone) {
             if let Some(val) = &case.phone {
                 if !val.is_empty() {
                     fields.push(format!("電話：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_email) {
+        if field_settings.is_none_or(|s| s.show_email) {
             if let Some(val) = &case.email {
                 if !val.is_empty() {
                     fields.push(format!("Email：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_address) {
+        if field_settings.is_none_or(|s| s.show_address) {
             if let Some(val) = &case.address {
                 if !val.is_empty() {
                     fields.push(format!("地址：{}", val));
@@ -2216,84 +2210,84 @@ fn generate_docx_export(
         }
 
         // 個案管理
-        if field_settings.map_or(true, |s| s.show_case_status) {
+        if field_settings.is_none_or(|s| s.show_case_status) {
             fields.push(format!("個案狀態：{}", case.case_status));
         }
-        if field_settings.map_or(true, |s| s.show_risk_level) {
+        if field_settings.is_none_or(|s| s.show_risk_level) {
             if let Some(val) = &case.risk_level {
                 if !val.is_empty() {
                     fields.push(format!("風險等級：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_report_status) {
+        if field_settings.is_none_or(|s| s.show_report_status) {
             if let Some(val) = &case.report_status {
                 if !val.is_empty() {
                     fields.push(format!("通報狀態：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_case_manager) {
+        if field_settings.is_none_or(|s| s.show_case_manager) {
             if let Some(val) = &case.case_manager {
                 if !val.is_empty() {
                     fields.push(format!("個案管理員：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_case_open_date) {
+        if field_settings.is_none_or(|s| s.show_case_open_date) {
             if let Some(val) = &case.case_open_date {
                 if !val.is_empty() {
                     fields.push(format!("開案日期：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_case_close_date) {
+        if field_settings.is_none_or(|s| s.show_case_close_date) {
             if let Some(val) = &case.case_close_date {
                 if !val.is_empty() {
                     fields.push(format!("結案日期：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_case_close_reason) {
+        if field_settings.is_none_or(|s| s.show_case_close_reason) {
             if let Some(val) = &case.case_close_reason {
                 if !val.is_empty() {
                     fields.push(format!("結案原因：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_case_source) {
+        if field_settings.is_none_or(|s| s.show_case_source) {
             if let Some(val) = &case.case_source {
                 if !val.is_empty() {
                     fields.push(format!("個案來源：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_leave_count) {
+        if field_settings.is_none_or(|s| s.show_leave_count) {
             if let Some(leave_count) = case.leave_count {
                 fields.push(format!("請假次數：{}", leave_count));
             }
         }
 
         // 晤談資訊
-        if field_settings.map_or(true, |s| s.show_is_recorded) {
+        if field_settings.is_none_or(|s| s.show_is_recorded) {
             fields.push(format!(
                 "同意諮商錄音：{}",
                 if case.is_recorded == 1 { "是" } else { "否" }
             ));
         }
-        if field_settings.map_or(true, |s| s.show_recurr_day_of_week) {
+        if field_settings.is_none_or(|s| s.show_recurr_day_of_week) {
             if let Some(day) = case.recurr_day_of_week {
                 fields.push(format!("固定星期幾：{}", day));
             }
         }
-        if field_settings.map_or(true, |s| s.show_recurr_start_time) {
+        if field_settings.is_none_or(|s| s.show_recurr_start_time) {
             if let Some(val) = &case.recurr_start_time {
                 if !val.is_empty() {
                     fields.push(format!("固定開始時間：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_is_flexible_time) {
+        if field_settings.is_none_or(|s| s.show_is_flexible_time) {
             fields.push(format!(
                 "彈性時間：{}",
                 if case.is_flexible_time == 1 {
@@ -2303,7 +2297,7 @@ fn generate_docx_export(
                 }
             ));
         }
-        if field_settings.map_or(true, |s| s.show_counseling_location) {
+        if field_settings.is_none_or(|s| s.show_counseling_location) {
             if let Some(val) = &case.counseling_location {
                 if !val.is_empty() {
                     fields.push(format!("晤談地點：{}", val));
@@ -2312,21 +2306,21 @@ fn generate_docx_export(
         }
 
         // 緊急聯絡人
-        if field_settings.map_or(true, |s| s.show_emergency_contact_name) {
+        if field_settings.is_none_or(|s| s.show_emergency_contact_name) {
             if let Some(val) = &case.emergency_contact_name {
                 if !val.is_empty() {
                     fields.push(format!("緊急聯絡人姓名：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_emergency_contact_relation) {
+        if field_settings.is_none_or(|s| s.show_emergency_contact_relation) {
             if let Some(val) = &case.emergency_contact_relation {
                 if !val.is_empty() {
                     fields.push(format!("緊急聯絡人關係：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_emergency_contact_phone) {
+        if field_settings.is_none_or(|s| s.show_emergency_contact_phone) {
             if let Some(val) = &case.emergency_contact_phone {
                 if !val.is_empty() {
                     fields.push(format!("緊急聯絡人電話：{}", val));
@@ -2335,14 +2329,14 @@ fn generate_docx_export(
         }
 
         // 專業背景
-        if field_settings.map_or(true, |s| s.show_occupation) {
+        if field_settings.is_none_or(|s| s.show_occupation) {
             if let Some(val) = &case.occupation {
                 if !val.is_empty() {
                     fields.push(format!("職業：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_education_level) {
+        if field_settings.is_none_or(|s| s.show_education_level) {
             if let Some(val) = &case.education_level {
                 if !val.is_empty() {
                     fields.push(format!("教育程度：{}", val));
@@ -2351,14 +2345,14 @@ fn generate_docx_export(
         }
 
         // 家庭背景
-        if field_settings.map_or(true, |s| s.show_family_situation) {
+        if field_settings.is_none_or(|s| s.show_family_situation) {
             if let Some(val) = &case.family_situation {
                 if !val.is_empty() {
                     fields.push(format!("家庭現況：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_family_genogram) {
+        if field_settings.is_none_or(|s| s.show_family_genogram) {
             if let Some(val) = &case.family_genogram {
                 if !val.is_empty() {
                     fields.push(format!("家庭圖：{}", val));
@@ -2367,7 +2361,7 @@ fn generate_docx_export(
         }
 
         // 服務資訊
-        if field_settings.map_or(true, |s| s.show_service_plan) {
+        if field_settings.is_none_or(|s| s.show_service_plan) {
             if let Some(val) = &case.service_plan {
                 if !val.is_empty() {
                     fields.push(format!("使用方案：{}", val));
@@ -2376,28 +2370,28 @@ fn generate_docx_export(
         }
 
         // 臨床資訊
-        if field_settings.map_or(true, |s| s.show_case_conceptualization) {
+        if field_settings.is_none_or(|s| s.show_case_conceptualization) {
             if let Some(val) = &case.case_conceptualization {
                 if !val.is_empty() {
                     fields.push(format!("個案概念化：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_psychiatric_diagnosis) {
+        if field_settings.is_none_or(|s| s.show_psychiatric_diagnosis) {
             if let Some(val) = &case.psychiatric_diagnosis {
                 if !val.is_empty() {
                     fields.push(format!("精神科診斷：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_medication) {
+        if field_settings.is_none_or(|s| s.show_medication) {
             if let Some(val) = &case.medication {
                 if !val.is_empty() {
                     fields.push(format!("用藥情況：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_medical_history) {
+        if field_settings.is_none_or(|s| s.show_medical_history) {
             if let Some(val) = &case.medical_history {
                 if !val.is_empty() {
                     fields.push(format!("病史：{}", val));
@@ -2406,21 +2400,21 @@ fn generate_docx_export(
         }
 
         // 相關人員
-        if field_settings.map_or(true, |s| s.show_related_person_name) {
+        if field_settings.is_none_or(|s| s.show_related_person_name) {
             if let Some(val) = &case.related_person_name {
                 if !val.is_empty() {
                     fields.push(format!("相關人員姓名：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_related_person_role) {
+        if field_settings.is_none_or(|s| s.show_related_person_role) {
             if let Some(val) = &case.related_person_role {
                 if !val.is_empty() {
                     fields.push(format!("相關人員角色：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_professional_contact) {
+        if field_settings.is_none_or(|s| s.show_professional_contact) {
             if let Some(val) = &case.professional_contact {
                 if !val.is_empty() {
                     fields.push(format!("專業聯絡人：{}", val));
@@ -2429,35 +2423,35 @@ fn generate_docx_export(
         }
 
         // 其他資訊
-        if field_settings.map_or(true, |s| s.show_case_tags) {
+        if field_settings.is_none_or(|s| s.show_case_tags) {
             if let Some(val) = &case.case_tags {
                 if !val.is_empty() {
                     fields.push(format!("個案標籤：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_remarks) {
+        if field_settings.is_none_or(|s| s.show_remarks) {
             if let Some(val) = &case.remarks {
                 if !val.is_empty() {
                     fields.push(format!("備註：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_attachment_1) {
+        if field_settings.is_none_or(|s| s.show_attachment_1) {
             if let Some(val) = &case.attachment_1 {
                 if !val.is_empty() {
                     fields.push(format!("附件1：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_attachment_2) {
+        if field_settings.is_none_or(|s| s.show_attachment_2) {
             if let Some(val) = &case.attachment_2 {
                 if !val.is_empty() {
                     fields.push(format!("附件2：{}", val));
                 }
             }
         }
-        if field_settings.map_or(true, |s| s.show_attachment_3) {
+        if field_settings.is_none_or(|s| s.show_attachment_3) {
             if let Some(val) = &case.attachment_3 {
                 if !val.is_empty() {
                     fields.push(format!("附件3：{}", val));
@@ -2490,7 +2484,7 @@ fn generate_docx_export(
         docx = docx.add_paragraph(
             Paragraph::new().add_run(
                 Run::new()
-                    .add_text(&format!("日期：{}", session.session_date))
+                    .add_text(format!("日期：{}", session.session_date))
                     .size(20),
             ),
         );
@@ -2499,7 +2493,7 @@ fn generate_docx_export(
             if !time.is_empty() {
                 docx = docx.add_paragraph(
                     Paragraph::new()
-                        .add_run(Run::new().add_text(&format!("時間：{}", time)).size(20)),
+                        .add_run(Run::new().add_text(format!("時間：{}", time)).size(20)),
                 );
             }
         }
@@ -2884,7 +2878,7 @@ fn save_ui_state_cmd(app_handle: AppHandle, state: UiState) -> Result<(), String
 #[tauri::command]
 fn backup_database(
     backup_dir: String,
-    app_handle: AppHandle,
+    _app_handle: AppHandle,
     db_path: State<DbPath>,
 ) -> Result<Vec<String>, String> {
     let base_dir = PathBuf::from(&backup_dir);
@@ -2924,8 +2918,9 @@ fn backup_database(
 #[tauri::command]
 fn restore_database(
     backup_db_path: String,
-    backup_json_path: Option<String>,
-    app_handle: AppHandle,
+    // 前端以 backupJsonPath 傳入；Tauri 依參數名稱對應，所以不能改名。
+    #[allow(unused_variables)] backup_json_path: Option<String>,
+    _app_handle: AppHandle,
     db_path: State<DbPath>,
     db_conn: State<DbConnection>,
 ) -> Result<(), String> {
@@ -3008,46 +3003,43 @@ fn cleanup_old_backups(backup_dir: String, keep_days: u32) -> Result<u32, String
     let entries =
         fs::read_dir(&backup_dir_path).map_err(|e| format!("無法讀取備份資料夾: {}", e))?;
 
-    for entry in entries {
-        if let Ok(entry) = entry {
-            let path = entry.path();
+    for entry in entries.flatten() {
+        let path = entry.path();
 
-            // 只處理備份檔案
-            if let Some(filename) = path.file_name().and_then(|n| n.to_str()) {
-                if filename.starts_with("TheraNotes_backup_") && filename.ends_with(".db") {
-                    // 從檔名中提取日期時間戳記
-                    // 格式: TheraNotes_backup_YYYYMMDD_HHMMSS.db
-                    let date_str = filename
-                        .strip_prefix("TheraNotes_backup_")
-                        .and_then(|s| s.strip_suffix(".db"));
+        // 只處理備份檔案
+        if let Some(filename) = path.file_name().and_then(|n| n.to_str()) {
+            if filename.starts_with("TheraNotes_backup_") && filename.ends_with(".db") {
+                // 從檔名中提取日期時間戳記
+                // 格式: TheraNotes_backup_YYYYMMDD_HHMMSS.db
+                let date_str = filename
+                    .strip_prefix("TheraNotes_backup_")
+                    .and_then(|s| s.strip_suffix(".db"));
 
-                    if let Some(date_time_str) = date_str {
-                        // 分割 "YYYYMMDD_HHMMSS" 取得日期部分
-                        if let Some(date_part) = date_time_str.split('_').next() {
-                            // 解析 YYYYMMDD 格式
-                            if date_part.len() == 8 {
-                                if let Ok(year) = date_part[0..4].parse::<i32>() {
-                                    if let Ok(month) = date_part[4..6].parse::<u32>() {
-                                        if let Ok(day) = date_part[6..8].parse::<u32>() {
-                                            // 建立日期物件
-                                            if let Some(backup_date) =
-                                                chrono::NaiveDate::from_ymd_opt(year, month, day)
+                if let Some(date_time_str) = date_str {
+                    // 分割 "YYYYMMDD_HHMMSS" 取得日期部分
+                    if let Some(date_part) = date_time_str.split('_').next() {
+                        // 解析 YYYYMMDD 格式
+                        if date_part.len() == 8 {
+                            if let Ok(year) = date_part[0..4].parse::<i32>() {
+                                if let Ok(month) = date_part[4..6].parse::<u32>() {
+                                    if let Ok(day) = date_part[6..8].parse::<u32>() {
+                                        // 建立日期物件
+                                        if let Some(backup_date) =
+                                            chrono::NaiveDate::from_ymd_opt(year, month, day)
+                                        {
+                                            // 計算日期差異
+                                            let age_days =
+                                                now.signed_duration_since(backup_date).num_days();
+
+                                            if age_days > keep_days as i64
+                                                && fs::remove_file(&path).is_ok()
                                             {
-                                                // 計算日期差異
-                                                let age_days = now
-                                                    .signed_duration_since(backup_date)
-                                                    .num_days();
-
-                                                if age_days > keep_days as i64 {
-                                                    if fs::remove_file(&path).is_ok() {
-                                                        deleted_count += 1;
-                                                        println!(
-                                                            "已刪除舊備份 ({}天前): {}",
-                                                            age_days,
-                                                            path.display()
-                                                        );
-                                                    }
-                                                }
+                                                deleted_count += 1;
+                                                println!(
+                                                    "已刪除舊備份 ({}天前): {}",
+                                                    age_days,
+                                                    path.display()
+                                                );
                                             }
                                         }
                                     }
@@ -3374,7 +3366,7 @@ fn upload_pasted_image(
     ];
     let extension = file_name
         .split('.')
-        .last()
+        .next_back()
         .map(|e| e.to_lowercase())
         .ok_or("無法判斷檔案類型")?;
 

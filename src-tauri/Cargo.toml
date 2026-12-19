@@ -33,3 +33,7 @@ docx-rs = "0.4"
 chrono = "0.4"
 printpdf = "0.7"
 
+
+[lints.clippy]
+# Tauri 指令的參數直接對應前端表單欄位，數量多是設計使然。
+too_many_arguments = "allow"
