@@ -8,7 +8,13 @@ const [npmPath, cargoPath] = process.argv.slice(2);
 const npm = JSON.parse(readFileSync(npmPath, 'utf8'));
 const cargo = JSON.parse(readFileSync(cargoPath, 'utf8'));
 
-const cell = (text) => String(text ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+// 公告標題來自外部資料庫：跳脫會破壞 Markdown 表格或連結的字元（反斜線要最先處理）
+const cell = (text) =>
+  String(text ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/[|[\]<>]/g, (ch) => `\\${ch}`)
+    .replace(/\s+/g, ' ')
+    .trim();
 const order = { critical: 0, high: 1, moderate: 2, medium: 2, low: 3, info: 4, unknown: 5 };
 const bySeverity = (a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9) || a.name.localeCompare(b.name);
 
