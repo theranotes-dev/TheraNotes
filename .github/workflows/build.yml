@@ -7,7 +7,8 @@ name: Build
 # 3. PR 變更建置相關檔案時試建置。
 #
 # 想手動建置某個分支或 tag：到 Actions → CI → Run workflow，選好分支或 tag，勾選 full-build。
-# 這個 workflow 刻意不提供手動觸發：能指定任意 ref 又會寫入快取的手動建置，有污染快取的風險。
+# 這個 workflow 一律建置「觸發這次執行的那個 commit」，刻意不接受指定其他 ref：
+# 能 checkout 任意 ref 又會寫入快取的建置，有污染快取的風險。
 #
 # 正式發布的建置不使用快取，所以會比平常的試建置慢。
 #
@@ -16,11 +17,6 @@ name: Build
 on:
   workflow_call:
     inputs:
-      ref:
-        description: 要建置的 commit、tag 或分支（留空則建置觸發這次執行的 commit）
-        required: false
-        type: string
-        default: ''
       release:
         description: 是否為正式發布的建置
         required: false
@@ -65,7 +61,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Setup Node.js

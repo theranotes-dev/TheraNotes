@@ -32,9 +32,7 @@ jobs:
       contents: write # 建立 tag 與草稿 Release
       pull-requests: write # 開啟與更新發布 PR
     outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
-      sha: ${{ steps.release.outputs.sha }}
+      release_tag: ${{ steps.draft.outputs.tag }}
       pr_branch: ${{ steps.release.outputs.pr && fromJSON(steps.release.outputs.pr).headBranchName || '' }}
     steps:
       - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
@@ -42,6 +40,30 @@ jobs:
         with:
           config-file: .github/release-please-config.json
           manifest-file: .github/.release-please-manifest.json
+
+      # 後面的工作只建置「這次執行的 commit」。這裡找出標記在這個 commit 上、還是草稿的 Release。
+      # 不直接用 release-please 的輸出，有兩個好處：
+      # - 建置的一定是被標記的那個 commit（release-please 偶爾會在較早一次推送的執行中建立 Release）
+      # - 中途失敗後重新執行（Re-run）時，仍然找得到同一個草稿並接續完成
+      - name: Find the draft release for this commit
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=''
+          for candidate in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '.[] | select(.draft) | .tag_name'); do
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$candidate" --jq .sha 2>/dev/null || true)
+            if [ "$sha" = "$GITHUB_SHA" ]; then
+              tag="$candidate"
+              break
+            fi
+          done
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ -n "$tag" ]; then
+            echo "Draft release for this commit: $tag / 這個 commit 的草稿 Release：$tag" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No draft release for this commit. / 這個 commit 沒有待發布的草稿。"
+          fi
 
   # release-please 用 GITHUB_TOKEN 開的 PR 不會自動觸發其他 workflow，
   # 發布 PR 上的必要檢查會一直停在「等待中」。這裡改用手動觸發（workflow_dispatch）
@@ -67,11 +89,9 @@ jobs:
   build:
     name: Build
     needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    if: needs.release-please.outputs.release_tag != ''
     uses: ./.github/workflows/build.yml
     with:
-      # 用 commit SHA 而不是 tag 名稱，確保建置的就是被標記的那個 commit
-      ref: ${{ needs.release-please.outputs.sha }}
       release: true
     permissions:
       contents: read
@@ -128,7 +148,7 @@ jobs:
       - name: Upload to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release-please.outputs.tag_name }}
+          TAG: ${{ needs.release-please.outputs.release_tag }}
         run: gh release upload "$TAG" dist-installers/* --clobber --repo "$GITHUB_REPOSITORY"
 
   publish:
@@ -139,12 +159,12 @@ jobs:
     # release 環境設有 Required reviewers：這個工作會停下來，等維護者核可後才執行
     environment:
       name: release
-      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.tag_name }}
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.release_tag }}
     permissions:
       contents: write # 把草稿 Release 公開
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ needs.release-please.outputs.tag_name }}
+      TAG: ${{ needs.release-please.outputs.release_tag }}
     steps:
       # 公開前再核對一次：Release 上的檔案要齊全，內容要與檢查碼相符
       - name: Verify the release assets
