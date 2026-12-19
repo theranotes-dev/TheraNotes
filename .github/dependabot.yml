@@ -6,7 +6,8 @@
 #   同一個生態系的安全性更新會合併成一個 PR，避免一次冒出十幾個。
 # - Tauri 的 npm 套件（@tauri-apps/*）與 Rust crate（tauri、tauri-plugin-*）的大版本與小版本必須一致，
 #   否則 `tauri build` 會直接失敗。Dependabot 沒辦法在同一個 PR 同時更新兩邊，
-#   所以這裡只讓它更新修補版本；要升 Tauri 的小版本或大版本時，請手動兩邊一起升。
+#   所以這裡只讓它更新修補版本，package.json 與 Cargo.toml 也用 ~ 鎖在同一個小版本。
+#   要升 Tauri 的小版本或大版本時，請手動兩邊一起升（步驟見 .github/CONTRIBUTING.zh-TW.md）。
 version: 2
 updates:
   - package-ecosystem: npm
@@ -54,6 +55,9 @@ updates:
         update-types: ['version-update:semver-minor', 'version-update:semver-major']
       - dependency-name: 'tauri-*'
         update-types: ['version-update:semver-minor', 'version-update:semver-major']
+      # docx-rs 0.4.19 之後改用的 zip 8.x 有已知漏洞，會被相依套件審查擋下。
+      # 等 docx-rs 改用 zip 9 以上再移除這一條。
+      - dependency-name: 'docx-rs'
 
   # Rust 編譯器版本（src-tauri/rust-toolchain.toml）
   - package-ecosystem: rust-toolchain

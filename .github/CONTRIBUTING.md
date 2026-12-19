@@ -129,6 +129,20 @@ Users' counseling records are the most important thing TheraNotes holds. Any cha
 
 Every schema version has a fixture database, and CI upgrades each one to the latest schema and compares the contents. A new migration must come with a fixture for the new version. See [src-tauri/tests/fixtures/README.md](../src-tauri/tests/fixtures/README.md).
 
+### Dependencies and the Tauri version
+
+Dependabot opens dependency update pull requests every week. Tauri is the exception: the `@tauri-apps/*` packages in `package.json` and `tauri`, `tauri-build` and `tauri-plugin-*` in `src-tauri/Cargo.toml` must be on the same major and minor version, or `tauri build` fails. Both sides are pinned to one minor version with `~`, and Dependabot only updates patch versions.
+
+To move to a new Tauri minor version, change both sides in one pull request:
+
+```bash
+# 1. Change the ~ versions in package.json and src-tauri/Cargo.toml to the new minor version
+npm install
+cd src-tauri && cargo update tauri tauri-build tauri-plugin-shell tauri-plugin-opener tauri-plugin-process tauri-plugin-dialog
+# 2. Check that it builds, then run the app and test it
+npm run tauri build
+```
+
 ## Releases
 
 Versions follow [Semantic Versioning](https://semver.org/). [release-please](https://github.com/googleapis/release-please) opens a release pull request automatically from the commits on `main`, with the new version number and changelog. After the maintainer merges it, the installers are built automatically and published once the maintainer approves. Contributors do not need to edit version numbers or the changelog by hand. The full process is described in [docs/RELEASING.md](../docs/RELEASING.md) (Traditional Chinese).
