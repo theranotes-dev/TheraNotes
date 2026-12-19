@@ -1,0 +1,33 @@
+name: Set up OpenSSL for SQLCipher (Windows)
+description: >
+  SQLCipher 在 Windows 上需要 OpenSSL。OpenSSL 的 DLL 不放進版本庫，
+  改從 runner 已安裝的 OpenSSL 取得，設定編譯用的環境變數，並把 DLL 複製到 src-tauri
+  （tauri.windows.conf.json 會把它們一起打包）。在非 Windows 的 runner 上不做任何事。
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare OpenSSL
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $root = @('C:\Program Files\OpenSSL', 'C:\Program Files\OpenSSL-Win64') | Where-Object { Test-Path $_ } | Select-Object -First 1
+        if (-not $root) {
+          choco install openssl -y --no-progress
+          $root = @('C:\Program Files\OpenSSL', 'C:\Program Files\OpenSSL-Win64') | Where-Object { Test-Path $_ } | Select-Object -First 1
+        }
+        if (-not $root) { throw '找不到 OpenSSL / OpenSSL not found' }
+
+        $libDir = @("$root\lib\VC\x64\MD", "$root\lib") | Where-Object { Test-Path "$_\libcrypto.lib" } | Select-Object -First 1
+        if (-not $libDir) { throw "在 $root 找不到 libcrypto.lib / libcrypto.lib not found" }
+
+        "OPENSSL_DIR=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        "OPENSSL_LIB_DIR=$libDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        "OPENSSL_INCLUDE_DIR=$root\include" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+        foreach ($dll in 'libcrypto-3-x64.dll', 'libssl-3-x64.dll') {
+          $src = @("$root\bin\$dll", "$root\$dll") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $src) { throw "找不到 $dll / $dll not found" }
+          Copy-Item $src "src-tauri\$dll"
+        }
+        & "$root\bin\openssl.exe" version

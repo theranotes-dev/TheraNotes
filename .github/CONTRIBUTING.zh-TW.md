@@ -41,6 +41,18 @@ npm run tauri dev    # 啟動開發版應用程式
 npm run check        # 型別檢查
 ```
 
+開 Pull Request 之前，請先在本機跑一次 CI 會跑的檢查。`CI passed` 這項檢查通過，PR 才能合併。
+
+```bash
+npm run check                                  # 型別檢查
+cd src-tauri
+cargo fmt                                      # 格式化 Rust 程式碼
+cargo clippy --all-targets -- -D warnings      # Rust 靜態檢查
+cargo test                                     # 執行測試
+```
+
+版本號由 release-please 更新，請不要手動修改。
+
 ## 提交 Pull Request 的流程
 
 1. Fork 本倉庫，從 `main` 建立分支，例如 `fix/calendar-refresh`。

@@ -31,7 +31,7 @@ PR 標題請使用 Conventional Commits 格式，例如：fix: 修正行事曆�
 
 - [ ] The PR title follows Conventional Commits / PR 標題符合 Conventional Commits 格式
 - [ ] Every commit is signed off with `git commit -s`, which means I agree to the [DCO](https://developercertificate.org/) / 每個 commit 都有 `Signed-off-by`（使用 `git commit -s`），代表我同意 [DCO](https://developercertificate.org/)
-- [ ] Tested locally and `npm run check` passes / 已在本機測試，`npm run check` 通過
+- [ ] Tested locally; `npm run check`, `cargo fmt`, `cargo clippy` and `cargo test` pass / 已在本機測試，`npm run check`、`cargo fmt`、`cargo clippy`、`cargo test` 都通過
 - [ ] If the database schema changed, a migration is included and existing data is preserved / 若變更資料庫結構，已提供遷移方式，舊版資料不會遺失
 - [ ] Screenshots, test data and logs contain no real client data / 截圖、測試資料與日誌不含任何真實個案資料
 - [ ] Documentation is updated where needed / 已視需要更新文件
