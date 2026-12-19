@@ -6,6 +6,8 @@ name: Build
 # 2. 檢查發布 PR 時由 ci.yml 呼叫，確認三個平台都能建置。
 # 3. PR 變更建置相關檔案時試建置；也可以手動執行（workflow_dispatch）。
 #
+# 正式發布的建置不使用快取，所以會比平常的試建置慢。
+#
 # Windows 工作另外會包出 Microsoft Store 用的 MSIX，放在這次執行的 Artifacts（TheraNotes-msix），
 # 不會上傳到 Release。上架步驟見 docs/MICROSOFT_STORE.md。
 on:
@@ -21,13 +23,8 @@ on:
         required: false
         type: boolean
         default: false
+  # 手動執行時，在「Use workflow from」選擇要建置的分支或 tag
   workflow_dispatch:
-    inputs:
-      ref:
-        description: 要建置的 commit、tag 或分支（留空則建置所選的分支）
-        required: false
-        type: string
-        default: ''
   pull_request:
     paths:
       - .github/workflows/build.yml
@@ -74,7 +71,8 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: npm
+          # 正式發布一律從零建置，不使用任何快取，避免被污染的快取混進安裝檔
+          cache: ${{ inputs.release != true && 'npm' || '' }}
 
       # 版本固定在 src-tauri/rust-toolchain.toml
       - name: Install the pinned Rust toolchain
@@ -85,6 +83,7 @@ jobs:
           rustc --version
 
       - name: Cache Rust build
+        if: inputs.release != true
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri

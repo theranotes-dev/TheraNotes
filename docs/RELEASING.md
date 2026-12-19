@@ -6,7 +6,7 @@
 
 1. 平常把 PR 合併到 `main`。標題是 `feat:` 或 `fix:` 的變更會累積到「發布 PR」。
 2. 想發布時，合併發布 PR。
-3. 等大約 20 分鐘，GitHub 會通知你核可。按下核可，新版就公開了。
+3. 等大約 20 到 30 分鐘，GitHub 會通知你核可。按下核可，新版就公開了。
 4. 到 Partner Center 上傳 MSIX（見 [MICROSOFT_STORE.md](MICROSOFT_STORE.md)）。
 
 在你按下核可之前，使用者看不到任何東西。中間任何一步失敗，都不會留下半成品。

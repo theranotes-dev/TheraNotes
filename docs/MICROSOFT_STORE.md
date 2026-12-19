@@ -14,7 +14,7 @@ TheraNotes 在 Microsoft Store 以 MSIX 套件上架。這份文件說明套件�
 
 審核通過後，Store 會自動把新版推送給使用者。
 
-Artifacts 保留 90 天。過期或需要重包時，到 [Actions → Build](https://github.com/theranotes-dev/TheraNotes/actions/workflows/build.yml) 手動執行（Run workflow）。ref 欄位留空會建置所選的分支；填入既有的 tag（例如 `v1.6.7`）會從那個版本建置。
+Artifacts 保留 90 天。過期或需要重包時，到 [Actions → Build](https://github.com/theranotes-dev/TheraNotes/actions/workflows/build.yml) 手動執行（Run workflow），在「Use workflow from」選擇要建置的分支或 tag（例如 `v1.6.7`）。
 
 ## 套件識別資訊
 
@@ -105,7 +105,7 @@ pwsh packaging/msix/smoke-test.ps1 -Msix dist-msix\TheraNotes_1.6.6.0_x64.msix
 這個版本已經提交過。Store 不接受相同或較舊的版本，需要發布新版。
 
 **CI 的 MSIX 步驟失敗，但安裝檔有上傳到 Release。**
-發布時 MSIX 步驟失敗不會擋下安裝檔。修正後到 Actions → Build 手動執行，ref 欄位填入該版本的 tag，再從 Artifacts 下載。
+發布時 MSIX 步驟失敗不會擋下安裝檔。修正後到 Actions → Build 手動執行，在「Use workflow from」選擇該版本的 tag，再從 Artifacts 下載。
 
 **Fork 想要包自己的 Store 套件。**
 把 `identity.json` 換成自己在 Partner Center 保留的名稱與 Publisher，並清空或更新 `publisherId`。
