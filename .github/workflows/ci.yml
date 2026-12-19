@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       full-build:
-        description: 同時建置三個平台的安裝檔（發布 PR 用）
+        description: 同時建置三個平台的安裝檔與 MSIX（發布 PR 用，也可用來手動建置）
         required: false
         type: boolean
         default: false

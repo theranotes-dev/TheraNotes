@@ -4,7 +4,10 @@ name: Build
 # 三種觸發方式：
 # 1. 發布時由 release-please.yml 呼叫（release: true），建好的安裝檔由該 workflow 上傳到草稿 Release。
 # 2. 檢查發布 PR 時由 ci.yml 呼叫，確認三個平台都能建置。
-# 3. PR 變更建置相關檔案時試建置；也可以手動執行（workflow_dispatch）。
+# 3. PR 變更建置相關檔案時試建置。
+#
+# 想手動建置某個分支或 tag：到 Actions → CI → Run workflow，選好分支或 tag，勾選 full-build。
+# 這個 workflow 刻意不提供手動觸發：能指定任意 ref 又會寫入快取的手動建置，有污染快取的風險。
 #
 # 正式發布的建置不使用快取，所以會比平常的試建置慢。
 #
@@ -23,8 +26,6 @@ on:
         required: false
         type: boolean
         default: false
-  # 手動執行時，在「Use workflow from」選擇要建置的分支或 tag
-  workflow_dispatch:
   pull_request:
     paths:
       - .github/workflows/build.yml
