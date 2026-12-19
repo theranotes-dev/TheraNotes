@@ -127,6 +127,20 @@ CI 會檢查 PR 中每個 commit 是否都有簽署。
 
 每個資料庫版本都有一份測試資料，CI 會把它們逐一升級到最新版並比對內容。新增遷移時必須補上新版本的測試資料，步驟見 [src-tauri/tests/fixtures/README.md](../src-tauri/tests/fixtures/README.md)。
 
+### 相依套件與 Tauri 版本
+
+Dependabot 每週會開相依套件更新的 PR。Tauri 是例外：`package.json` 裡的 `@tauri-apps/*` 與 `src-tauri/Cargo.toml` 裡的 `tauri`、`tauri-build`、`tauri-plugin-*`，大版本與小版本必須一致，否則 `tauri build` 會直接失敗。兩邊都用 `~` 鎖在同一個小版本，Dependabot 只會更新修補版本。
+
+要升 Tauri 的小版本時，請在同一個 PR 裡兩邊一起做：
+
+```bash
+# 1. 把 package.json 與 src-tauri/Cargo.toml 裡的 ~ 版本改成新的小版本
+npm install
+cd src-tauri && cargo update tauri tauri-build tauri-plugin-shell tauri-plugin-opener tauri-plugin-process tauri-plugin-dialog
+# 2. 確認可以建置，並實際開起來測過
+npm run tauri build
+```
+
 ## 版本發布
 
 版本號遵循 [語意化版本（SemVer）](https://semver.org/lang/zh-TW/)。[release-please](https://github.com/googleapis/release-please) 會根據 `main` 上的 commit 自動開出發布用的 PR，裡面包含更新後的版本號與 CHANGELOG。維護者合併該 PR 後，安裝檔會自動建置並在維護者核可後發布。貢獻者不需要手動修改版本號或 CHANGELOG。完整流程見 [docs/RELEASING.md](../docs/RELEASING.md)。
