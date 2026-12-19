@@ -1,8 +1,11 @@
 name: PR checks
 
+# 發布 PR 由 release-please 以 GITHUB_TOKEN 開啟，不會自動觸發這裡；
+# release-please.yml 會改用 workflow_dispatch 在發布 PR 的分支上啟動。
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,11 +15,22 @@ jobs:
     name: Conventional PR title
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read # 手動觸發時用分支名稱查 PR 標題
     steps:
       - name: Check PR title follows Conventional Commits
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            PR_TITLE=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --state open --json title --jq '.[0].title // empty')
+            if [ -z "$PR_TITLE" ]; then
+              echo "::error::No open pull request for branch $GITHUB_REF_NAME / 找不到這個分支的 PR"
+              exit 1
+            fi
+          fi
           pattern='^(feat|fix|docs|refactor|perf|test|build|ci|chore|revert)(\([^()]+\))?!?: .+'
           if printf '%s' "$PR_TITLE" | grep -Eq "$pattern"; then
             echo "PR title is valid / PR 標題格式正確: $PR_TITLE"
@@ -30,7 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # release-please 與 Dependabot 自動開的 PR 不需要簽署
-    if: ${{ !endsWith(github.event.pull_request.user.login, '[bot]') }}
+    if: ${{ github.event_name == 'pull_request' && !endsWith(github.event.pull_request.user.login, '[bot]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

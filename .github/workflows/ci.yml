@@ -5,11 +5,21 @@ name: CI
 # 任何一項失敗或被取消就失敗。之後增減檢查項目不必再改分支保護設定。
 #
 # 只改文件的 PR 會略過耗時的編譯與測試（「CI passed」照樣通過）。
+#
+# 發布 PR 由 release-please 以 GITHUB_TOKEN 開啟，不會自動觸發這裡；
+# release-please.yml 會改用 workflow_dispatch 在發布 PR 的分支上啟動，並要求完整建置（full-build）。
 on:
   pull_request:
   push:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      full-build:
+        description: 同時建置三個平台的安裝檔與 MSIX（發布 PR 用，也可用來手動建置）
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -153,11 +163,11 @@ jobs:
 
       - name: Lint with Clippy
         working-directory: src-tauri
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Run tests
         working-directory: src-tauri
-        run: cargo test
+        run: cargo test --locked
 
   # 檢查這個 PR 新增或升級的相依套件：有已知的高風險漏洞，或授權與 GPL-3.0-or-later 不相容就擋下。
   # 只看這個 PR 造成的差異，既有的相依套件由每週的 Dependency audit 檢查。
@@ -184,9 +194,17 @@ jobs:
             LGPL-2.1-only, LGPL-2.1-or-later, LGPL-3.0-only, LGPL-3.0-or-later,
             GPL-3.0-only, GPL-3.0-or-later
 
+  # 發布 PR 專用：確認三個平台的安裝檔都建得出來，發布當下才不會出意外
+  installers:
+    name: Installers
+    if: github.event_name == 'workflow_dispatch' && inputs.full-build
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: read
+
   ci-passed:
     name: CI passed
-    needs: [changes, workflows, versions, frontend, rust, dependencies]
+    needs: [changes, workflows, versions, frontend, rust, dependencies, installers]
     # 即使前面有工作失敗或被略過也要執行，才能回報正確的結果
     if: always()
     runs-on: ubuntu-latest

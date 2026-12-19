@@ -70,6 +70,14 @@ Download the build for your Mac's chip from [GitHub Releases](https://github.com
 
 TheraNotes is not yet signed with an Apple certificate, so macOS blocks it on first launch. The [download page](https://theranotes.net/en/TheraNotesDownload) explains how to allow it. PDF export does not work on macOS yet.
 
+### Verifying your download
+
+Every release ships a `SHA256SUMS.txt` file and a GitHub build provenance attestation, so you can check that an installer has not been tampered with and was built from this repository:
+
+```bash
+gh attestation verify TheraNotes_x.x.x_x64-setup.exe --repo theranotes-dev/TheraNotes
+```
+
 ### First launch
 
 On first launch you set a database password. **Keep it safe. A lost password cannot be recovered.**
