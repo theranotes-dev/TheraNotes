@@ -735,7 +735,7 @@ fn update_case(case_data: Case, db_conn: State<DbConnection>) -> Result<(), Stri
         ],
     ).map_err(|e| e.to_string())?;
 
-    println!("成功更新個案: {}", case_data.name);
+    println!("成功更新個案");
     Ok(())
 }
 
@@ -833,7 +833,7 @@ fn add_case(
         ],
     ).map_err(|e| e.to_string())?;
 
-    println!("成功新增個案: {}", name);
+    println!("成功新增個案");
     Ok(())
 }
 
@@ -1016,10 +1016,7 @@ fn add_appointment(
     ).map_err(|e| e.to_string())?;
 
     let appointment_id = conn.last_insert_rowid();
-    println!(
-        "成功新增預約，個案 ID: {}, 預約 ID: {}",
-        case_id, appointment_id
-    );
+    println!("成功新增預約");
     Ok(appointment_id)
 }
 
@@ -1134,7 +1131,7 @@ fn update_appointment(
     )
     .map_err(|e| e.to_string())?;
 
-    println!("成功更新預約 ID: {}", appointment_data.id);
+    println!("成功更新預約");
     Ok(())
 }
 
@@ -2591,11 +2588,7 @@ fn export_sessions(
         _ => return Err(format!("不支援的匯出格式：{}", request.format)),
     }
 
-    println!(
-        "成功匯出 {} 筆諮商紀錄至：{}",
-        sessions.len(),
-        request.output_path
-    );
+    println!("成功匯出 {} 筆諮商紀錄", sessions.len());
     Ok(request.output_path)
 }
 
