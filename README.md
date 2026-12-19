@@ -122,7 +122,7 @@ npm run check          # type check
 npm run tauri build    # build installers
 ```
 
-To run the database migration tests, run `cargo test --lib` inside `src-tauri`.
+To run the tests, including the database migration tests, run `cargo test` inside `src-tauri`.
 
 ### OpenSSL on Windows
 
