@@ -134,6 +134,8 @@ macOS 與 Linux 不需要這個步驟。正式發布的安裝檔由 GitHub Actio
 
 歡迎回報問題、提出想法或貢獻程式碼。
 
+TheraNotes 目前由一個人利用空餘時間維護，Issue、Discussion 與 Pull Request 的回覆可能需要幾天，謝謝你的耐心。
+
 - 使用問題與想法：[GitHub Discussions](https://github.com/theranotes-dev/TheraNotes/discussions)
 - 錯誤回報與功能需求：[GitHub Issues](https://github.com/theranotes-dev/TheraNotes/issues)
 - 貢獻程式碼前請先閱讀[貢獻指南](.github/CONTRIBUTING.zh-TW.md)與[行為準則](.github/CODE_OF_CONDUCT.zh-TW.md)。專案的決策方式見 [GOVERNANCE.md](.github/GOVERNANCE.md)。
