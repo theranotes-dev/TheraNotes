@@ -125,6 +125,8 @@ CI 會檢查 PR 中每個 commit 是否都有簽署。
 
 使用者的諮商紀錄是 TheraNotes 最重要的東西。任何會改變資料庫結構或資料格式的變更，都必須附上遷移方式，確保舊版資料升級後不會遺失，並在 PR 中說明您如何測試升級過程。
 
+每個資料庫版本都有一份測試資料，CI 會把它們逐一升級到最新版並比對內容。新增遷移時必須補上新版本的測試資料，步驟見 [src-tauri/tests/fixtures/README.md](../src-tauri/tests/fixtures/README.md)。
+
 ## 版本發布
 
 版本號遵循 [語意化版本（SemVer）](https://semver.org/lang/zh-TW/)。[release-please](https://github.com/googleapis/release-please) 會根據 `main` 上的 commit 自動開出發布用的 PR，裡面包含更新後的版本號與 CHANGELOG。維護者合併該 PR 後，安裝檔會自動建置並在維護者核可後發布。貢獻者不需要手動修改版本號或 CHANGELOG。完整流程見 [docs/RELEASING.md](../docs/RELEASING.md)。

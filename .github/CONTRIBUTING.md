@@ -127,6 +127,8 @@ CI checks that every commit in a pull request is signed off.
 
 Users' counseling records are the most important thing TheraNotes holds. Any change to the database schema or data format must include a migration that preserves existing data when users upgrade, and the pull request should explain how you tested the upgrade.
 
+Every schema version has a fixture database, and CI upgrades each one to the latest schema and compares the contents. A new migration must come with a fixture for the new version. See [src-tauri/tests/fixtures/README.md](../src-tauri/tests/fixtures/README.md).
+
 ## Releases
 
 Versions follow [Semantic Versioning](https://semver.org/). [release-please](https://github.com/googleapis/release-please) opens a release pull request automatically from the commits on `main`, with the new version number and changelog. After the maintainer merges it, the installers are built automatically and published once the maintainer approves. Contributors do not need to edit version numbers or the changelog by hand. The full process is described in [docs/RELEASING.md](../docs/RELEASING.md) (Traditional Chinese).

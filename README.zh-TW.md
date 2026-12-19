@@ -116,7 +116,7 @@ npm run check          # 型別檢查
 npm run tauri build    # 建置安裝檔
 ```
 
-資料庫遷移的測試在 `src-tauri` 目錄下執行 `cargo test --lib`。
+測試（包含資料庫遷移測試）在 `src-tauri` 目錄下執行 `cargo test`。
 
 ### Windows 需要 OpenSSL
 
