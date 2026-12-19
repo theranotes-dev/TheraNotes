@@ -11,6 +11,7 @@ jobs:
   pr-title:
     name: Conventional PR title
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check PR title follows Conventional Commits
         env:
@@ -27,13 +28,15 @@ jobs:
   dco:
     name: DCO sign-off
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # release-please 與 Dependabot 自動開的 PR 不需要簽署
     if: ${{ !endsWith(github.event.pull_request.user.login, '[bot]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
+          persist-credentials: false
       - name: Check every commit is signed off
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

@@ -5,9 +5,9 @@ on:
     branches:
       - main
 
+# 預設唯讀，需要寫入的工作各自宣告
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   # release-please 用 GITHUB_TOKEN 建立的 tag 與 Release 不會觸發其他 workflow，
@@ -24,11 +24,15 @@ jobs:
 
   release-please:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # 建立 tag 與 Release
+      pull-requests: write # 開啟與更新發布 PR
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         id: release
         with:
           config-file: .github/release-please-config.json

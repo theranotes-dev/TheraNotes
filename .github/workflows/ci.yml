@@ -26,12 +26,14 @@ jobs:
   changes:
     name: Detect changed files
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       code: ${{ steps.filter.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Decide which checks are needed
         id: filter
         env:
@@ -57,19 +59,25 @@ jobs:
   workflows:
     name: Lint workflows
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Run actionlint
-        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
 
   versions:
     name: Version numbers agree
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 20
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
       - run: node .github/scripts/check-versions.mjs
 
   frontend:
@@ -77,11 +85,14 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 20
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
           cache: npm
       - run: npm ci
       - name: Type check
@@ -104,8 +115,11 @@ jobs:
           - name: macOS
             os: macos-latest
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install system dependencies (Linux)
         if: runner.os == 'Linux'
@@ -115,11 +129,14 @@ jobs:
 
       - uses: ./.github/actions/setup-windows-openssl
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      # 版本固定在 src-tauri/rust-toolchain.toml
+      - name: Install the pinned Rust toolchain
+        working-directory: src-tauri
+        run: |
+          rustup toolchain install
+          rustc --version
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
 
@@ -142,12 +159,38 @@ jobs:
         working-directory: src-tauri
         run: cargo test
 
+  # 檢查這個 PR 新增或升級的相依套件：有已知的高風險漏洞，或授權與 GPL-3.0-or-later 不相容就擋下。
+  # 只看這個 PR 造成的差異，既有的相依套件由每週的 Dependency audit 檢查。
+  dependencies:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: never
+          # 可以與 GPL-3.0-or-later 的程式一起散布的授權。
+          # 要加入清單以外的授權前，請先確認它與 GPL-3.0 相容。
+          allow-licenses: >-
+            MIT, MIT-0, Apache-2.0,
+            BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Zlib, Unlicense, CC0-1.0,
+            BSL-1.0, MPL-2.0, Unicode-3.0, Unicode-DFS-2016, BlueOak-1.0.0,
+            CC-BY-4.0, OFL-1.1, Python-2.0,
+            LGPL-2.1-only, LGPL-2.1-or-later, LGPL-3.0-only, LGPL-3.0-or-later,
+            GPL-3.0-only, GPL-3.0-or-later
+
   ci-passed:
     name: CI passed
-    needs: [changes, workflows, versions, frontend, rust]
+    needs: [changes, workflows, versions, frontend, rust, dependencies]
     # 即使前面有工作失敗或被略過也要執行，才能回報正確的結果
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check the result of every job
         env:
