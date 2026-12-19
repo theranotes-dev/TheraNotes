@@ -193,6 +193,12 @@ jobs:
             CC-BY-4.0, OFL-1.1, Python-2.0,
             LGPL-2.1-only, LGPL-2.1-or-later, LGPL-3.0-only, LGPL-3.0-or-later,
             GPL-3.0-only, GPL-3.0-or-later
+          # 授權欄位寫法不標準、工具讀不懂的套件。已人工確認與 GPL-3.0 相容：
+          # - dbus、libdbus-sys：Apache-2.0 OR MIT（欄位用了舊式的斜線寫法）
+          # - target-lexicon：Apache-2.0 WITH LLVM-exception
+          # 三個都只在 Linux 建置時用到，不會進到 Windows 與 macOS 的安裝檔。
+          allow-dependencies-licenses: >-
+            pkg:cargo/dbus, pkg:cargo/libdbus-sys, pkg:cargo/target-lexicon
 
   # 發布 PR 專用：確認三個平台的安裝檔都建得出來，發布當下才不會出意外
   installers:
