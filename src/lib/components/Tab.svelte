@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tabStore, type Tab } from '$lib/stores/tabStore';
+  import { tabStore, type Tab } from '#lib/stores/tabStore.ts';
 
   let { tab, isActive }: { tab: Tab, isActive: boolean } = $props();
 </script>

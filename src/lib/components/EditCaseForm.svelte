@@ -2,8 +2,8 @@
   import { invoke } from "@tauri-apps/api/core";
   import { ask } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
-  import type { Case } from '$lib/types';
-  import { FIELD_CONFIGS, CATEGORY_ORDER, snakeToCamel, type FieldMetadata } from '$lib/fieldConfig';
+  import type { Case } from '#lib/types.ts';
+  import { FIELD_CONFIGS, CATEGORY_ORDER, snakeToCamel, type FieldMetadata } from '#lib/fieldConfig.ts';
   import AttachmentUploader, { type PendingFile } from './AttachmentUploader.svelte';
 
   // Props

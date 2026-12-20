@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Case } from '$lib/types';
+  import type { Case } from '#lib/types.ts';
   import { onMount } from 'svelte';
 
   let {
@@ -17,7 +17,7 @@
     x: number;
     y: number;
     caseData: Case | null;
-    adjustment: import('$lib/types').CalendarAdjustment | null;
+    adjustment: import('#lib/types.ts').CalendarAdjustment | null;
     onReschedule: (caseData: Case) => void;
     onMarkLeave: (caseData: Case) => void;
     onRestore: (caseData: Case) => void;

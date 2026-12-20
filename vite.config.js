@@ -1,12 +1,21 @@
 import { defineConfig } from "vite";
 import { sveltekit } from "@sveltejs/kit/vite";
+import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
+import adapter from "@sveltejs/adapter-static"; // 用於 Tauri 的靜態建置
 
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(async () => ({
-  plugins: [sveltekit()],
+  plugins: [
+    // SvelteKit 3 起不再讀取 svelte.config.js，設定改由這裡傳入
+    sveltekit({
+      // 讓元件內的 <style> 經過 Vite 的 CSS 處理（PostCSS、Tailwind）
+      preprocess: [vitePreprocess()],
+      adapter: adapter(),
+    }),
+  ],
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

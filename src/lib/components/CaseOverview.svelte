@@ -1,18 +1,18 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
-  import { isAuthenticated } from '$lib/stores/authStore';
-  import { uiStore } from '$lib/stores/uiStore';
-  import { tourStore } from '$lib/stores/tourStore';
-  import NewCaseForm from '$lib/components/NewCaseForm.svelte';
-  import CaseCard from '$lib/components/CaseCard.svelte';
-  import CalendarView from '$lib/components/CalendarView.svelte';
-  import HashTagList from '$lib/components/HashTagList.svelte';
-  import OnboardingTour from '$lib/components/OnboardingTour.svelte';
-  import { caseOverviewSteps } from '$lib/config/tourSteps';
+  import { isAuthenticated } from '#lib/stores/authStore.ts';
+  import { uiStore } from '#lib/stores/uiStore.ts';
+  import { tourStore } from '#lib/stores/tourStore.ts';
+  import NewCaseForm from '#lib/components/NewCaseForm.svelte';
+  import CaseCard from '#lib/components/CaseCard.svelte';
+  import CalendarView from '#lib/components/CalendarView.svelte';
+  import HashTagList from '#lib/components/HashTagList.svelte';
+  import OnboardingTour from '#lib/components/OnboardingTour.svelte';
+  import { caseOverviewSteps } from '#lib/config/tourSteps.ts';
 
 
   // --- 介面定義 ---
-  import type { Case } from '$lib/types';
+  import type { Case } from '#lib/types.ts';
 
   // --- 狀態變數 ---
   let cases = $state<Case[]>([]);

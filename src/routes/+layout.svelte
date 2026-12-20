@@ -1,8 +1,8 @@
 <script lang="ts">
   import '../app.css';
-  import { isAuthenticated } from '$lib/stores/authStore';
-  import { tabStore } from '$lib/stores/tabStore';
-  import Login from '$lib/components/Login.svelte';
+  import { isAuthenticated } from '#lib/stores/authStore.ts';
+  import { tabStore } from '#lib/stores/tabStore.ts';
+  import Login from '#lib/components/Login.svelte';
   import { onMount, type Snippet } from 'svelte';
   let { children }: { children: Snippet } = $props();
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
-  import type { Session } from '$lib/types';
+  import type { Session } from '#lib/types.ts';
 
   let { caseId, caseName, clientId, onAddSession, onEditSession, onExport }: {
     caseId: number;
