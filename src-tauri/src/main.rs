@@ -2237,6 +2237,7 @@ fn build_docx_document(
     );
     doc.push(
         Paragraph::new(Run::new("諮商紀錄").size(44).bold())
+            .outline_level(1)
             .line(240)
             .space(0, 100)
             .into(),
@@ -2585,7 +2586,8 @@ fn build_docx_document(
         doc.push(
             Paragraph::new(Run::new(session_title).size(28).bold())
                 .border_left(bar)
-                .space(360, 0)
+                .page_break_before()
+                .outline_level(2)
                 .keep_next()
                 .into(),
         );
