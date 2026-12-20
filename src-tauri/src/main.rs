@@ -1640,7 +1640,55 @@ fn generate_text_export(
     Ok(())
 }
 
-// 生成 PDF 格式匯出（使用 Windows 系統字型）
+/// PDF 匯出可用的系統中文字型，依序嘗試。
+///
+/// printpdf 0.7 以 TrueType 外框內嵌字型，所以只列 TrueType 外框的字型；
+/// Noto CJK 這類 CFF 外框的字型不列入。
+fn pdf_font_candidates() -> Vec<std::path::PathBuf> {
+    let paths: &[&str] = if cfg!(target_os = "windows") {
+        &["C:\\Windows\\Fonts\\msjh.ttc"] // 微軟正黑體
+    } else if cfg!(target_os = "macos") {
+        &[
+            "/System/Library/Fonts/STHeiti Light.ttc", // 黑體-繁
+            "/System/Library/Fonts/STHeiti Medium.ttc",
+            "/System/Library/Fonts/PingFang.ttc", // 蘋方（macOS 15 起不在此路徑）
+            "/System/Library/Fonts/Hiragino Sans GB.ttc",
+            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+            "/Library/Fonts/Arial Unicode.ttf",
+        ]
+    } else {
+        &[
+            "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+            "/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc",
+            "/usr/share/fonts/truetype/arphic/uming.ttc",
+            "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+        ]
+    };
+    paths.iter().map(std::path::PathBuf::from).collect()
+}
+
+/// 讀取第一個存在且讀得到的系統中文字型。
+fn load_pdf_font_bytes() -> Result<Vec<u8>, String> {
+    let mut last_error = None;
+    for path in pdf_font_candidates() {
+        if !path.exists() {
+            continue;
+        }
+        match std::fs::read(&path) {
+            Ok(bytes) => return Ok(bytes),
+            Err(e) => last_error = Some(e.to_string()),
+        }
+    }
+    Err(match last_error {
+        Some(e) => format!(
+            "無法讀取系統字型：{}。請改用 Word (DOCX) 或純文字 (TXT) 格式。",
+            e
+        ),
+        None => "無法找到可用的系統中文字型。請改用 Word (DOCX) 或純文字 (TXT) 格式。".to_string(),
+    })
+}
+
+// 生成 PDF 格式匯出（使用系統內建的中文字型）
 fn generate_pdf_export(
     case_info: Option<&Case>,
     field_settings: Option<&FieldVisibilitySettings>,
@@ -1651,21 +1699,7 @@ fn generate_pdf_export(
     use printpdf::*;
     use std::io::BufWriter;
 
-    // 嘗試載入 Windows 系統字型（微軟正黑體）
-    let font_path = std::path::Path::new("C:\\Windows\\Fonts\\msjh.ttc"); // 微軟正黑體
-
-    if !font_path.exists() {
-        return Err(
-            "無法找到系統字型（微軟正黑體）。請改用 Word (DOCX) 或純文字 (TXT) 格式。".to_string(),
-        );
-    }
-
-    let font_bytes = std::fs::read(font_path).map_err(|e| {
-        format!(
-            "無法讀取系統字型：{}。請改用 Word (DOCX) 或純文字 (TXT) 格式。",
-            e
-        )
-    })?;
+    let font_bytes = load_pdf_font_bytes()?;
 
     // 建立 PDF 文件
     let (doc, page1, layer1) =
@@ -3497,4 +3531,36 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod pdf_font_tests {
+    use super::load_pdf_font_bytes;
+
+    /// macOS 與 Windows 桌面版都內建候選字型；CI 的 Windows Server 與 Linux
+    /// 不一定有，所以只有 macOS 找不到字型時才算失敗。
+    #[test]
+    fn system_cjk_font_loads_into_a_pdf() {
+        use printpdf::*;
+
+        let bytes = match load_pdf_font_bytes() {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                if cfg!(target_os = "macos") {
+                    panic!("macOS 找不到可用字型：{e}");
+                }
+                eprintln!("略過：這台機器沒有候選字型（{e}）");
+                return;
+            }
+        };
+
+        let (doc, page, layer) = PdfDocument::new("test", Mm(210.0), Mm(297.0), "Layer 1");
+        let font = doc
+            .add_external_font(&bytes[..])
+            .expect("printpdf 應能載入系統字型");
+        let layer = doc.get_page(page).get_layer(layer);
+        layer.use_text("諮商紀錄匯出", 14.0, Mm(20.0), Mm(270.0), &font);
+        let pdf = doc.save_to_bytes().expect("應能輸出 PDF");
+        assert!(pdf.starts_with(b"%PDF"));
+    }
 }
