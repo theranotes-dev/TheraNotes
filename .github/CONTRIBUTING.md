@@ -57,6 +57,17 @@ Version numbers are updated by release-please. Do not change them by hand.
 
 ## Pull request workflow
 
+### Which branch to target
+
+| Branch | Purpose | Open your pull request here when |
+| --- | --- | --- |
+| `main` | The current stable line (1.6.x) | Fixing a bug in the current version, documentation, CI |
+| `next` | Development of 2.0, released as `2.0.0-alpha.N` and `2.0.0-beta.N` pre-releases | Working on 2.0 features and UI, that is, issues in the 2.0.0-alpha, 2.0.0-beta or 2.0.0 milestones |
+
+If you are unsure, ask in the issue. Where the steps below say `main`, use `next` for 2.0 work.
+
+### Steps
+
 1. Fork the repository and create a branch from `main`, for example `fix/calendar-refresh`.
 2. Make your change and test it locally.
 3. Sign off every commit (see DCO below) and follow Conventional Commits for commit messages.
@@ -145,7 +156,7 @@ npm run tauri build
 
 ## Releases
 
-Versions follow [Semantic Versioning](https://semver.org/). [release-please](https://github.com/googleapis/release-please) opens a release pull request automatically from the commits on `main`, with the new version number and changelog. After the maintainer merges it, the installers are built automatically and published once the maintainer approves. Contributors do not need to edit version numbers or the changelog by hand. The full process is described in [docs/RELEASING.md](../docs/RELEASING.md) (Traditional Chinese).
+Versions follow [Semantic Versioning](https://semver.org/). [release-please](https://github.com/googleapis/release-please) opens a release pull request automatically from the commits on `main` (stable releases) and `next` (2.0 pre-releases), with the new version number and changelog. After the maintainer merges it, the installers are built automatically and published once the maintainer approves. Contributors do not need to edit version numbers or the changelog by hand. The full process is described in [docs/RELEASING.md](../docs/RELEASING.md) (Traditional Chinese).
 
 ## License
 
