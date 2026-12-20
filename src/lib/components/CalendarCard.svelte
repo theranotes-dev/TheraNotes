@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { Case, CalendarAdjustment } from '$lib/types';
-  import { getEndTime } from '$lib/utils/calendarHelpers';
+  import type { Case, CalendarAdjustment } from '#lib/types.ts';
+  import { getEndTime } from '#lib/utils/calendarHelpers.ts';
 
   let {
     caseData,

@@ -1,12 +1,12 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
-  import type { Case, Session } from '$lib/types';
+  import type { Case, Session } from '#lib/types.ts';
   import EditCaseForm from './EditCaseForm.svelte';
   import SessionList from './SessionList.svelte';
   import SessionForm from './SessionForm.svelte';
   import ExportSessionDialog from './ExportSessionDialog.svelte';
-  import { tabStore } from '$lib/stores/tabStore';
-  import { FIELD_CONFIGS, getFieldMetadata, CATEGORY_ORDER } from '$lib/fieldConfig';
+  import { tabStore } from '#lib/stores/tabStore.ts';
+  import { FIELD_CONFIGS, getFieldMetadata, CATEGORY_ORDER } from '#lib/fieldConfig.ts';
 
   // 這個元件會從 TabContainer 接收要顯示的個案 ID
   let { caseId }: { caseId: number } = $props();

@@ -2,7 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { ask } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
-  import type { Session, Case } from '$lib/types';
+  import type { Session, Case } from '#lib/types.ts';
 
   let { caseId, sessionData, caseData, onSaved, onCancel }: {
     caseId: number;

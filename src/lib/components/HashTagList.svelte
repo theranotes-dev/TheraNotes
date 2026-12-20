@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { extractTagsWithCount } from '$lib/utils/tagUtils';
-  import type { Case } from '$lib/types';
+  import { extractTagsWithCount } from '#lib/utils/tagUtils.ts';
+  import type { Case } from '#lib/types.ts';
 
   let { 
     cases,

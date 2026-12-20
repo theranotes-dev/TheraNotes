@@ -1,8 +1,8 @@
 <script lang="ts">
-  import type { Case, CalendarAdjustment } from '$lib/types';
+  import type { Case, CalendarAdjustment } from '#lib/types.ts';
   import CalendarCard from './CalendarCard.svelte';
   import CalendarContextMenu from './CalendarContextMenu.svelte';
-  import { tabStore } from '$lib/stores/tabStore';
+  import { tabStore } from '#lib/stores/tabStore.ts';
   import {
     getWeekInfo,
     formatDateShort,
@@ -14,7 +14,7 @@
     deleteAppointment,
     getAppointmentsByDateRange,
     getDateOfWeekDay
-  } from '$lib/utils/calendarHelpers';
+  } from '#lib/utils/calendarHelpers.ts';
 
   // 格式化日期為 YYYY-MM-DD 格式（使用本地時間，避免時區問題）
   function formatDateToLocalString(date: Date): string {

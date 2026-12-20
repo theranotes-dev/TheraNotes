@@ -1,9 +1,9 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
-  import { isAuthenticated } from '$lib/stores/authStore';
+  import { isAuthenticated } from '#lib/stores/authStore.ts';
   import { onMount } from 'svelte';
-  import Settings from '$lib/components/Settings.svelte';
-  import FirstTimeSetup from '$lib/components/FirstTimeSetup.svelte';
+  import Settings from '#lib/components/Settings.svelte';
+  import FirstTimeSetup from '#lib/components/FirstTimeSetup.svelte';
 
   let password = $state('');
   let errorMessage = $state('');

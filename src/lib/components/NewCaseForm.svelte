@@ -2,7 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { ask, message } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
-  import { FIELD_CONFIGS, CATEGORY_ORDER, snakeToCamel, type FieldMetadata } from '$lib/fieldConfig';
+  import { FIELD_CONFIGS, CATEGORY_ORDER, snakeToCamel, type FieldMetadata } from '#lib/fieldConfig.ts';
   import AttachmentUploader, { type PendingFile } from './AttachmentUploader.svelte';
 
   // Props

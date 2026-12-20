@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import type { TourStep } from '$lib/types';
+  import type { TourStep } from '#lib/types.ts';
 
   interface Props {
     steps: TourStep[];

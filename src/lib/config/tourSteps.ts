@@ -1,5 +1,5 @@
 // 檔案路徑: src/lib/config/tourSteps.ts
-import type { TourStep } from '$lib/types';
+import type { TourStep } from '#lib/types.ts';
 
 /**
  * CaseOverview 頁面的導覽步驟（包含主要功能與設定頁面）

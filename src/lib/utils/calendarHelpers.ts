@@ -1,6 +1,6 @@
 // 檔案路徑: src/lib/utils/calendarHelpers.ts
 
-import type { CalendarAdjustmentsData, WeekInfo, CalendarAdjustment, Appointment } from '$lib/types';
+import type { CalendarAdjustmentsData, WeekInfo, CalendarAdjustment, Appointment } from '#lib/types.ts';
 import { invoke } from '@tauri-apps/api/core';
 
 const ADJUSTABLE_WEEKS_AHEAD = 4; // 未來可調整週數

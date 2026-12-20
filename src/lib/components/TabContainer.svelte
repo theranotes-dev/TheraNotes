@@ -1,17 +1,17 @@
 <script lang="ts">
-  import { tabStore } from '$lib/stores/tabStore';
-  import Tab from '$lib/components/Tab.svelte';
+  import { tabStore } from '#lib/stores/tabStore.ts';
+  import Tab from '#lib/components/Tab.svelte';
   import { onMount } from 'svelte';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { invoke } from '@tauri-apps/api/core';
 
   // 為了之後顯示內容，我們先把會用到的「頁面元件」都引入進來
-  import CaseOverview from '$lib/components/CaseOverview.svelte';
-  import CaseDetail from '$lib/components/CaseDetail.svelte';
-  import Settings from '$lib/components/Settings.svelte';
-  import DonationDialog from '$lib/components/DonationDialog.svelte';
-  import FloatingHeartButton from '$lib/components/FloatingHeartButton.svelte';
-  import About from '$lib/components/About.svelte';
+  import CaseOverview from '#lib/components/CaseOverview.svelte';
+  import CaseDetail from '#lib/components/CaseDetail.svelte';
+  import Settings from '#lib/components/Settings.svelte';
+  import DonationDialog from '#lib/components/DonationDialog.svelte';
+  import FloatingHeartButton from '#lib/components/FloatingHeartButton.svelte';
+  import About from '#lib/components/About.svelte';
 
   // 用 $derived 找出目前作用中的 tab 物件，方便我們使用
   let activeTab = $derived($tabStore.tabs.find(t => t.id === $tabStore.activeTabId));

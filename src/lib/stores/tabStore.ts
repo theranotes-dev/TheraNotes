@@ -1,5 +1,5 @@
 import { writable } from 'svelte/store';
-import type { Case } from '$lib/types'; // 引入我們共用的 Case 類型
+import type { Case } from '#lib/types.ts'; // 引入我們共用的 Case 類型
 
 // 首先，定義一張「分頁」的藍圖長什麼樣子
 export interface Tab {

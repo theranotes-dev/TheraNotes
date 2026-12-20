@@ -1,7 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { save } from '@tauri-apps/plugin-dialog';
-  import type { Session } from '$lib/types';
+  import type { Session } from '#lib/types.ts';
 
   let { caseId, caseName, clientId, sessions, onClose }: {
     caseId: number;

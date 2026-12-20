@@ -1,7 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
-  import type { Case } from '$lib/types';
-  import { tabStore } from '$lib/stores/tabStore';
+  import type { Case } from '#lib/types.ts';
+  import { tabStore } from '#lib/stores/tabStore.ts';
 
   let { case: caseData }: { case: Case } = $props();
 

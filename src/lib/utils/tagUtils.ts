@@ -1,4 +1,4 @@
-import type { Case } from '$lib/types';
+import type { Case } from '#lib/types.ts';
 
 /**
  * 從字串中解析 hash-tag 格式的標籤
