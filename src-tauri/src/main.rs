@@ -11,6 +11,7 @@ use tauri::{AppHandle, Manager, State};
 
 mod docx;
 mod migrations;
+mod pdf;
 
 // --- v2.1 資料結構定義 (新增 case_status，v7 新增大量欄位) ---
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
@@ -1641,508 +1642,92 @@ fn generate_text_export(
     Ok(())
 }
 
-/// PDF 匯出可用的系統中文字型，依序嘗試。
-///
-/// printpdf 0.7 以 TrueType 外框內嵌字型，所以只列 TrueType 外框的字型；
-/// Noto CJK 這類 CFF 外框的字型不列入。
-fn pdf_font_candidates() -> Vec<std::path::PathBuf> {
-    let paths: &[&str] = if cfg!(target_os = "windows") {
-        &["C:\\Windows\\Fonts\\msjh.ttc"] // 微軟正黑體
-    } else if cfg!(target_os = "macos") {
-        &[
-            "/System/Library/Fonts/STHeiti Light.ttc", // 黑體-繁
-            "/System/Library/Fonts/STHeiti Medium.ttc",
-            "/System/Library/Fonts/PingFang.ttc", // 蘋方（macOS 15 起不在此路徑）
-            "/System/Library/Fonts/Hiragino Sans GB.ttc",
-            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
-            "/Library/Fonts/Arial Unicode.ttf",
-        ]
-    } else {
-        &[
-            "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
-            "/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc",
-            "/usr/share/fonts/truetype/arphic/uming.ttc",
-            "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
-        ]
-    };
-    paths.iter().map(std::path::PathBuf::from).collect()
-}
-
-/// 讀取第一個存在且讀得到的系統中文字型。
-fn load_pdf_font_bytes() -> Result<Vec<u8>, String> {
-    let mut last_error = None;
-    for path in pdf_font_candidates() {
-        if !path.exists() {
-            continue;
-        }
-        match std::fs::read(&path) {
-            Ok(bytes) => return Ok(bytes),
-            Err(e) => last_error = Some(e.to_string()),
-        }
-    }
-    Err(match last_error {
-        Some(e) => format!(
-            "無法讀取系統字型：{}。請改用 Word (DOCX) 或純文字 (TXT) 格式。",
-            e
-        ),
-        None => "無法找到可用的系統中文字型。請改用 Word (DOCX) 或純文字 (TXT) 格式。".to_string(),
-    })
-}
-
-// 生成 PDF 格式匯出（使用系統內建的中文字型）
+// 生成 PDF 格式匯出
 fn generate_pdf_export(
     case_info: Option<&Case>,
     field_settings: Option<&FieldVisibilitySettings>,
     sessions: &[Session],
     output_path: &str,
-    _app_handle: &AppHandle,
 ) -> Result<(), String> {
-    use printpdf::*;
-    use std::io::BufWriter;
-
-    let font_bytes = load_pdf_font_bytes()?;
-
-    // 建立 PDF 文件
-    let (doc, page1, layer1) =
-        PdfDocument::new("TheraNotes 諮商紀錄匯出", Mm(210.0), Mm(297.0), "Layer 1");
-
-    // 載入字型
-    let font = doc.add_external_font(&font_bytes[..]).map_err(|e| {
-        format!(
-            "無法載入字型：{}。請改用 Word (DOCX) 或純文字 (TXT) 格式。",
-            e
-        )
-    })?;
-
-    let mut y_position = Mm(270.0);
-    let margin_left = Mm(20.0);
-    let margin_right = Mm(20.0);
-    let page_width = Mm(210.0);
-    let _max_width = page_width - margin_left - margin_right;
-
-    // 追蹤當前頁面和圖層
-    let mut current_page_index = page1;
-    let mut current_layer_index = layer1;
-
-    // 根據字體大小調整行高
-    let get_line_height = |size: f32| -> Mm {
-        Mm(size) // 字體大小的 1倍作為行高
-    };
-
-    // 輔助函數：文字換行
-    let wrap_text = |text: &str, max_chars: usize| -> Vec<String> {
-        let mut lines = Vec::new();
-        let mut current_line = String::new();
-        let mut char_count = 0;
-
-        for ch in text.chars() {
-            // 中文字元算 2 個字元寬度，英文算 1 個
-            let char_width = if ch.is_ascii() { 1 } else { 2 };
-
-            if char_count + char_width > max_chars && !current_line.is_empty() {
-                lines.push(current_line.clone());
-                current_line.clear();
-                char_count = 0;
-            }
-
-            current_line.push(ch);
-            char_count += char_width;
-        }
-
-        if !current_line.is_empty() {
-            lines.push(current_line);
-        }
-
-        if lines.is_empty() {
-            lines.push(String::new());
-        }
-
-        lines
-    };
-
-    // 輔助函數：添加文字（返回新的 y 位置）
-    let mut add_text = |y: Mm, text: &str, size: f32| -> Result<Mm, String> {
-        let mut new_y = y;
-        let line_height = get_line_height(size);
-
-        // 根據字體大小決定每行最大字元數
-        let max_chars = match size as i32 {
-            18 => 50, // 標題
-            14 => 50, // 次標題
-            11 => 50, // 小標題
-            _ => 96,  // 一般文字
-        };
-
-        let lines = wrap_text(text, max_chars);
-
-        for line in lines {
-            // 檢查是否需要新頁面
-            if new_y < Mm(30.0) {
-                let (new_page, new_layer) = doc.add_page(Mm(210.0), Mm(297.0), "Layer 1");
-                current_page_index = new_page;
-                current_layer_index = new_layer;
-                new_y = Mm(270.0);
-            }
-
-            // 獲取當前圖層並寫入文字
-            let current_layer = doc
-                .get_page(current_page_index)
-                .get_layer(current_layer_index);
-            current_layer.begin_text_section();
-            current_layer.set_font(&font, size);
-            current_layer.set_text_cursor(margin_left, new_y);
-            current_layer.write_text(&line, &font);
-            current_layer.end_text_section();
-
-            new_y -= line_height;
-        }
-
-        Ok(new_y)
-    };
-
-    // 標題
-    y_position = add_text(y_position, "TheraNotes 諮商紀錄匯出", 18.0)?;
-    y_position -= get_line_height(10.0) * 0.5;
-
-    let export_date = format!("匯出日期：{}", Local::now().format("%Y-%m-%d %H:%M"));
-    y_position = add_text(y_position, &export_date, 10.0)?;
-    y_position -= get_line_height(10.0);
-
-    // 個案資訊
-    if let Some(case) = case_info {
-        y_position = add_text(y_position, "【個案資訊】", 14.0)?;
-
-        // 必填欄位（總是顯示）
-        y_position = add_text(y_position, &format!("個案代號：{}", case.client_id), 10.0)?;
-        y_position = add_text(y_position, &format!("姓名：{}", case.name), 10.0)?;
-
-        // 使用巨集簡化欄位檢查邏輯
-        macro_rules! add_field_pdf {
-            ($settings:expr, $field_flag:ident, $label:expr, $value:expr) => {
-                if $settings.map_or(true, |s| s.$field_flag) {
-                    if let Some(val) = $value {
-                        if !val.is_empty() {
-                            y_position =
-                                add_text(y_position, &format!("{}：{}", $label, val), 10.0)?;
-                        }
-                    }
-                }
-            };
-            ($settings:expr, $field_flag:ident, $label:expr, $value:expr, required) => {
-                if $settings.map_or(true, |s| s.$field_flag) {
-                    y_position = add_text(y_position, &format!("{}：{}", $label, $value), 10.0)?;
-                }
-            };
-        }
-
-        // 基本資訊
-        add_field_pdf!(field_settings, show_gender, "性別", &case.gender, required);
-        add_field_pdf!(
-            field_settings,
-            show_birth_date,
-            "出生日期",
-            &case.birth_date,
-            required
-        );
-        add_field_pdf!(
-            field_settings,
-            show_identifier_no,
-            "身分證字號/學號",
-            &case.identifier_no,
-            required
-        );
-        add_field_pdf!(
-            field_settings,
-            show_department,
-            "系級",
-            case.department.as_ref()
-        );
-
-        // 聯絡方式
-        add_field_pdf!(field_settings, show_phone, "電話", case.phone.as_ref());
-        add_field_pdf!(field_settings, show_email, "Email", case.email.as_ref());
-        add_field_pdf!(field_settings, show_address, "地址", case.address.as_ref());
-
-        // 個案管理
-        add_field_pdf!(
-            field_settings,
-            show_case_status,
-            "個案狀態",
-            &case.case_status,
-            required
-        );
-        add_field_pdf!(
-            field_settings,
-            show_risk_level,
-            "風險等級",
-            case.risk_level.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_report_status,
-            "通報狀態",
-            case.report_status.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_case_manager,
-            "個案管理員",
-            case.case_manager.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_case_open_date,
-            "開案日期",
-            case.case_open_date.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_case_close_date,
-            "結案日期",
-            case.case_close_date.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_case_close_reason,
-            "結案原因",
-            case.case_close_reason.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_case_source,
-            "個案來源",
-            case.case_source.as_ref()
-        );
-
-        // 請假次數
-        if field_settings.is_none_or(|s| s.show_leave_count) {
-            if let Some(leave_count) = case.leave_count {
-                y_position = add_text(y_position, &format!("請假次數：{}", leave_count), 10.0)?;
-            }
-        }
-
-        // 晤談資訊
-        if field_settings.is_none_or(|s| s.show_is_recorded) {
-            let recording = if case.is_recorded == 1 { "是" } else { "否" };
-            y_position = add_text(y_position, &format!("同意諮商錄音：{}", recording), 10.0)?;
-        }
-        if field_settings.is_none_or(|s| s.show_recurr_day_of_week) {
-            if let Some(day) = case.recurr_day_of_week {
-                y_position = add_text(y_position, &format!("固定星期幾：{}", day), 10.0)?;
-            }
-        }
-        add_field_pdf!(
-            field_settings,
-            show_recurr_start_time,
-            "固定開始時間",
-            case.recurr_start_time.as_ref()
-        );
-        if field_settings.is_none_or(|s| s.show_is_flexible_time) {
-            let flexible = if case.is_flexible_time == 1 {
-                "是"
-            } else {
-                "否"
-            };
-            y_position = add_text(y_position, &format!("彈性時間：{}", flexible), 10.0)?;
-        }
-        add_field_pdf!(
-            field_settings,
-            show_counseling_location,
-            "晤談地點",
-            case.counseling_location.as_ref()
-        );
-
-        // 緊急聯絡人
-        add_field_pdf!(
-            field_settings,
-            show_emergency_contact_name,
-            "緊急聯絡人姓名",
-            case.emergency_contact_name.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_emergency_contact_relation,
-            "緊急聯絡人關係",
-            case.emergency_contact_relation.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_emergency_contact_phone,
-            "緊急聯絡人電話",
-            case.emergency_contact_phone.as_ref()
-        );
-
-        // 專業背景
-        add_field_pdf!(
-            field_settings,
-            show_occupation,
-            "職業",
-            case.occupation.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_education_level,
-            "教育程度",
-            case.education_level.as_ref()
-        );
-
-        // 家庭背景
-        add_field_pdf!(
-            field_settings,
-            show_family_situation,
-            "家庭現況",
-            case.family_situation.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_family_genogram,
-            "家庭圖",
-            case.family_genogram.as_ref()
-        );
-
-        // 服務資訊
-        add_field_pdf!(
-            field_settings,
-            show_service_plan,
-            "使用方案",
-            case.service_plan.as_ref()
-        );
-
-        // 臨床資訊
-        add_field_pdf!(
-            field_settings,
-            show_case_conceptualization,
-            "個案概念化",
-            case.case_conceptualization.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_psychiatric_diagnosis,
-            "精神科診斷",
-            case.psychiatric_diagnosis.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_medication,
-            "用藥情況",
-            case.medication.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_medical_history,
-            "病史",
-            case.medical_history.as_ref()
-        );
-
-        // 相關人員
-        add_field_pdf!(
-            field_settings,
-            show_related_person_name,
-            "相關人員姓名",
-            case.related_person_name.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_related_person_role,
-            "相關人員角色",
-            case.related_person_role.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_professional_contact,
-            "專業聯絡人",
-            case.professional_contact.as_ref()
-        );
-
-        // 其他資訊
-        add_field_pdf!(
-            field_settings,
-            show_case_tags,
-            "個案標籤",
-            case.case_tags.as_ref()
-        );
-        add_field_pdf!(field_settings, show_remarks, "備註", case.remarks.as_ref());
-        add_field_pdf!(
-            field_settings,
-            show_attachment_1,
-            "附件1",
-            case.attachment_1.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_attachment_2,
-            "附件2",
-            case.attachment_2.as_ref()
-        );
-        add_field_pdf!(
-            field_settings,
-            show_attachment_3,
-            "附件3",
-            case.attachment_3.as_ref()
-        );
-
-        y_position -= get_line_height(10.0);
-    }
-
-    // 諮商紀錄
-    for session in sessions.iter() {
-        let session_title = session
-            .title
-            .as_ref()
-            .filter(|t| !t.is_empty())
-            .map(|t| t.as_str())
-            .unwrap_or("未命名");
-
-        y_position = add_text(y_position, "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━", 10.0)?;
-        y_position = add_text(y_position, session_title, 14.0)?;
-        y_position = add_text(y_position, "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━", 10.0)?;
-
-        y_position = add_text(y_position, &format!("日期：{}", session.session_date), 10.0)?;
-
-        if let Some(time) = &session.session_time {
-            if !time.is_empty() {
-                y_position = add_text(y_position, &format!("時間：{}", time), 10.0)?;
-            }
-        }
-
-        y_position -= get_line_height(10.0) * 0.5;
-
-        if let Some(notes) = &session.notes {
-            if !notes.is_empty() {
-                y_position = add_text(y_position, "【諮商紀錄】", 11.0)?;
-
-                for line in notes.lines() {
-                    y_position = add_text(y_position, line, 10.0)?;
-                }
-                y_position -= get_line_height(10.0) * 0.5;
-            }
-        }
-
-        if let Some(psych_notes) = &session.psychologist_notes {
-            if !psych_notes.is_empty() {
-                y_position = add_text(y_position, "【心理師札記】", 11.0)?;
-
-                for line in psych_notes.lines() {
-                    y_position = add_text(y_position, line, 10.0)?;
-                }
-                y_position -= get_line_height(10.0) * 0.5;
-            }
-        }
-
-        y_position -= get_line_height(10.0);
-    }
-
-    // 儲存 PDF
-    let file =
-        std::fs::File::create(output_path).map_err(|e| format!("無法建立 PDF 檔案：{}", e))?;
-    let mut writer = BufWriter::new(file);
-    doc.save(&mut writer)
-        .map_err(|e| format!("儲存 PDF 檔案失敗：{}", e))?;
-
-    Ok(())
+    let data = build_pdf_data(
+        case_info,
+        field_settings,
+        sessions,
+        &Local::now().format("%Y-%m-%d %H:%M").to_string(),
+    );
+    let bytes = pdf::render(&data)?;
+    std::fs::write(output_path, bytes).map_err(|e| format!("無法建立 PDF 檔案：{}", e))
 }
 
-// 生成 Word (DOCX) 格式匯出
+// 整理 PDF 匯出的內容；欄位與文字和 Word 匯出相同
+fn build_pdf_data(
+    case_info: Option<&Case>,
+    field_settings: Option<&FieldVisibilitySettings>,
+    sessions: &[Session],
+    exported_at: &str,
+) -> pdf::ExportData {
+    let fields = case_info
+        .map(|case| export_case_fields(case, field_settings))
+        .unwrap_or_default()
+        .iter()
+        .map(|field| {
+            let (name, value) = field.split_once('：').unwrap_or(("", field.as_str()));
+            pdf::Field {
+                name: name.to_string(),
+                lines: pdf::split_lines(value),
+                wide: value.contains('\n') || value.chars().count() > 16,
+            }
+        })
+        .collect();
+
+    let sessions_out = sessions
+        .iter()
+        .map(|session| {
+            let mut when = session.session_date.clone();
+            if let Some(time) = session.session_time.as_ref().filter(|t| !t.is_empty()) {
+                when.push('　');
+                when.push_str(time);
+            }
+            let lines = |text: &Option<String>| {
+                text.as_ref()
+                    .filter(|t| !t.is_empty())
+                    .map(|t| pdf::split_lines(t))
+                    .unwrap_or_default()
+            };
+            pdf::SessionBlock {
+                title: session
+                    .title
+                    .as_ref()
+                    .filter(|t| !t.is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| "未命名".to_string()),
+                when,
+                notes: lines(&session.notes),
+                psychologist_notes: lines(&session.psychologist_notes),
+            }
+        })
+        .collect();
+
+    pdf::ExportData {
+        summary: match case_info {
+            Some(case) => format!(
+                "個案代號 {}　　共 {} 次晤談　　匯出於 {}",
+                case.client_id,
+                sessions.len(),
+                exported_at
+            ),
+            None => format!("共 {} 次晤談　　匯出於 {}", sessions.len(), exported_at),
+        },
+        header_left: "TheraNotes　諮商紀錄".to_string(),
+        header_right: case_info
+            .map(|case| format!("個案代號 {}", case.client_id))
+            .unwrap_or_default(),
+        footer_left: format!("由 TheraNotes 匯出　{}", exported_at),
+        fields,
+        sessions: sessions_out,
+    }
+}
+
 fn generate_docx_export(
     case_info: Option<&Case>,
     field_settings: Option<&FieldVisibilitySettings>,
@@ -2218,6 +1803,311 @@ fn docx_field_table(fields: &[String]) -> docx::Table {
 }
 
 // Word 匯出的版面：標題區、個案資訊表、逐次的晤談紀錄
+/// 依欄位顯示設定，列出匯出時要顯示的個案欄位（每項為「名稱：內容」）
+fn export_case_fields(
+    case: &Case,
+    field_settings: Option<&FieldVisibilitySettings>,
+) -> Vec<String> {
+    let mut fields: Vec<String> = Vec::new();
+
+    // 必填欄位（總是顯示）
+    fields.push(format!("個案代號：{}", case.client_id));
+    fields.push(format!("姓名：{}", case.name));
+
+    // 基本資訊
+    if field_settings.is_none_or(|s| s.show_gender) {
+        fields.push(format!("性別：{}", case.gender));
+    }
+    if field_settings.is_none_or(|s| s.show_birth_date) {
+        fields.push(format!("出生日期：{}", case.birth_date));
+    }
+    if field_settings.is_none_or(|s| s.show_identifier_no) {
+        fields.push(format!("身分證字號/學號：{}", case.identifier_no));
+    }
+    if field_settings.is_none_or(|s| s.show_department) {
+        if let Some(val) = &case.department {
+            if !val.is_empty() {
+                fields.push(format!("系級：{}", val));
+            }
+        }
+    }
+
+    // 聯絡方式
+    if field_settings.is_none_or(|s| s.show_phone) {
+        if let Some(val) = &case.phone {
+            if !val.is_empty() {
+                fields.push(format!("電話：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_email) {
+        if let Some(val) = &case.email {
+            if !val.is_empty() {
+                fields.push(format!("Email：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_address) {
+        if let Some(val) = &case.address {
+            if !val.is_empty() {
+                fields.push(format!("地址：{}", val));
+            }
+        }
+    }
+
+    // 個案管理
+    if field_settings.is_none_or(|s| s.show_case_status) {
+        fields.push(format!("個案狀態：{}", case.case_status));
+    }
+    if field_settings.is_none_or(|s| s.show_risk_level) {
+        if let Some(val) = &case.risk_level {
+            if !val.is_empty() {
+                fields.push(format!("風險等級：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_report_status) {
+        if let Some(val) = &case.report_status {
+            if !val.is_empty() {
+                fields.push(format!("通報狀態：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_case_manager) {
+        if let Some(val) = &case.case_manager {
+            if !val.is_empty() {
+                fields.push(format!("個案管理員：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_case_open_date) {
+        if let Some(val) = &case.case_open_date {
+            if !val.is_empty() {
+                fields.push(format!("開案日期：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_case_close_date) {
+        if let Some(val) = &case.case_close_date {
+            if !val.is_empty() {
+                fields.push(format!("結案日期：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_case_close_reason) {
+        if let Some(val) = &case.case_close_reason {
+            if !val.is_empty() {
+                fields.push(format!("結案原因：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_case_source) {
+        if let Some(val) = &case.case_source {
+            if !val.is_empty() {
+                fields.push(format!("個案來源：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_leave_count) {
+        if let Some(leave_count) = case.leave_count {
+            fields.push(format!("請假次數：{}", leave_count));
+        }
+    }
+
+    // 晤談資訊
+    if field_settings.is_none_or(|s| s.show_is_recorded) {
+        fields.push(format!(
+            "同意諮商錄音：{}",
+            if case.is_recorded == 1 { "是" } else { "否" }
+        ));
+    }
+    if field_settings.is_none_or(|s| s.show_recurr_day_of_week) {
+        if let Some(day) = case.recurr_day_of_week {
+            fields.push(format!("固定星期幾：{}", day));
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_recurr_start_time) {
+        if let Some(val) = &case.recurr_start_time {
+            if !val.is_empty() {
+                fields.push(format!("固定開始時間：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_is_flexible_time) {
+        fields.push(format!(
+            "彈性時間：{}",
+            if case.is_flexible_time == 1 {
+                "是"
+            } else {
+                "否"
+            }
+        ));
+    }
+    if field_settings.is_none_or(|s| s.show_counseling_location) {
+        if let Some(val) = &case.counseling_location {
+            if !val.is_empty() {
+                fields.push(format!("晤談地點：{}", val));
+            }
+        }
+    }
+
+    // 緊急聯絡人
+    if field_settings.is_none_or(|s| s.show_emergency_contact_name) {
+        if let Some(val) = &case.emergency_contact_name {
+            if !val.is_empty() {
+                fields.push(format!("緊急聯絡人姓名：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_emergency_contact_relation) {
+        if let Some(val) = &case.emergency_contact_relation {
+            if !val.is_empty() {
+                fields.push(format!("緊急聯絡人關係：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_emergency_contact_phone) {
+        if let Some(val) = &case.emergency_contact_phone {
+            if !val.is_empty() {
+                fields.push(format!("緊急聯絡人電話：{}", val));
+            }
+        }
+    }
+
+    // 專業背景
+    if field_settings.is_none_or(|s| s.show_occupation) {
+        if let Some(val) = &case.occupation {
+            if !val.is_empty() {
+                fields.push(format!("職業：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_education_level) {
+        if let Some(val) = &case.education_level {
+            if !val.is_empty() {
+                fields.push(format!("教育程度：{}", val));
+            }
+        }
+    }
+
+    // 家庭背景
+    if field_settings.is_none_or(|s| s.show_family_situation) {
+        if let Some(val) = &case.family_situation {
+            if !val.is_empty() {
+                fields.push(format!("家庭現況：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_family_genogram) {
+        if let Some(val) = &case.family_genogram {
+            if !val.is_empty() {
+                fields.push(format!("家庭圖：{}", val));
+            }
+        }
+    }
+
+    // 服務資訊
+    if field_settings.is_none_or(|s| s.show_service_plan) {
+        if let Some(val) = &case.service_plan {
+            if !val.is_empty() {
+                fields.push(format!("使用方案：{}", val));
+            }
+        }
+    }
+
+    // 臨床資訊
+    if field_settings.is_none_or(|s| s.show_case_conceptualization) {
+        if let Some(val) = &case.case_conceptualization {
+            if !val.is_empty() {
+                fields.push(format!("個案概念化：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_psychiatric_diagnosis) {
+        if let Some(val) = &case.psychiatric_diagnosis {
+            if !val.is_empty() {
+                fields.push(format!("精神科診斷：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_medication) {
+        if let Some(val) = &case.medication {
+            if !val.is_empty() {
+                fields.push(format!("用藥情況：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_medical_history) {
+        if let Some(val) = &case.medical_history {
+            if !val.is_empty() {
+                fields.push(format!("病史：{}", val));
+            }
+        }
+    }
+
+    // 相關人員
+    if field_settings.is_none_or(|s| s.show_related_person_name) {
+        if let Some(val) = &case.related_person_name {
+            if !val.is_empty() {
+                fields.push(format!("相關人員姓名：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_related_person_role) {
+        if let Some(val) = &case.related_person_role {
+            if !val.is_empty() {
+                fields.push(format!("相關人員角色：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_professional_contact) {
+        if let Some(val) = &case.professional_contact {
+            if !val.is_empty() {
+                fields.push(format!("專業聯絡人：{}", val));
+            }
+        }
+    }
+
+    // 其他資訊
+    if field_settings.is_none_or(|s| s.show_case_tags) {
+        if let Some(val) = &case.case_tags {
+            if !val.is_empty() {
+                fields.push(format!("個案標籤：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_remarks) {
+        if let Some(val) = &case.remarks {
+            if !val.is_empty() {
+                fields.push(format!("備註：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_attachment_1) {
+        if let Some(val) = &case.attachment_1 {
+            if !val.is_empty() {
+                fields.push(format!("附件1：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_attachment_2) {
+        if let Some(val) = &case.attachment_2 {
+            if !val.is_empty() {
+                fields.push(format!("附件2：{}", val));
+            }
+        }
+    }
+    if field_settings.is_none_or(|s| s.show_attachment_3) {
+        if let Some(val) = &case.attachment_3 {
+            if !val.is_empty() {
+                fields.push(format!("附件3：{}", val));
+            }
+        }
+    }
+
+    fields
+}
+
 fn build_docx_document(
     case_info: Option<&Case>,
     field_settings: Option<&FieldVisibilitySettings>,
@@ -2267,303 +2157,7 @@ fn build_docx_document(
         doc.push(docx_section_label("個案資訊").into());
 
         // 收集所有要顯示的欄位
-        let mut fields: Vec<String> = Vec::new();
-
-        // 必填欄位（總是顯示）
-        fields.push(format!("個案代號：{}", case.client_id));
-        fields.push(format!("姓名：{}", case.name));
-
-        // 基本資訊
-        if field_settings.is_none_or(|s| s.show_gender) {
-            fields.push(format!("性別：{}", case.gender));
-        }
-        if field_settings.is_none_or(|s| s.show_birth_date) {
-            fields.push(format!("出生日期：{}", case.birth_date));
-        }
-        if field_settings.is_none_or(|s| s.show_identifier_no) {
-            fields.push(format!("身分證字號/學號：{}", case.identifier_no));
-        }
-        if field_settings.is_none_or(|s| s.show_department) {
-            if let Some(val) = &case.department {
-                if !val.is_empty() {
-                    fields.push(format!("系級：{}", val));
-                }
-            }
-        }
-
-        // 聯絡方式
-        if field_settings.is_none_or(|s| s.show_phone) {
-            if let Some(val) = &case.phone {
-                if !val.is_empty() {
-                    fields.push(format!("電話：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_email) {
-            if let Some(val) = &case.email {
-                if !val.is_empty() {
-                    fields.push(format!("Email：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_address) {
-            if let Some(val) = &case.address {
-                if !val.is_empty() {
-                    fields.push(format!("地址：{}", val));
-                }
-            }
-        }
-
-        // 個案管理
-        if field_settings.is_none_or(|s| s.show_case_status) {
-            fields.push(format!("個案狀態：{}", case.case_status));
-        }
-        if field_settings.is_none_or(|s| s.show_risk_level) {
-            if let Some(val) = &case.risk_level {
-                if !val.is_empty() {
-                    fields.push(format!("風險等級：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_report_status) {
-            if let Some(val) = &case.report_status {
-                if !val.is_empty() {
-                    fields.push(format!("通報狀態：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_case_manager) {
-            if let Some(val) = &case.case_manager {
-                if !val.is_empty() {
-                    fields.push(format!("個案管理員：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_case_open_date) {
-            if let Some(val) = &case.case_open_date {
-                if !val.is_empty() {
-                    fields.push(format!("開案日期：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_case_close_date) {
-            if let Some(val) = &case.case_close_date {
-                if !val.is_empty() {
-                    fields.push(format!("結案日期：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_case_close_reason) {
-            if let Some(val) = &case.case_close_reason {
-                if !val.is_empty() {
-                    fields.push(format!("結案原因：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_case_source) {
-            if let Some(val) = &case.case_source {
-                if !val.is_empty() {
-                    fields.push(format!("個案來源：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_leave_count) {
-            if let Some(leave_count) = case.leave_count {
-                fields.push(format!("請假次數：{}", leave_count));
-            }
-        }
-
-        // 晤談資訊
-        if field_settings.is_none_or(|s| s.show_is_recorded) {
-            fields.push(format!(
-                "同意諮商錄音：{}",
-                if case.is_recorded == 1 { "是" } else { "否" }
-            ));
-        }
-        if field_settings.is_none_or(|s| s.show_recurr_day_of_week) {
-            if let Some(day) = case.recurr_day_of_week {
-                fields.push(format!("固定星期幾：{}", day));
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_recurr_start_time) {
-            if let Some(val) = &case.recurr_start_time {
-                if !val.is_empty() {
-                    fields.push(format!("固定開始時間：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_is_flexible_time) {
-            fields.push(format!(
-                "彈性時間：{}",
-                if case.is_flexible_time == 1 {
-                    "是"
-                } else {
-                    "否"
-                }
-            ));
-        }
-        if field_settings.is_none_or(|s| s.show_counseling_location) {
-            if let Some(val) = &case.counseling_location {
-                if !val.is_empty() {
-                    fields.push(format!("晤談地點：{}", val));
-                }
-            }
-        }
-
-        // 緊急聯絡人
-        if field_settings.is_none_or(|s| s.show_emergency_contact_name) {
-            if let Some(val) = &case.emergency_contact_name {
-                if !val.is_empty() {
-                    fields.push(format!("緊急聯絡人姓名：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_emergency_contact_relation) {
-            if let Some(val) = &case.emergency_contact_relation {
-                if !val.is_empty() {
-                    fields.push(format!("緊急聯絡人關係：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_emergency_contact_phone) {
-            if let Some(val) = &case.emergency_contact_phone {
-                if !val.is_empty() {
-                    fields.push(format!("緊急聯絡人電話：{}", val));
-                }
-            }
-        }
-
-        // 專業背景
-        if field_settings.is_none_or(|s| s.show_occupation) {
-            if let Some(val) = &case.occupation {
-                if !val.is_empty() {
-                    fields.push(format!("職業：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_education_level) {
-            if let Some(val) = &case.education_level {
-                if !val.is_empty() {
-                    fields.push(format!("教育程度：{}", val));
-                }
-            }
-        }
-
-        // 家庭背景
-        if field_settings.is_none_or(|s| s.show_family_situation) {
-            if let Some(val) = &case.family_situation {
-                if !val.is_empty() {
-                    fields.push(format!("家庭現況：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_family_genogram) {
-            if let Some(val) = &case.family_genogram {
-                if !val.is_empty() {
-                    fields.push(format!("家庭圖：{}", val));
-                }
-            }
-        }
-
-        // 服務資訊
-        if field_settings.is_none_or(|s| s.show_service_plan) {
-            if let Some(val) = &case.service_plan {
-                if !val.is_empty() {
-                    fields.push(format!("使用方案：{}", val));
-                }
-            }
-        }
-
-        // 臨床資訊
-        if field_settings.is_none_or(|s| s.show_case_conceptualization) {
-            if let Some(val) = &case.case_conceptualization {
-                if !val.is_empty() {
-                    fields.push(format!("個案概念化：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_psychiatric_diagnosis) {
-            if let Some(val) = &case.psychiatric_diagnosis {
-                if !val.is_empty() {
-                    fields.push(format!("精神科診斷：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_medication) {
-            if let Some(val) = &case.medication {
-                if !val.is_empty() {
-                    fields.push(format!("用藥情況：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_medical_history) {
-            if let Some(val) = &case.medical_history {
-                if !val.is_empty() {
-                    fields.push(format!("病史：{}", val));
-                }
-            }
-        }
-
-        // 相關人員
-        if field_settings.is_none_or(|s| s.show_related_person_name) {
-            if let Some(val) = &case.related_person_name {
-                if !val.is_empty() {
-                    fields.push(format!("相關人員姓名：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_related_person_role) {
-            if let Some(val) = &case.related_person_role {
-                if !val.is_empty() {
-                    fields.push(format!("相關人員角色：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_professional_contact) {
-            if let Some(val) = &case.professional_contact {
-                if !val.is_empty() {
-                    fields.push(format!("專業聯絡人：{}", val));
-                }
-            }
-        }
-
-        // 其他資訊
-        if field_settings.is_none_or(|s| s.show_case_tags) {
-            if let Some(val) = &case.case_tags {
-                if !val.is_empty() {
-                    fields.push(format!("個案標籤：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_remarks) {
-            if let Some(val) = &case.remarks {
-                if !val.is_empty() {
-                    fields.push(format!("備註：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_attachment_1) {
-            if let Some(val) = &case.attachment_1 {
-                if !val.is_empty() {
-                    fields.push(format!("附件1：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_attachment_2) {
-            if let Some(val) = &case.attachment_2 {
-                if !val.is_empty() {
-                    fields.push(format!("附件2：{}", val));
-                }
-            }
-        }
-        if field_settings.is_none_or(|s| s.show_attachment_3) {
-            if let Some(val) = &case.attachment_3 {
-                if !val.is_empty() {
-                    fields.push(format!("附件3：{}", val));
-                }
-            }
-        }
-
+        let fields = export_case_fields(case, field_settings);
         doc.push(Block::Table(docx_field_table(&fields)));
         doc.push(Paragraph::default().into());
     }
@@ -2686,7 +2280,6 @@ fn export_sessions(
             field_settings.as_ref(),
             &sessions,
             &request.output_path,
-            &app_handle,
         )?,
         "docx" => generate_docx_export(
             case_info.as_ref(),
@@ -3609,38 +3202,6 @@ fn main() {
 }
 
 #[cfg(test)]
-mod pdf_font_tests {
-    use super::load_pdf_font_bytes;
-
-    /// macOS 與 Windows 桌面版都內建候選字型；CI 的 Windows Server 與 Linux
-    /// 不一定有，所以只有 macOS 找不到字型時才算失敗。
-    #[test]
-    fn system_cjk_font_loads_into_a_pdf() {
-        use printpdf::*;
-
-        let bytes = match load_pdf_font_bytes() {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                if cfg!(target_os = "macos") {
-                    panic!("macOS 找不到可用字型：{e}");
-                }
-                eprintln!("略過：這台機器沒有候選字型（{e}）");
-                return;
-            }
-        };
-
-        let (doc, page, layer) = PdfDocument::new("test", Mm(210.0), Mm(297.0), "Layer 1");
-        let font = doc
-            .add_external_font(&bytes[..])
-            .expect("printpdf 應能載入系統字型");
-        let layer = doc.get_page(page).get_layer(layer);
-        layer.use_text("諮商紀錄匯出", 14.0, Mm(20.0), Mm(270.0), &font);
-        let pdf = doc.save_to_bytes().expect("應能輸出 PDF");
-        assert!(pdf.starts_with(b"%PDF"));
-    }
-}
-
-#[cfg(test)]
 mod docx_export_tests {
     use super::*;
     use docx::Block;
@@ -3836,5 +3397,24 @@ mod docx_export_tests {
         assert!(document.contains("<w:tab/>"));
         // 標誌圖是真正的 PNG
         assert_eq!(&files["word/media/logo.png"][..8], b"\x89PNG\r\n\x1a\n");
+    }
+
+    #[test]
+    fn pdf_export_uses_the_same_fields_and_sessions() {
+        let case = sample_case();
+        let sessions = sample_sessions();
+        let data = build_pdf_data(Some(&case), None, &sessions, "2026-01-06 09:00");
+        assert_eq!(data.header_right, "個案代號 A-0001");
+        assert_eq!(data.fields[0].name, "個案代號");
+        assert_eq!(data.fields[0].lines, vec!["A-0001"]);
+        assert_eq!(data.fields.len(), export_case_fields(&case, None).len());
+        assert_eq!(data.sessions.len(), sessions.len());
+        assert!(data.fields.iter().any(|f| f.wide && f.lines.len() > 1));
+
+        let path = std::env::var("THERANOTES_PDF_SAMPLE")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir().join("theranotes-export-test.pdf"));
+        generate_pdf_export(Some(&case), None, &sessions, path.to_str().unwrap()).unwrap();
+        assert!(std::fs::read(&path).unwrap().starts_with(b"%PDF"));
     }
 }
