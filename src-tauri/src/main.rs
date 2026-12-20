@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
+use theranotes_lib::tndb::convert as dbfile;
 
 mod docx;
 mod migrations;
@@ -465,7 +466,19 @@ fn unlock_database(
     db_conn: State<DbConnection>,
     create_if_not_exists: Option<bool>,
 ) -> Result<(), String> {
-    let current_path = db_path.0.lock().unwrap().clone();
+    let mut current_path = db_path.0.lock().unwrap().clone();
+
+    // v1.6.x 的 .db：先升級成 .tndb（原檔保留不動），之後都使用 .tndb
+    if !dbfile::has_tndb_extension(&current_path) {
+        if current_path.exists() {
+            current_path =
+                dbfile::upgrade_legacy(&current_path, &password).map_err(|e| e.to_string())?;
+            println!("已將舊版資料庫升級為: {}", current_path.display());
+        } else {
+            current_path = current_path.with_extension("tndb");
+        }
+        *db_path.0.lock().unwrap() = current_path.clone();
+    }
 
     // 檢查資料庫檔案是否存在
     let db_exists = current_path.exists();
@@ -476,7 +489,7 @@ fn unlock_database(
         return Err("DB_FILE_NOT_FOUND".to_string());
     }
 
-    let conn = Connection::open(&current_path).map_err(|e| e.to_string())?;
+    let conn = dbfile::open_file(&current_path).map_err(|e| e.to_string())?;
     conn.pragma_update(None, "key", &password)
         .map_err(|e| e.to_string())?;
 
@@ -2405,13 +2418,13 @@ fn set_custom_db_dir(
         return Err(format!("{} 不是一個有效的資料夾", new_dir_buf.display()));
     }
 
-    // 計算新的資料庫檔案完整路徑
-    let new_db_path = new_dir_buf.join("TheraNotes.db");
+    // 計算新的資料庫檔案完整路徑：目標資料夾已有資料庫（.tndb 優先，其次舊版 .db）就用它
+    let mut new_db_path = dbfile::locate(&new_dir_buf);
 
-    // 先檢查目標路徑是否已有 TheraNotes.db 檔案
+    // 先檢查目標路徑是否已有資料庫檔案
     if new_db_path.exists() {
         println!(
-            "目標路徑已存在 TheraNotes.db 檔案,將使用現有檔案: {}",
+            "目標路徑已存在資料庫檔案,將使用現有檔案: {}",
             new_db_path.display()
         );
         // 關閉現有連線
@@ -2430,7 +2443,10 @@ fn set_custom_db_dir(
                 *conn_lock = None;
             }
 
-            // 複製資料庫檔案
+            // 複製資料庫檔案（沿用原本的檔名，尚未升級的 .db 會在下次登入時升級）
+            if let Some(name) = old_path.file_name().filter(|_| old_path.exists()) {
+                new_db_path = new_dir_buf.join(name);
+            }
             if old_path.exists() && old_path != new_db_path {
                 fs::copy(&old_path, &new_db_path)
                     .map_err(|e| format!("複製資料庫檔案失敗: {}", e))?;
@@ -2477,9 +2493,13 @@ fn set_existing_db_path(
         return Err(format!("{} 不是一個有效的檔案", db_file_buf.display()));
     }
 
-    // 驗證副檔名是否為 .db
-    if db_file_buf.extension().and_then(|s| s.to_str()) != Some("db") {
-        return Err("請選擇 .db 檔案".to_string());
+    // 驗證副檔名：2.0 的 .tndb，或 v1.6.x 的 .db（登入時會升級）
+    let is_legacy_db = db_file_buf
+        .extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.eq_ignore_ascii_case("db"));
+    if !dbfile::has_tndb_extension(&db_file_buf) && !is_legacy_db {
+        return Err("請選擇 .tndb 或 .db 檔案".to_string());
     }
 
     // 取得檔案所在的資料夾路徑
@@ -2524,7 +2544,7 @@ fn reset_to_default_path(
 
     // 重新計算預設路徑
     let default_dir = get_data_dir(&app_handle);
-    let default_path = default_dir.join("TheraNotes.db");
+    let default_path = dbfile::locate(&default_dir);
 
     // 更新全域路徑
     {
@@ -2593,7 +2613,13 @@ fn backup_database(
     // 1. 備份資料庫檔案
     let current_db_path = db_path.0.lock().unwrap().clone();
     if current_db_path.exists() {
-        let backup_db_name = format!("TheraNotes_backup_{}.db", timestamp);
+        // 備份檔沿用目前資料庫的格式：.tndb，或尚未升級的 .db
+        let extension = if dbfile::has_tndb_extension(&current_db_path) {
+            "tndb"
+        } else {
+            "db"
+        };
+        let backup_db_name = format!("TheraNotes_backup_{}.{}", timestamp, extension);
         let backup_db_path = backup_dir_path.join(&backup_db_name);
 
         fs::copy(&current_db_path, &backup_db_path)
@@ -2608,6 +2634,50 @@ fn backup_database(
     }
 
     Ok(backed_up_files)
+}
+
+/// 把備份檔放到 `target`（.tndb）。v1.6.x 的 .db 備份會先加上檔頭。
+/// 先寫到暫存檔再改名，還原到一半失敗不會留下不完整的資料庫。
+fn restore_backup_file(backup: &Path, target: &Path) -> std::io::Result<()> {
+    if dbfile::is_tndb_file(backup)? {
+        let mut tmp_name = target.file_name().unwrap_or_default().to_os_string();
+        tmp_name.push(".tmp");
+        let tmp = target.with_file_name(tmp_name);
+        let result = fs::copy(backup, &tmp).and_then(|_| fs::rename(&tmp, target));
+        if result.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        result
+    } else {
+        dbfile::db_to_tndb(backup, target)
+    }
+}
+
+/// 匯出為 .db：去掉 .tndb 的檔頭，讓其他 SQLCipher 工具可以開啟。密碼不變。
+#[tauri::command]
+fn export_database_as_db(
+    dest_path: String,
+    db_path: State<DbPath>,
+    db_conn: State<DbConnection>,
+) -> Result<String, String> {
+    // 匯出期間持有連線鎖，確保沒有寫入進行到一半
+    let _conn_lock = db_conn.0.lock().unwrap();
+    let current_db_path = db_path.0.lock().unwrap().clone();
+    if !current_db_path.exists() || !dbfile::has_tndb_extension(&current_db_path) {
+        return Err("找不到可匯出的資料庫".to_string());
+    }
+
+    let mut dest = PathBuf::from(&dest_path);
+    if dest.extension().is_none() {
+        dest.set_extension("db");
+    }
+    if dbfile::has_tndb_extension(&dest) {
+        return Err("匯出的檔案請使用 .db 副檔名".to_string());
+    }
+
+    dbfile::tndb_to_db(&current_db_path, &dest).map_err(|e| format!("匯出失敗: {}", e))?;
+    println!("已匯出為 .db: {}", dest.display());
+    Ok(dest.to_string_lossy().to_string())
 }
 
 #[tauri::command]
@@ -2636,14 +2706,23 @@ fn restore_database(
     // 2. 備份當前資料庫為 .old（安全措施）
     let current_db_path = db_path.0.lock().unwrap().clone();
     if current_db_path.exists() {
-        let old_db_path = current_db_path.with_extension("db.old");
+        let mut old_name = current_db_path
+            .file_name()
+            .unwrap_or_default()
+            .to_os_string();
+        old_name.push(".old");
+        let old_db_path = current_db_path.with_file_name(old_name);
         fs::copy(&current_db_path, &old_db_path).map_err(|e| format!("無法建立安全備份: {}", e))?;
         println!("已建立安全備份: {}", old_db_path.display());
     }
 
-    // 3. 還原資料庫檔案
-    fs::copy(&backup_db, &current_db_path).map_err(|e| format!("還原資料庫檔案失敗: {}", e))?;
-    println!("已還原資料庫: {}", current_db_path.display());
+    // 3. 還原資料庫檔案。備份可能是 .tndb，也可能是 v1.6.x 的 .db（以檔案內容判斷）；
+    //    還原後一律是 .tndb。
+    let restored_path = current_db_path.with_extension("tndb");
+    restore_backup_file(&backup_db, &restored_path)
+        .map_err(|e| format!("還原資料庫檔案失敗: {}", e))?;
+    println!("已還原資料庫: {}", restored_path.display());
+    *db_path.0.lock().unwrap() = restored_path;
 
     println!("資料庫還原完成");
     Ok(())
@@ -2703,12 +2782,14 @@ fn cleanup_old_backups(backup_dir: String, keep_days: u32) -> Result<u32, String
 
         // 只處理備份檔案
         if let Some(filename) = path.file_name().and_then(|n| n.to_str()) {
-            if filename.starts_with("TheraNotes_backup_") && filename.ends_with(".db") {
+            if filename.starts_with("TheraNotes_backup_")
+                && (filename.ends_with(".db") || filename.ends_with(".tndb"))
+            {
                 // 從檔名中提取日期時間戳記
-                // 格式: TheraNotes_backup_YYYYMMDD_HHMMSS.db
+                // 格式: TheraNotes_backup_YYYYMMDD_HHMMSS.tndb（v1.6.x 的備份是 .db）
                 let date_str = filename
                     .strip_prefix("TheraNotes_backup_")
-                    .and_then(|s| s.strip_suffix(".db"));
+                    .and_then(|s| s.strip_suffix(".tndb").or_else(|| s.strip_suffix(".db")));
 
                 if let Some(date_time_str) = date_str {
                     // 分割 "YYYYMMDD_HHMMSS" 取得日期部分
@@ -2852,7 +2933,7 @@ fn change_database_password(
 ) -> Result<(), String> {
     // 1. 驗證舊密碼
     let current_path = db_path.0.lock().unwrap().clone();
-    let conn = Connection::open(&current_path).map_err(|e| e.to_string())?;
+    let conn = dbfile::open_file(&current_path).map_err(|e| e.to_string())?;
     conn.pragma_update(None, "key", &old_password)
         .map_err(|e| e.to_string())?;
 
@@ -2882,7 +2963,7 @@ fn change_database_password(
     }
 
     // 4. 使用新密碼重新連線
-    let new_conn = Connection::open(&current_path).map_err(|e| e.to_string())?;
+    let new_conn = dbfile::open_file(&current_path).map_err(|e| e.to_string())?;
     new_conn
         .pragma_update(None, "key", &new_password)
         .map_err(|e| e.to_string())?;
@@ -3138,7 +3219,7 @@ fn main() {
             // 遷移舊配置檔到 system 資料夾（向下相容）
             migrate_config_files_to_system(app.handle());
 
-            let db_path = data_dir.join("TheraNotes.db");
+            let db_path = dbfile::locate(&data_dir);
 
             app.manage(DbPath(Mutex::new(db_path.clone())));
             app.manage(DbConnection(Mutex::new(None)));
@@ -3183,6 +3264,7 @@ fn main() {
             save_ui_state_cmd,
             backup_database,
             restore_database,
+            export_database_as_db,
             get_backup_settings,
             save_backup_settings,
             cleanup_old_backups,

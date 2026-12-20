@@ -1,6 +1,6 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
-  import { open } from '@tauri-apps/plugin-dialog';
+  import { open, save } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
 
   let { isOpen = $bindable(false) } = $props();
@@ -66,6 +66,28 @@
     }
   }
 
+  // 匯出為 .db：給其他 SQLCipher 工具開啟用，密碼不變
+  async function exportAsDb() {
+    try {
+      const dest = await save({
+        title: '匯出為 .db',
+        defaultPath: 'TheraNotes_export.db',
+        filters: [{ name: 'Database', extensions: ['db'] }]
+      });
+      if (!dest) return;
+
+      loading = true;
+      message = null;
+      const exported = await invoke<string>('export_database_as_db', { destPath: dest });
+      showMessage('success', '已匯出為 .db', [exported]);
+    } catch (error) {
+      console.error('匯出失敗:', error);
+      showMessage('error', `${error}`);
+    } finally {
+      loading = false;
+    }
+  }
+
   function showMessage(type: 'success' | 'error', text: string, files?: string[]) {
     message = { type, text, files };
   }
@@ -106,7 +128,7 @@
             <p class="font-medium">{message.text}</p>
             {#if message.files && message.files.length > 0}
               <div class="mt-2 text-sm">
-                <p class="font-semibold mb-1">備份檔案：</p>
+                <p class="font-semibold mb-1">檔案：</p>
                 <ul class="space-y-1">
                   {#each message.files as file}
                     <li class="break-all">• {file}</li>
@@ -123,7 +145,7 @@
             <span class="font-semibold">📌 備份說明：</span>
           </p>
           <ul class="text-xs text-warm-gray-700 space-y-1">
-            <li>• 將備份資料庫檔案 (TheraNotes.db)</li>
+            <li>• 將備份資料庫檔案 (TheraNotes.tndb)</li>
             <li>• 備份檔案會儲存在所選路徑下的 <strong>backups</strong> 子資料夾中</li>
             <li>• 備份檔案會加上時間戳記，不會覆蓋舊的備份</li>
             <li>• 預設備份到與資料庫相同的位置，您也可以選擇其他安全位置</li>
@@ -166,6 +188,20 @@
             class="px-6 py-3 bg-warm-gray-200 hover:bg-warm-gray-300 text-warm-gray-800 font-medium rounded-lg transition-colors duration-200 disabled:opacity-50"
           >
             取消
+          </button>
+        </div>
+
+        <!-- 匯出為 .db -->
+        <div class="mt-6 pt-4 border-t border-warm-gray-200 flex items-center justify-between gap-4">
+          <p class="text-xs text-warm-gray-600">
+            若需以其他 SQLCipher 工具開啟資料庫，可匯出為 .db。密碼不變，匯出的檔案不含還原資料。
+          </p>
+          <button
+            onclick={exportAsDb}
+            disabled={loading}
+            class="shrink-0 px-4 py-2 bg-warm-gray-200 hover:bg-warm-gray-300 text-warm-gray-800 text-sm font-medium rounded-lg transition-colors duration-200 disabled:opacity-50"
+          >
+            匯出為 .db
           </button>
         </div>
       </div>

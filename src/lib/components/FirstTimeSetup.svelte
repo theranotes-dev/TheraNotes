@@ -41,14 +41,14 @@
   async function selectCustomPath() {
     try {
       if (hasExistingDb) {
-        // 選擇現有的 .db 檔案
+        // 選擇現有的資料庫檔案（.tndb，或 v1.6.x 的 .db）
         const selected = await open({
           directory: false,
           multiple: false,
           defaultPath: currentDbPath,
           filters: [{
             name: 'Database',
-            extensions: ['db']
+            extensions: ['tndb', 'db']
           }]
         });
 
@@ -225,7 +225,7 @@
                   <div class="w-8 h-8 rounded-full bg-green-500 text-white flex items-center justify-center flex-shrink-0 font-bold">✓</div>
                   <div>
                     <p class="font-medium text-warm-gray-900">是，我有現有的資料庫檔案</p>
-                    <p class="text-sm text-warm-gray-600">我將選擇現有的 TheraNotes.db 檔案</p>
+                    <p class="text-sm text-warm-gray-600">我將選擇現有的 TheraNotes 資料庫檔案</p>
                   </div>
                 </div>
               </button>
@@ -265,7 +265,7 @@
               {hasExistingDb ? '選擇現有的資料庫檔案' : '選擇資料庫儲存資料夾'}
             </h2>
             <p class="text-sm text-warm-gray-600">
-              {hasExistingDb ? '請選擇您現有的 TheraNotes.db 檔案' : '請選擇您希望將資料庫儲存在哪個資料夾'}
+              {hasExistingDb ? '請選擇您現有的 TheraNotes 資料庫檔案' : '請選擇您希望將資料庫儲存在哪個資料夾'}
             </p>
           </div>
 
@@ -279,12 +279,12 @@
             {#if hasExistingDb}
               <!-- 選擇現有資料庫檔案 -->
               <div class="p-4 bg-cream-100 rounded-lg border-2 border-warm-gray-300">
-                <p class="text-sm font-medium text-warm-gray-800 mb-2">請選擇您的 TheraNotes.db 檔案：</p>
+                <p class="text-sm font-medium text-warm-gray-800 mb-2">請選擇您的 TheraNotes 資料庫檔案（.tndb 或舊版的 .db）：</p>
                 <div class="flex gap-2">
                   <input
                     type="text"
                     bind:value={selectedPath}
-                    placeholder="點擊瀏覽選擇 .db 檔案"
+                    placeholder="點擊瀏覽選擇 .tndb 或 .db 檔案"
                     readonly
                     class="flex-1 px-3 py-2 border border-warm-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-primary text-sm bg-cream-50"
                   />
@@ -300,7 +300,7 @@
               <div class="bg-blue-50 p-4 rounded-lg border border-blue-200">
                 <p class="text-sm text-warm-gray-700 font-medium mb-2">💡 說明：</p>
                 <ul class="text-xs text-warm-gray-600 space-y-1">
-                  <li>• 請選擇您之前使用的 TheraNotes.db 檔案</li>
+                  <li>• 請選擇您之前使用的資料庫檔案；舊版的 .db 會在登入時升級為 .tndb，原檔保留</li>
                   <li>• 檔案可能位於其他電腦、外接硬碟或雲端同步資料夾中</li>
                   <li>• 選擇後，系統會記住此檔案所在位置</li>
                   <li>• 下一步需要輸入該資料庫的密碼</li>
@@ -358,7 +358,7 @@
                 <ul class="text-xs text-warm-gray-600 space-y-1">
                   <li>• 首次使用建議選擇「本機」位置（AppData）</li>
                   <li>• 如果需要在多台電腦間同步，可選擇您的雲端硬碟同步資料夾</li>
-                  <li>• 資料庫檔案 (TheraNotes.db) 會自動建立在您選擇的資料夾中</li>
+                  <li>• 資料庫檔案 (TheraNotes.tndb) 會自動建立在您選擇的資料夾中</li>
                   <li>• 請確保該位置有足夠的儲存空間和寫入權限</li>
                 </ul>
               </div>
