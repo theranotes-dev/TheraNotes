@@ -162,7 +162,7 @@
           </svg>
         </div>
         <h3 class="text-xl font-bold text-warm-gray-900 mb-2">找不到資料庫檔案</h3>
-        <p class="text-sm text-warm-gray-600">在指定的路徑下沒有找到 TheraNotes.db 檔案</p>
+        <p class="text-sm text-warm-gray-600">在指定的路徑下沒有找到 TheraNotes.tndb 檔案</p>
       </div>
 
       <div class="bg-blue-50 p-4 rounded-lg border border-blue-200 mb-6">

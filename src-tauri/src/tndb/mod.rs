@@ -5,9 +5,11 @@
 //!
 //! - [`header`]：檔頭的格式。
 //! - [`vfs`]：跳過檔頭的 SQLite 讀寫層，以及在資料庫開啟期間讀寫檔頭的方法。
+//! - [`convert`]：舊版 `.db` 的升級、匯出為 `.db`，以及資料庫檔的定位。
 //!
 //! 這個格式一旦隨正式版發布就不能更動既有欄位的意義。要擴充時請提高
 //! [`header::FORMAT_VERSION`]，並保留讀取舊版本的能力。
+pub mod convert;
 pub mod header;
 pub mod vfs;
 

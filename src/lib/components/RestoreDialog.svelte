@@ -31,7 +31,7 @@
         title: '選擇備份的資料庫檔案',
         filters: [{
           name: 'Database',
-          extensions: ['db']
+          extensions: ['tndb', 'db']
         }]
       });
 
@@ -147,7 +147,7 @@
               <p class="font-bold text-red-900 mb-2">⚠️ 重要警告</p>
               <ul class="text-sm text-red-800 space-y-1">
                 <li>• 還原將會<strong>覆蓋當前的資料庫</strong></li>
-                <li>• 當前資料庫會自動備份為 <code>.db.old</code> 檔案</li>
+                <li>• 當前資料庫會自動備份為 <code>.tndb.old</code> 檔案</li>
                 <li>• 還原完成後需要<strong>重新登入</strong></li>
                 <li>• 請確保備份檔案來源可靠</li>
               </ul>
@@ -167,7 +167,7 @@
                 type="text"
                 id={backupFileInputId}
                 bind:value={selectedDbFile}
-                placeholder="請選擇 .db 檔案"
+                placeholder="請選擇 .tndb 或 .db 檔案"
                 readonly
                 class="flex-1 px-4 py-2 border border-warm-gray-300 rounded-lg bg-cream-100 text-warm-gray-800"
               />
