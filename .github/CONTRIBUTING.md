@@ -47,11 +47,18 @@ Before opening a pull request, run the same checks CI runs. A pull request can o
 
 ```bash
 npm run check                                  # type check
+npm run lint                                   # lint frontend code (ESLint)
+npm run format                                 # format frontend code (Prettier)
+npm test                                       # run frontend tests (Vitest)
 cd src-tauri
 cargo fmt                                      # format Rust code
 cargo clippy --all-targets -- -D warnings      # lint Rust code
 cargo test                                     # run tests
 ```
+
+Frontend tests live next to the file they test and are named `*.test.ts`. `src/lib/utils/tagUtils.test.ts` is an example for a plain function, and `src/lib/components/Tab.test.ts` for a component. Use made-up data in tests.
+
+ESLint reports some existing issues in the current screens as warnings. They do not block a pull request, but please do not add new ones.
 
 Version numbers are updated by release-please. Do not change them by hand.
 

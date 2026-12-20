@@ -108,6 +108,12 @@ jobs:
       - run: npm ci
       - name: Type check
         run: npm run check
+      - name: Lint
+        run: npm run lint
+      - name: Check formatting
+        run: npm run format:check
+      - name: Frontend tests
+        run: npm test
       - name: Build frontend
         run: npm run build
 
