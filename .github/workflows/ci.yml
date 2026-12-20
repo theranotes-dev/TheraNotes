@@ -202,8 +202,11 @@ jobs:
           #   SQLCipher 原始碼的套件：BSD-3-Clause 是 SQLCipher，blessing 是 SQLite 的公有領域聲明，
           #   WTFPL 是一併附上的 libtomcrypt。前兩者原本就編在程式裡（見 docs/THIRD_PARTY_NOTICES.md）；
           #   libtomcrypt 沒有編入（加密用的是 OpenSSL 與 macOS 的 CommonCrypto），而且 WTFPL 與 GPL 相容。
+          # - ar_archive_writer：Apache-2.0 WITH LLVM-exception，比 Apache-2.0 多一條放寬的例外，與 GPL-3.0 相容。
+          #   只在建置時使用（Typst 的相依套件 psm 用它打包一小段組合語言），不會編進程式。
           allow-dependencies-licenses: >-
-            pkg:cargo/dbus, pkg:cargo/libdbus-sys, pkg:cargo/target-lexicon, pkg:cargo/sqlcipher-src
+            pkg:cargo/dbus, pkg:cargo/libdbus-sys, pkg:cargo/target-lexicon, pkg:cargo/sqlcipher-src,
+            pkg:cargo/ar_archive_writer
 
   # 發布 PR 專用：確認三個平台的安裝檔都建得出來，發布當下才不會出意外
   installers:
