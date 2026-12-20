@@ -84,6 +84,10 @@ pub struct Paragraph {
     pub keep_next: bool,
     /// 在段落最前面放標誌圖
     pub logo: bool,
+    /// 從新的一頁開始
+    pub page_break_before: bool,
+    /// 大綱階層（1 為最上層），會出現在 Word 的功能窗格與目錄
+    pub outline_level: Option<u8>,
 }
 
 impl Paragraph {
@@ -132,6 +136,16 @@ impl Paragraph {
 
     pub fn keep_next(mut self) -> Self {
         self.keep_next = true;
+        self
+    }
+
+    pub fn page_break_before(mut self) -> Self {
+        self.page_break_before = true;
+        self
+    }
+
+    pub fn outline_level(mut self, level: u8) -> Self {
+        self.outline_level = Some(level.clamp(1, 9));
         self
     }
 
@@ -289,6 +303,9 @@ fn paragraph_properties(paragraph: &Paragraph) -> String {
     if paragraph.keep_next {
         out.push_str("<w:keepNext/>");
     }
+    if paragraph.page_break_before {
+        out.push_str("<w:pageBreakBefore/>");
+    }
     if paragraph.border_left.is_some() || paragraph.border_bottom.is_some() {
         out.push_str("<w:pBdr>");
         if let Some(border) = paragraph.border_left {
@@ -325,6 +342,10 @@ fn paragraph_properties(paragraph: &Paragraph) -> String {
     }
     if paragraph.centered {
         out.push_str(r#"<w:jc w:val="center"/>"#);
+    }
+    if let Some(level) = paragraph.outline_level {
+        // 檔案裡的階層從 0 起算
+        out.push_str(&format!(r#"<w:outlineLvl w:val="{}"/>"#, level - 1));
     }
     if out.is_empty() {
         out
@@ -401,6 +422,7 @@ fn paragraph_xml(out: &mut String, paragraph: &Paragraph, with_logo: bool) {
         let mut piece = paragraph.clone();
         if i > 0 {
             piece.before = 0;
+            piece.page_break_before = false;
         }
         if i < last {
             piece.after = 0;
@@ -959,5 +981,20 @@ mod tests {
         write_docx(&mut a, &document(vec![Paragraph::text("內容").into()])).unwrap();
         write_docx(&mut b, &document(vec![Paragraph::text("內容").into()])).unwrap();
         assert_eq!(a, b);
+    }
+    #[test]
+    fn page_break_and_outline_level_are_written_in_schema_order() {
+        let xml = body(
+            Paragraph::text("第一次晤談\n副標")
+                .keep_next()
+                .page_break_before()
+                .outline_level(2)
+                .space(120, 0),
+        );
+        assert!(xml.contains(
+            r#"<w:pPr><w:keepNext/><w:pageBreakBefore/><w:spacing w:before="120" w:after="0"/><w:outlineLvl w:val="1"/></w:pPr>"#
+        ));
+        // 換頁只發生一次
+        assert_eq!(xml.matches("<w:pageBreakBefore/>").count(), 1);
     }
 }
