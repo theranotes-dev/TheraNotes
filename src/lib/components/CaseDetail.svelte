@@ -47,7 +47,7 @@
       console.error('載入欄位設定失敗:', e);
       // 使用預設值：顯示所有欄位
       fieldVisibility = {};
-      FIELD_CONFIGS.forEach(field => {
+      FIELD_CONFIGS.forEach((field) => {
         fieldVisibility[field.name] = true;
       });
       isLoadingSettings = false;
@@ -80,9 +80,11 @@
     fetchCaseDetails(); // 重新載入最新資料
 
     // 發送自定義事件，通知其他組件個案已更新（例如行事曆視圖）
-    window.dispatchEvent(new CustomEvent('case-updated', {
-      detail: { caseId: caseId }
-    }));
+    window.dispatchEvent(
+      new CustomEvent('case-updated', {
+        detail: { caseId: caseId }
+      })
+    );
   }
 
   // 取消編輯
@@ -229,9 +231,9 @@
 
   // 根據分類取得可見的欄位
   function getVisibleFieldsByCategory(category: string) {
-    return FIELD_CONFIGS
-      .filter(field => field.category === category)
-      .filter(field => fieldVisibility[field.name] === true);
+    return FIELD_CONFIGS.filter((field) => field.category === category).filter(
+      (field) => fieldVisibility[field.name] === true
+    );
   }
 
   // 檢查某個分類是否有任何可見欄位
@@ -261,7 +263,7 @@
       <div>
         {#if !isEditing}
           <button
-            onclick={() => isEditing = true}
+            onclick={() => (isEditing = true)}
             class="bg-brand-primary hover:bg-brand-coral-light text-white font-semibold py-3 px-6 rounded-lg shadow-md hover:shadow-lg transition-all"
           >
             編輯個案
@@ -272,17 +274,15 @@
 
     {#if isEditing}
       <!-- 編輯模式 -->
-      <EditCaseForm
-        caseData={caseData}
-        onCaseUpdated={handleCaseUpdated}
-        onCancel={handleCancel}
-      />
+      <EditCaseForm {caseData} onCaseUpdated={handleCaseUpdated} onCancel={handleCancel} />
     {:else}
       <!-- 顯示模式 - 動態渲染 -->
       <div class="space-y-8">
         <!-- 必填欄位：個案代號與姓名（始終顯示） -->
         <div class="bg-cream-50 rounded-xl p-6 border border-warm-gray-200">
-          <h2 class="text-2xl font-bold text-warm-gray-900 border-b border-warm-gray-300 pb-3 mb-6">基本資料</h2>
+          <h2 class="text-2xl font-bold text-warm-gray-900 border-b border-warm-gray-300 pb-3 mb-6">
+            基本資料
+          </h2>
           <dl class="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
             <div class="sm:col-span-1">
               <dt class="text-sm font-medium text-warm-gray-600">個案代號</dt>
@@ -309,7 +309,11 @@
         {#each CATEGORY_ORDER as category}
           {#if category !== '基本資訊' && hasCategoryVisibleFields(category)}
             <div class="bg-cream-50 rounded-xl p-6 border border-warm-gray-200">
-              <h2 class="text-2xl font-bold text-warm-gray-900 border-b border-warm-gray-300 pb-3 mb-6">{category}</h2>
+              <h2
+                class="text-2xl font-bold text-warm-gray-900 border-b border-warm-gray-300 pb-3 mb-6"
+              >
+                {category}
+              </h2>
               <dl class="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
                 {#each getVisibleFieldsByCategory(category) as field}
                   {@const rawValue = caseData[field.name as keyof Case]}
@@ -331,14 +335,14 @@
                             <p class="text-sm font-medium text-warm-gray-900">
                               {getAttachmentFileName(String(rawValue))}
                             </p>
-                            <p class="text-xs text-warm-gray-500">
-                              點擊開啟
-                            </p>
+                            <p class="text-xs text-warm-gray-500">點擊開啟</p>
                           </div>
                         </button>
                       </dd>
                     {:else}
-                      <dd class={`mt-1 text-base text-warm-gray-900 ${isLongText ? 'whitespace-pre-wrap' : ''}`}>
+                      <dd
+                        class={`mt-1 text-base text-warm-gray-900 ${isLongText ? 'whitespace-pre-wrap' : ''}`}
+                      >
                         {value}
                       </dd>
                     {/if}
@@ -350,30 +354,32 @@
         {/each}
 
         <!-- 諮商紀錄區塊（始終顯示） -->
-      <div class="bg-cream-50 rounded-xl p-6 border border-warm-gray-200">
-        <h2 class="text-2xl font-bold text-warm-gray-900 border-b border-warm-gray-300 pb-3 mb-6">諮商紀錄</h2>
+        <div class="bg-cream-50 rounded-xl p-6 border border-warm-gray-200">
+          <h2 class="text-2xl font-bold text-warm-gray-900 border-b border-warm-gray-300 pb-3 mb-6">
+            諮商紀錄
+          </h2>
 
-        {#if isAddingSession || editingSession}
-          <SessionForm
-            caseId={caseId}
-            sessionData={editingSession}
-            caseData={caseData}
-            onSaved={handleSessionSaved}
-            onCancel={handleSessionCancel}
-          />
-        {:else}
-          <SessionList
-            bind:this={sessionListRef}
-            caseId={caseId}
-            caseName={caseData.name}
-            clientId={caseData.client_id}
-            onAddSession={handleAddSession}
-            onEditSession={handleEditSession}
-            onExport={handleExport}
-          />
-        {/if}
+          {#if isAddingSession || editingSession}
+            <SessionForm
+              {caseId}
+              sessionData={editingSession}
+              {caseData}
+              onSaved={handleSessionSaved}
+              onCancel={handleSessionCancel}
+            />
+          {:else}
+            <SessionList
+              bind:this={sessionListRef}
+              {caseId}
+              caseName={caseData.name}
+              clientId={caseData.client_id}
+              onAddSession={handleAddSession}
+              onEditSession={handleEditSession}
+              onExport={handleExport}
+            />
+          {/if}
+        </div>
       </div>
-    </div>
     {/if}
   {/if}
 
@@ -384,7 +390,7 @@
 <!-- 匯出對話框 -->
 {#if showExportDialog && caseData}
   <ExportSessionDialog
-    caseId={caseId}
+    {caseId}
     caseName={caseData.name}
     clientId={caseData.client_id}
     sessions={allSessions}

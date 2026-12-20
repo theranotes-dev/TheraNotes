@@ -5,7 +5,11 @@ import type { Case } from '#lib/types.ts';
 // 純函式的測試範例：不需要畫面，直接呼叫函式比對結果。
 describe('parseHashTags', () => {
   it('取出所有 # 開頭的標籤', () => {
-    expect(parseHashTags('#大學生 #高風險 #follow_up2')).toEqual(['大學生', '高風險', 'follow_up2']);
+    expect(parseHashTags('#大學生 #高風險 #follow_up2')).toEqual([
+      '大學生',
+      '高風險',
+      'follow_up2'
+    ]);
   });
 
   it('沒有標籤時回傳空陣列', () => {

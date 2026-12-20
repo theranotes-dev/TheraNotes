@@ -7,7 +7,7 @@
   let selectedDbFile = $state('');
   let confirmRestore = $state(false);
   let loading = $state(false);
-  let message = $state<{type: 'success' | 'error', text: string} | null>(null);
+  let message = $state<{ type: 'success' | 'error'; text: string } | null>(null);
   const backupFileInputId = `restore-db-file-${Math.random().toString(36).slice(2)}`;
   const dialogTitleId = `restore-dialog-title-${Math.random().toString(36).slice(2)}`;
 
@@ -29,10 +29,12 @@
       const selected = await open({
         multiple: false,
         title: '選擇備份的資料庫檔案',
-        filters: [{
-          name: 'Database',
-          extensions: ['tndb', 'db']
-        }]
+        filters: [
+          {
+            name: 'Database',
+            extensions: ['tndb', 'db']
+          }
+        ]
       });
 
       if (selected && typeof selected === 'string') {
@@ -43,7 +45,6 @@
       showMessage('error', '選擇檔案失敗');
     }
   }
-
 
   async function executeRestore() {
     if (!selectedDbFile) {
@@ -112,9 +113,22 @@
       <div class="p-8">
         <!-- Header -->
         <div class="flex items-center justify-between mb-6">
-          <h2 id={dialogTitleId} class="text-2xl font-bold text-warm-gray-900 flex items-center gap-2">
-            <svg class="w-6 h-6 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+          <h2
+            id={dialogTitleId}
+            class="text-2xl font-bold text-warm-gray-900 flex items-center gap-2"
+          >
+            <svg
+              class="w-6 h-6 text-orange-600"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
+              ></path>
             </svg>
             還原資料庫
           </h2>
@@ -125,14 +139,23 @@
             aria-label="關閉對話框"
           >
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M6 18L18 6M6 6l12 12"
+              ></path>
             </svg>
           </button>
         </div>
 
         <!-- 訊息提示 -->
         {#if message}
-          <div class="mb-4 p-4 rounded-lg {message.type === 'success' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
+          <div
+            class="mb-4 p-4 rounded-lg {message.type === 'success'
+              ? 'bg-green-100 text-green-800'
+              : 'bg-red-100 text-red-800'}"
+          >
             {message.text}
           </div>
         {/if}
@@ -140,8 +163,18 @@
         <!-- 警告 -->
         <div class="bg-red-50 p-4 rounded-lg border-2 border-red-300 mb-6">
           <div class="flex items-start gap-3">
-            <svg class="w-6 h-6 text-red-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+            <svg
+              class="w-6 h-6 text-red-600 flex-shrink-0 mt-0.5"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+              ></path>
             </svg>
             <div>
               <p class="font-bold text-red-900 mb-2">⚠️ 重要警告</p>
@@ -159,7 +192,10 @@
         <div class="space-y-4 mb-6">
           <!-- 資料庫檔案（必選） -->
           <div>
-            <label class="block text-sm font-medium text-warm-gray-700 mb-2" for={backupFileInputId}>
+            <label
+              class="block text-sm font-medium text-warm-gray-700 mb-2"
+              for={backupFileInputId}
+            >
               備份的資料庫檔案 <span class="text-red-600">*</span>
             </label>
             <div class="flex gap-2">
@@ -180,17 +216,13 @@
               </button>
             </div>
           </div>
-
         </div>
 
         <!-- 確認勾選 -->
-        <label class="flex items-start gap-3 p-4 bg-yellow-50 rounded-lg border border-yellow-300 mb-6 cursor-pointer">
-          <input
-            type="checkbox"
-            bind:checked={confirmRestore}
-            disabled={loading}
-            class="mt-1"
-          />
+        <label
+          class="flex items-start gap-3 p-4 bg-yellow-50 rounded-lg border border-yellow-300 mb-6 cursor-pointer"
+        >
+          <input type="checkbox" bind:checked={confirmRestore} disabled={loading} class="mt-1" />
           <span class="text-sm text-warm-gray-800">
             我了解還原會覆蓋當前資料庫，且已確認備份檔案來源可靠
           </span>

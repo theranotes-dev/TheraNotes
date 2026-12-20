@@ -3,7 +3,11 @@
   import BackupSettings from './settings/BackupSettings.svelte';
   import FormSettings from './settings/FormSettings.svelte';
 
-  let { isOpen = $bindable(false), isFirstRun = false, activeTab = $bindable<'general' | 'backup' | 'form'>('general') } = $props();
+  let {
+    isOpen = $bindable(false),
+    isFirstRun = false,
+    activeTab = $bindable<'general' | 'backup' | 'form'>('general')
+  } = $props();
   const dialogTitleId = `settings-dialog-title-${Math.random().toString(36).slice(2)}`;
 
   function handleOverlayKey(event: KeyboardEvent) {
@@ -48,10 +52,28 @@
       <!-- Header -->
       <div class="p-6 border-b border-warm-gray-300">
         <div class="flex items-center justify-between">
-          <h2 id={dialogTitleId} class="text-2xl font-bold text-warm-gray-900 flex items-center gap-2">
-            <svg class="w-6 h-6 text-brand-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+          <h2
+            id={dialogTitleId}
+            class="text-2xl font-bold text-warm-gray-900 flex items-center gap-2"
+          >
+            <svg
+              class="w-6 h-6 text-brand-primary"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
+              ></path>
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+              ></path>
             </svg>
             設定
           </h2>
@@ -62,7 +84,12 @@
             aria-label="關閉設定"
           >
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M6 18L18 6M6 6l12 12"
+              ></path>
             </svg>
           </button>
         </div>
@@ -71,20 +98,29 @@
         {#if !isFirstRun}
           <div class="flex gap-2 mt-6">
             <button
-              onclick={() => activeTab = 'general'}
-              class="px-4 py-2 rounded-lg text-sm font-medium transition-colors {activeTab === 'general' ? 'bg-brand-primary text-white' : 'bg-cream-100 text-warm-gray-700 hover:bg-cream-200'}"
+              onclick={() => (activeTab = 'general')}
+              class="px-4 py-2 rounded-lg text-sm font-medium transition-colors {activeTab ===
+              'general'
+                ? 'bg-brand-primary text-white'
+                : 'bg-cream-100 text-warm-gray-700 hover:bg-cream-200'}"
             >
               一般設定
             </button>
             <button
-              onclick={() => activeTab = 'backup'}
-              class="px-4 py-2 rounded-lg text-sm font-medium transition-colors {activeTab === 'backup' ? 'bg-brand-primary text-white' : 'bg-cream-100 text-warm-gray-700 hover:bg-cream-200'}"
+              onclick={() => (activeTab = 'backup')}
+              class="px-4 py-2 rounded-lg text-sm font-medium transition-colors {activeTab ===
+              'backup'
+                ? 'bg-brand-primary text-white'
+                : 'bg-cream-100 text-warm-gray-700 hover:bg-cream-200'}"
             >
               備份與還原
             </button>
             <button
-              onclick={() => activeTab = 'form'}
-              class="px-4 py-2 rounded-lg text-sm font-medium transition-colors {activeTab === 'form' ? 'bg-brand-primary text-white' : 'bg-cream-100 text-warm-gray-700 hover:bg-cream-200'}"
+              onclick={() => (activeTab = 'form')}
+              class="px-4 py-2 rounded-lg text-sm font-medium transition-colors {activeTab ===
+              'form'
+                ? 'bg-brand-primary text-white'
+                : 'bg-cream-100 text-warm-gray-700 hover:bg-cream-200'}"
             >
               表單欄位
             </button>

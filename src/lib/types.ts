@@ -160,4 +160,3 @@ export interface TourAction {
   /** 動作參數 */
   payload?: any;
 }
-

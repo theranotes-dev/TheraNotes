@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { invoke } from '@tauri-apps/api/core';
   import { isAuthenticated } from '#lib/stores/authStore.ts';
   import { uiStore } from '#lib/stores/uiStore.ts';
   import { tourStore } from '#lib/stores/tourStore.ts';
@@ -9,7 +9,6 @@
   import HashTagList from '#lib/components/HashTagList.svelte';
   import OnboardingTour from '#lib/components/OnboardingTour.svelte';
   import { caseOverviewSteps } from '#lib/config/tourSteps.ts';
-
 
   // --- 介面定義 ---
   import type { Case } from '#lib/types.ts';
@@ -23,7 +22,7 @@
   let hideClosedCases = $state(true); // 預設隱藏已結案個案
 
   // 從 store 取得 UI 狀態
-  let viewMode = $derived($uiStore.view_mode as 'list' | 'calendar' || 'list');
+  let viewMode = $derived(($uiStore.view_mode as 'list' | 'calendar') || 'list');
   let isFormVisible = $derived($uiStore.is_form_visible ?? true);
 
   // --- 資料載入邏輯 ---
@@ -105,7 +104,7 @@
   // 處理標籤點擊
   function handleTagClick(tag: string) {
     searchQuery = `#${tag}`;
-    
+
     // 聚焦到搜尋輸入框
     const searchInput = document.getElementById('case-search');
     if (searchInput) {
@@ -115,28 +114,28 @@
 
   // --- 輔助函式 ---
   function getNextSessionTimestamp(caseItem: Case): number {
-  if (caseItem.recurr_day_of_week === null || !caseItem.recurr_start_time) {
-    return Infinity;
-  }
-  const now = new Date();
-  const nextSession = new Date(now);
-  
-  // [關鍵修正！] 將我們的 1-7 系統，轉換成 JavaScript 的 0-6 系統
-  const dayOfWeek_1_to_7 = caseItem.recurr_day_of_week;
-  const dayOfWeek_0_to_6 = dayOfWeek_1_to_7 % 7; // 1->1, 2->2, ..., 6->6, 7->0
+    if (caseItem.recurr_day_of_week === null || !caseItem.recurr_start_time) {
+      return Infinity;
+    }
+    const now = new Date();
+    const nextSession = new Date(now);
 
-  const [hours, minutes] = caseItem.recurr_start_time.split(':').map(Number);
+    // [關鍵修正！] 將我們的 1-7 系統，轉換成 JavaScript 的 0-6 系統
+    const dayOfWeek_1_to_7 = caseItem.recurr_day_of_week;
+    const dayOfWeek_0_to_6 = dayOfWeek_1_to_7 % 7; // 1->1, 2->2, ..., 6->6, 7->0
 
-  // 後續的計算，全部使用轉換後的 dayOfWeek_0_to_6
-  let dayDifference = dayOfWeek_0_to_6 - now.getDay();
-  if (dayDifference < 0) {
-    dayDifference += 7;
-  }
-  
-  nextSession.setDate(now.getDate() + dayDifference);
-  nextSession.setHours(hours, minutes, 0, 0);
+    const [hours, minutes] = caseItem.recurr_start_time.split(':').map(Number);
 
-  return nextSession.getTime();
+    // 後續的計算，全部使用轉換後的 dayOfWeek_0_to_6
+    let dayDifference = dayOfWeek_0_to_6 - now.getDay();
+    if (dayDifference < 0) {
+      dayDifference += 7;
+    }
+
+    nextSession.setDate(now.getDate() + dayDifference);
+    nextSession.setHours(hours, minutes, 0, 0);
+
+    return nextSession.getTime();
   }
 
   // --- 搜尋與排序邏輯 ---
@@ -155,30 +154,28 @@
 
     // 1. 根據「隱藏已結案」篩選
     if (shouldHide) {
-      filtered = filtered.filter(c =>
-        c.case_status !== '結案' &&
-        c.case_status !== '取消' &&
-        c.case_status !== '轉介'
+      filtered = filtered.filter(
+        (c) => c.case_status !== '結案' && c.case_status !== '取消' && c.case_status !== '轉介'
       );
     }
 
     // 2. 根據搜尋關鍵字篩選
     if (query.trim()) {
       const searchTerm = query.toLowerCase();
-      filtered = filtered.filter(c => {
+      filtered = filtered.filter((c) => {
         // 原有的搜尋條件
-        const matchesBasic = 
+        const matchesBasic =
           c.name.toLowerCase().includes(searchTerm) ||
           c.client_id.toLowerCase().includes(searchTerm) ||
           c.case_status.toLowerCase().includes(searchTerm) ||
           (c.identifier_no && c.identifier_no.toLowerCase().includes(searchTerm));
-        
+
         // 新增：標籤搜尋（支援 # 符號）
-        const matchesTags = c.case_tags && (
-          c.case_tags.toLowerCase().includes(searchTerm) ||
-          c.case_tags.toLowerCase().includes(`#${searchTerm}`)
-        );
-        
+        const matchesTags =
+          c.case_tags &&
+          (c.case_tags.toLowerCase().includes(searchTerm) ||
+            c.case_tags.toLowerCase().includes(`#${searchTerm}`));
+
         return matchesBasic || matchesTags;
       });
     }
@@ -220,7 +217,12 @@
               type="button"
             >
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M4 6h16M4 12h16M4 18h16"
+                ></path>
               </svg>
               列表
             </button>
@@ -231,7 +233,12 @@
               type="button"
             >
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+                ></path>
               </svg>
               行事曆
             </button>
@@ -251,7 +258,11 @@
           {#if viewMode === 'list'}
             <div class="flex items-center gap-2">
               <label for="sort-by" class="text-sm font-medium text-warm-gray-700">排序方式:</label>
-              <select id="sort-by" bind:value={sortBy} class="rounded-lg border-warm-gray-300 shadow-sm text-sm py-2 px-3 bg-cream-50 text-warm-gray-900 focus:border-brand-primary focus:ring-2 focus:ring-brand-primary transition">
+              <select
+                id="sort-by"
+                bind:value={sortBy}
+                class="rounded-lg border-warm-gray-300 shadow-sm text-sm py-2 px-3 bg-cream-50 text-warm-gray-900 focus:border-brand-primary focus:ring-2 focus:ring-brand-primary transition"
+              >
                 <option value="nextSession">依下次晤談</option>
                 <option value="createdAt">依建立日期</option>
                 <option value="name">依姓名</option>
@@ -264,8 +275,18 @@
       <!-- 搜尋欄 -->
       <div class="relative">
         <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-          <svg class="h-5 w-5 text-warm-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+          <svg
+            class="h-5 w-5 text-warm-gray-400"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+            ></path>
           </svg>
         </div>
         <input
@@ -277,26 +298,29 @@
         />
         {#if searchQuery}
           <button
-            onclick={() => searchQuery = ''}
+            onclick={() => (searchQuery = '')}
             class="absolute inset-y-0 right-0 pr-3 flex items-center text-warm-gray-400 hover:text-warm-gray-600"
           >
             <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M6 18L18 6M6 6l12 12"
+              ></path>
             </svg>
           </button>
         {/if}
       </div>
 
       <!-- 新增：Hash-tag 列表 -->
-      <HashTagList 
-        cases={cases}
-        onTagClick={handleTagClick}
-      />
+      <HashTagList {cases} onTagClick={handleTagClick} />
 
       <!-- 搜尋結果統計 -->
       {#if searchQuery}
         <p class="text-sm text-warm-gray-600">
-          找到 <span class="font-semibold text-brand-primary">{filteredCases.length}</span> 筆符合「{searchQuery}」的個案
+          找到 <span class="font-semibold text-brand-primary">{filteredCases.length}</span>
+          筆符合「{searchQuery}」的個案
         </p>
       {/if}
     </div>
@@ -304,7 +328,11 @@
     {#if error}
       <p class="text-red-600 bg-red-50 border border-red-200 rounded-lg p-4">{error}</p>
     {:else if cases.length === 0}
-      <p class="text-warm-gray-500 italic bg-cream-50 border border-warm-gray-200 rounded-lg p-6 text-center">目前沒有任何個案資料，請在下方新增第一筆個案。</p>
+      <p
+        class="text-warm-gray-500 italic bg-cream-50 border border-warm-gray-200 rounded-lg p-6 text-center"
+      >
+        目前沒有任何個案資料，請在下方新增第一筆個案。
+      </p>
     {:else}
       {#if viewMode === 'list'}
         <!-- 列表視圖 -->
@@ -315,11 +343,7 @@
         </div>
       {:else}
         <!-- 行事曆視圖 -->
-        <CalendarView
-          {cases}
-          {hideClosedCases}
-          {searchQuery}
-        />
+        <CalendarView {cases} {hideClosedCases} {searchQuery} />
       {/if}
     {/if}
   </div>
@@ -327,22 +351,22 @@
   <hr class="border-warm-gray-200" />
 
   <div class="form-section">
-  <h2
-    class="text-3xl font-bold text-warm-gray-900 mb-4 cursor-pointer select-none flex items-center gap-2 hover:text-brand-primary transition"
-    onclick={() => uiStore.setFormVisible(!isFormVisible)}
-  >
+    <h2
+      class="text-3xl font-bold text-warm-gray-900 mb-4 cursor-pointer select-none flex items-center gap-2 hover:text-brand-primary transition"
+      onclick={() => uiStore.setFormVisible(!isFormVisible)}
+    >
+      {#if isFormVisible}
+        <span>🔽</span>
+      {:else}
+        <span>▶️</span>
+      {/if}
+      新增個案
+    </h2>
+
     {#if isFormVisible}
-      <span>🔽</span>
-    {:else}
-      <span>▶️</span>
+      <NewCaseForm onCaseAdded={loadCases} />
     {/if}
-    新增個案
-  </h2>
-  
-  {#if isFormVisible}
-    <NewCaseForm onCaseAdded={loadCases} />
-  {/if}
-</div>
+  </div>
 </main>
 
 <!-- 導覽系統 -->

@@ -10,9 +10,8 @@ interface TourState {
 
 function createTourStore() {
   // 檢查 localStorage 中是否已完成導覽
-  const hasCompletedTour = typeof window !== 'undefined'
-    ? localStorage.getItem(TOUR_COMPLETED_KEY) === 'true'
-    : false;
+  const hasCompletedTour =
+    typeof window !== 'undefined' ? localStorage.getItem(TOUR_COMPLETED_KEY) === 'true' : false;
 
   const { subscribe, set, update } = writable<TourState>({
     isOpen: false,
@@ -26,12 +25,12 @@ function createTourStore() {
      * 檢查並顯示導覽（僅在首次使用時）
      */
     checkAndShowTour: () => {
-      update(state => {
+      update((state) => {
         // 如果尚未完成導覽，自動顯示
         if (!state.hasCompletedTour) {
           // 延遲一點時間，等待頁面完全載入
           setTimeout(() => {
-            update(s => ({ ...s, isOpen: true }));
+            update((s) => ({ ...s, isOpen: true }));
           }, 800);
         }
         return state;
@@ -42,7 +41,7 @@ function createTourStore() {
      * 手動開始導覽
      */
     startTour: () => {
-      update(state => ({ ...state, isOpen: true }));
+      update((state) => ({ ...state, isOpen: true }));
     },
 
     /**

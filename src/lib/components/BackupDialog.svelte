@@ -7,7 +7,7 @@
 
   let selectedBackupDir = $state('');
   let loading = $state(false);
-  let message = $state<{type: 'success' | 'error', text: string, files?: string[]} | null>(null);
+  let message = $state<{ type: 'success' | 'error'; text: string; files?: string[] } | null>(null);
 
   // 載入預設備份路徑
   onMount(async () => {
@@ -100,14 +100,30 @@
 </script>
 
 {#if isOpen}
-  <div class="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4" onclick={closeDialog}>
-    <div class="bg-cream-50 rounded-xl shadow-2xl max-w-2xl w-full border border-warm-gray-300" onclick={(e) => e.stopPropagation()}>
+  <div
+    class="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4"
+    onclick={closeDialog}
+  >
+    <div
+      class="bg-cream-50 rounded-xl shadow-2xl max-w-2xl w-full border border-warm-gray-300"
+      onclick={(e) => e.stopPropagation()}
+    >
       <div class="p-8">
         <!-- Header -->
         <div class="flex items-center justify-between mb-6">
           <h2 class="text-2xl font-bold text-warm-gray-900 flex items-center gap-2">
-            <svg class="w-6 h-6 text-brand-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"></path>
+            <svg
+              class="w-6 h-6 text-brand-primary"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"
+              ></path>
             </svg>
             備份資料庫
           </h2>
@@ -117,14 +133,23 @@
             title="關閉"
           >
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M6 18L18 6M6 6l12 12"
+              ></path>
             </svg>
           </button>
         </div>
 
         <!-- 訊息提示 -->
         {#if message}
-          <div class="mb-4 p-4 rounded-lg {message.type === 'success' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
+          <div
+            class="mb-4 p-4 rounded-lg {message.type === 'success'
+              ? 'bg-green-100 text-green-800'
+              : 'bg-red-100 text-red-800'}"
+          >
             <p class="font-medium">{message.text}</p>
             {#if message.files && message.files.length > 0}
               <div class="mt-2 text-sm">
@@ -192,7 +217,9 @@
         </div>
 
         <!-- 匯出為 .db -->
-        <div class="mt-6 pt-4 border-t border-warm-gray-200 flex items-center justify-between gap-4">
+        <div
+          class="mt-6 pt-4 border-t border-warm-gray-200 flex items-center justify-between gap-4"
+        >
           <p class="text-xs text-warm-gray-600">
             若需以其他 SQLCipher 工具開啟資料庫，可匯出為 .db。密碼不變，匯出的檔案不含還原資料。
           </p>

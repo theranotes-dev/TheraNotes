@@ -32,10 +32,10 @@ function createUiStore() {
     },
     // 設定視圖模式
     async setViewMode(mode: 'list' | 'calendar') {
-      update(state => {
+      update((state) => {
         const newState = { ...state, view_mode: mode };
         // 儲存到後端
-        invoke('save_ui_state_cmd', { state: newState }).catch(e =>
+        invoke('save_ui_state_cmd', { state: newState }).catch((e) =>
           console.error('儲存 UI 狀態失敗:', e)
         );
         return newState;
@@ -43,10 +43,10 @@ function createUiStore() {
     },
     // 設定表單可見性
     async setFormVisible(visible: boolean) {
-      update(state => {
+      update((state) => {
         const newState = { ...state, is_form_visible: visible };
         // 儲存到後端
-        invoke('save_ui_state_cmd', { state: newState }).catch(e =>
+        invoke('save_ui_state_cmd', { state: newState }).catch((e) =>
           console.error('儲存 UI 狀態失敗:', e)
         );
         return newState;

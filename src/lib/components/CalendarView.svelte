@@ -79,7 +79,7 @@
 
   // 載入該週調整資料
   $effect(() => {
-    getWeekAdjustments(weekInfo.weekKey).then(adjustments => {
+    getWeekAdjustments(weekInfo.weekKey).then((adjustments) => {
       weekAdjustments = adjustments;
     });
   });
@@ -107,10 +107,9 @@
 
     // 過濾已結案
     if (hideClosedCases) {
-      filtered = filtered.filter((c: Case) =>
-        c.case_status !== '結案' &&
-        c.case_status !== '取消' &&
-        c.case_status !== '轉介'
+      filtered = filtered.filter(
+        (c: Case) =>
+          c.case_status !== '結案' && c.case_status !== '取消' && c.case_status !== '轉介'
       );
     }
 
@@ -119,18 +118,18 @@
       const searchTerm = searchQuery.toLowerCase();
       filtered = filtered.filter((c: Case) => {
         // 原有的搜尋條件
-        const matchesBasic = 
+        const matchesBasic =
           c.name.toLowerCase().includes(searchTerm) ||
           c.client_id.toLowerCase().includes(searchTerm) ||
           c.case_status.toLowerCase().includes(searchTerm) ||
           (c.identifier_no && c.identifier_no.toLowerCase().includes(searchTerm));
-        
+
         // 新增：標籤搜尋（支援 # 符號）
-        const matchesTags = c.case_tags && (
-          c.case_tags.toLowerCase().includes(searchTerm) ||
-          c.case_tags.toLowerCase().includes(`#${searchTerm}`)
-        );
-        
+        const matchesTags =
+          c.case_tags &&
+          (c.case_tags.toLowerCase().includes(searchTerm) ||
+            c.case_tags.toLowerCase().includes(`#${searchTerm}`));
+
         return matchesBasic || matchesTags;
       });
     }
@@ -201,14 +200,12 @@
 
       // 固定時間個案：顯示在原時段
       if (c.is_flexible_time === 0) {
-        return adjustment.originalDay === day &&
-          isTimeInSlot(adjustment.originalTime, time);
+        return adjustment.originalDay === day && isTimeInSlot(adjustment.originalTime, time);
       }
 
       // 不固定時間個案：顯示在已排定的時段
       if (c.is_flexible_time === 1) {
-        return adjustment.originalDay === day &&
-          isTimeInSlot(adjustment.originalTime, time);
+        return adjustment.originalDay === day && isTimeInSlot(adjustment.originalTime, time);
       }
 
       return false;
@@ -244,7 +241,11 @@
       // 如果有調整記錄，使用調整後的時間
       selectedDay = adjustment.newDay!;
       selectedTime = adjustment.newTime!;
-    } else if (caseData.is_flexible_time === 0 && caseData.recurr_day_of_week && caseData.recurr_start_time) {
+    } else if (
+      caseData.is_flexible_time === 0 &&
+      caseData.recurr_day_of_week &&
+      caseData.recurr_start_time
+    ) {
       // 固定時間個案，使用原時段
       selectedDay = caseData.recurr_day_of_week;
       selectedTime = caseData.recurr_start_time;
@@ -265,8 +266,8 @@
       const endDate = formatDateToLocalString(weekInfo.endDate);
       const existingAppointments = await getAppointmentsByDateRange(startDate, endDate);
       const caseId = rescheduleCase.id;
-      const existingCaseAppointments = existingAppointments.filter(apt =>
-        apt.case_id === caseId && apt.status === 'scheduled'
+      const existingCaseAppointments = existingAppointments.filter(
+        (apt) => apt.case_id === caseId && apt.status === 'scheduled'
       );
 
       for (const apt of existingCaseAppointments) {
@@ -327,8 +328,8 @@
         const startDate = formatDateToLocalString(weekInfo.startDate);
         const endDate = formatDateToLocalString(weekInfo.endDate);
         const existingAppointments = await getAppointmentsByDateRange(startDate, endDate);
-        const caseAppointment = existingAppointments.find(apt =>
-          apt.case_id === caseData.id && apt.status === 'scheduled'
+        const caseAppointment = existingAppointments.find(
+          (apt) => apt.case_id === caseData.id && apt.status === 'scheduled'
         );
 
         if (caseAppointment) {
@@ -354,8 +355,8 @@
           const startDate = formatDateToLocalString(weekInfo.startDate);
           const endDate = formatDateToLocalString(weekInfo.endDate);
           const existingAppointments = await getAppointmentsByDateRange(startDate, endDate);
-          const caseAppointment = existingAppointments.find(apt =>
-            apt.case_id === caseData.id && apt.status === 'scheduled'
+          const caseAppointment = existingAppointments.find(
+            (apt) => apt.case_id === caseData.id && apt.status === 'scheduled'
           );
 
           if (caseAppointment) {
@@ -399,9 +400,7 @@
       const appointments = await getAppointmentsByDateRange(startDate, endDate);
 
       // 找到該個案的預約（包含固定時間和不固定時間的預約）
-      const caseAppointments = appointments.filter(apt =>
-        apt.case_id === caseData.id
-      );
+      const caseAppointments = appointments.filter((apt) => apt.case_id === caseData.id);
 
       // 刪除找到的預約
       for (const appointment of caseAppointments) {
@@ -440,7 +439,10 @@
         {#if rescheduleCase.is_flexible_time === 0 && rescheduleCase.recurr_day_of_week && rescheduleCase.recurr_start_time}
           <div class="dialog-info">
             <div class="info-label">原時段：</div>
-            <div class="info-value">週{DAYS[rescheduleCase.recurr_day_of_week - 1].label} {rescheduleCase.recurr_start_time}</div>
+            <div class="info-value">
+              週{DAYS[rescheduleCase.recurr_day_of_week - 1].label}
+              {rescheduleCase.recurr_start_time}
+            </div>
           </div>
         {:else}
           <div class="dialog-info">
@@ -470,12 +472,8 @@
         </div>
 
         <div class="dialog-actions">
-          <button class="btn btn-cancel" onclick={cancelReschedule} type="button">
-            取消
-          </button>
-          <button class="btn btn-confirm" onclick={confirmReschedule} type="button">
-            確定
-          </button>
+          <button class="btn btn-cancel" onclick={cancelReschedule} type="button"> 取消 </button>
+          <button class="btn btn-confirm" onclick={confirmReschedule} type="button"> 確定 </button>
         </div>
       </div>
     </div>
@@ -483,13 +481,7 @@
 
   <!-- 週次導航 -->
   <div class="week-navigation">
-    <button
-      class="nav-button"
-      onclick={goToPreviousWeek}
-      type="button"
-    >
-      ← 上週
-    </button>
+    <button class="nav-button" onclick={goToPreviousWeek} type="button"> ← 上週 </button>
 
     <div class="week-info">
       <div class="week-title">
@@ -511,20 +503,10 @@
     </div>
 
     <div class="nav-buttons-group">
-      <button
-        class="nav-button"
-        onclick={goToNextWeek}
-        type="button"
-      >
-        下週 →
-      </button>
+      <button class="nav-button" onclick={goToNextWeek} type="button"> 下週 → </button>
 
       {#if !weekInfo.isCurrentWeek}
-        <button
-          class="nav-button highlight"
-          onclick={goToCurrentWeek}
-          type="button"
-        >
+        <button class="nav-button highlight" onclick={goToCurrentWeek} type="button">
           回到本週
         </button>
       {:else}
@@ -572,77 +554,73 @@
 
     <!-- 行事曆表格 -->
     <div class="calendar-grid">
-    <!-- 標題行：星期 -->
-    <div class="time-column-header"></div>
-    {#each DAYS as day}
-      <div class="day-header">
-        週{day.label}
-      </div>
-    {/each}
-
-    <!-- 時間列 -->
-    {#each TIME_SLOTS as time, index}
-      <!-- 時間標籤 -->
-      <div class="time-label">
-        {time}
-      </div>
-
-      <!-- 各天的時段 -->
+      <!-- 標題行：星期 -->
+      <div class="time-column-header"></div>
       {#each DAYS as day}
-        {@const casesAtSlot = getCasesAtSlot(day.value, time)}
-        {@const onLeaveCases = getOnLeaveCases(day.value, time)}
-        {@const isHourStart = index % 2 === 0}
-        {@const isHalfHour = index % 2 === 1}
-
-        <div
-          class="time-slot"
-          class:half-hour={isHalfHour}
-          role="cell"
-        >
-          <!-- 只在整點時段（每兩格的第一格）顯示個案卡片 -->
-          {#if isHourStart}
-            {@const allCases = [...casesAtSlot, ...onLeaveCases]}
-            {@const caseCount = allCases.length}
-            {#each casesAtSlot as caseData, idx (caseData.id)}
-              {@const adjustment = weekAdjustments[caseData.id.toString()]}
-              <div
-                class="card-wrapper"
-                style="width: {100 / caseCount}%; left: {(idx * 100) / caseCount}%;"
-                onclick={() => handleCardClick(caseData)}
-              >
-                <CalendarCard
-                  {caseData}
-                  {adjustment}
-                  isAdjustable={weekInfo.isAdjustable}
-                  isPast={weekInfo.isPast}
-                  onContextMenu={handleContextMenu}
-                  onClick={handleCardClick}
-                />
-              </div>
-            {/each}
-
-            {#each onLeaveCases as caseData, idx (caseData.id)}
-              {@const adjustment = weekAdjustments[caseData.id.toString()]}
-              {@const offset = casesAtSlot.length + idx}
-              <div
-                class="card-wrapper"
-                style="width: {100 / caseCount}%; left: {(offset * 100) / caseCount}%;"
-                onclick={() => handleCardClick(caseData)}
-              >
-                <CalendarCard
-                  {caseData}
-                  {adjustment}
-                  isAdjustable={weekInfo.isAdjustable}
-                  isPast={weekInfo.isPast}
-                  onContextMenu={handleContextMenu}
-                  onClick={handleCardClick}
-                />
-              </div>
-            {/each}
-          {/if}
+        <div class="day-header">
+          週{day.label}
         </div>
       {/each}
-    {/each}
+
+      <!-- 時間列 -->
+      {#each TIME_SLOTS as time, index}
+        <!-- 時間標籤 -->
+        <div class="time-label">
+          {time}
+        </div>
+
+        <!-- 各天的時段 -->
+        {#each DAYS as day}
+          {@const casesAtSlot = getCasesAtSlot(day.value, time)}
+          {@const onLeaveCases = getOnLeaveCases(day.value, time)}
+          {@const isHourStart = index % 2 === 0}
+          {@const isHalfHour = index % 2 === 1}
+
+          <div class="time-slot" class:half-hour={isHalfHour} role="cell">
+            <!-- 只在整點時段（每兩格的第一格）顯示個案卡片 -->
+            {#if isHourStart}
+              {@const allCases = [...casesAtSlot, ...onLeaveCases]}
+              {@const caseCount = allCases.length}
+              {#each casesAtSlot as caseData, idx (caseData.id)}
+                {@const adjustment = weekAdjustments[caseData.id.toString()]}
+                <div
+                  class="card-wrapper"
+                  style="width: {100 / caseCount}%; left: {(idx * 100) / caseCount}%;"
+                  onclick={() => handleCardClick(caseData)}
+                >
+                  <CalendarCard
+                    {caseData}
+                    {adjustment}
+                    isAdjustable={weekInfo.isAdjustable}
+                    isPast={weekInfo.isPast}
+                    onContextMenu={handleContextMenu}
+                    onClick={handleCardClick}
+                  />
+                </div>
+              {/each}
+
+              {#each onLeaveCases as caseData, idx (caseData.id)}
+                {@const adjustment = weekAdjustments[caseData.id.toString()]}
+                {@const offset = casesAtSlot.length + idx}
+                <div
+                  class="card-wrapper"
+                  style="width: {100 / caseCount}%; left: {(offset * 100) / caseCount}%;"
+                  onclick={() => handleCardClick(caseData)}
+                >
+                  <CalendarCard
+                    {caseData}
+                    {adjustment}
+                    isAdjustable={weekInfo.isAdjustable}
+                    isPast={weekInfo.isPast}
+                    onContextMenu={handleContextMenu}
+                    onClick={handleCardClick}
+                  />
+                </div>
+              {/each}
+            {/if}
+          </div>
+        {/each}
+      {/each}
     </div>
   </div>
 

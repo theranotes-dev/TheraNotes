@@ -22,7 +22,7 @@
     last_backup_time: null
   });
   let backupLoading = $state(false);
-  let backupMessage = $state<{type: 'success' | 'error', text: string} | null>(null);
+  let backupMessage = $state<{ type: 'success' | 'error'; text: string } | null>(null);
   const backupDirInputId = `backup-dir-input-${Math.random().toString(36).slice(2)}`;
   const backupFrequencySelectId = `backup-frequency-select-${Math.random().toString(36).slice(2)}`;
   const backupKeepDaysInputId = `backup-keep-days-${Math.random().toString(36).slice(2)}`;
@@ -113,7 +113,11 @@
     <h3 class="text-lg font-semibold text-warm-gray-900 mb-4">資料備份與還原</h3>
 
     {#if backupMessage}
-      <div class="mb-4 p-4 rounded-lg {backupMessage.type === 'success' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
+      <div
+        class="mb-4 p-4 rounded-lg {backupMessage.type === 'success'
+          ? 'bg-green-100 text-green-800'
+          : 'bg-red-100 text-red-800'}"
+      >
         {backupMessage.text}
       </div>
     {/if}
@@ -121,20 +125,30 @@
     <!-- 手動備份/還原按鈕 -->
     <div class="flex gap-2 mb-6">
       <button
-        onclick={() => showBackupDialog = true}
+        onclick={() => (showBackupDialog = true)}
         class="flex-1 px-4 py-3 bg-brand-primary hover:bg-brand-primary-dark text-white font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
       >
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"></path>
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"
+          ></path>
         </svg>
         立即備份
       </button>
       <button
-        onclick={() => showRestoreDialog = true}
+        onclick={() => (showRestoreDialog = true)}
         class="flex-1 px-4 py-3 bg-orange-600 hover:bg-orange-700 text-white font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
       >
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
+          ></path>
         </svg>
         還原備份
       </button>
@@ -159,7 +173,9 @@
         <div class="space-y-4">
           <!-- 備份資料夾 -->
           <div>
-            <label class="block text-sm font-medium text-warm-gray-700 mb-2" for={backupDirInputId}>備份資料夾</label>
+            <label class="block text-sm font-medium text-warm-gray-700 mb-2" for={backupDirInputId}>
+              備份資料夾
+            </label>
             <div class="flex gap-2">
               <input
                 type="text"
@@ -181,7 +197,12 @@
 
           <!-- 備份頻率 -->
           <div>
-            <label class="block text-sm font-medium text-warm-gray-700 mb-2" for={backupFrequencySelectId}>備份頻率</label>
+            <label
+              class="block text-sm font-medium text-warm-gray-700 mb-2"
+              for={backupFrequencySelectId}
+            >
+              備份頻率
+            </label>
             <select
               id={backupFrequencySelectId}
               bind:value={backupSettings.frequency}
@@ -198,7 +219,12 @@
 
           <!-- 保留期限 -->
           <div>
-            <label class="block text-sm font-medium text-warm-gray-700 mb-2" for={backupKeepDaysInputId}>保留期限（天）</label>
+            <label
+              class="block text-sm font-medium text-warm-gray-700 mb-2"
+              for={backupKeepDaysInputId}
+            >
+              保留期限（天）
+            </label>
             <input
               type="number"
               id={backupKeepDaysInputId}
@@ -209,14 +235,18 @@
               disabled={backupLoading}
               class="w-full px-3 py-2 border border-warm-gray-300 rounded-lg text-sm bg-white"
             />
-            <p class="text-xs text-warm-gray-600 mt-1">選擇要保留多少天的備份檔案，超過此期限的備份檔案將在清理時被刪除</p>
+            <p class="text-xs text-warm-gray-600 mt-1">
+              選擇要保留多少天的備份檔案，超過此期限的備份檔案將在清理時被刪除
+            </p>
           </div>
 
           <!-- 上次備份時間 -->
           {#if backupSettings.last_backup_time}
             <div>
               <p class="block text-sm font-medium text-warm-gray-700 mb-1">上次備份時間</p>
-              <p class="text-sm text-warm-gray-800">{new Date(backupSettings.last_backup_time).toLocaleString('zh-TW')}</p>
+              <p class="text-sm text-warm-gray-800">
+                {new Date(backupSettings.last_backup_time).toLocaleString('zh-TW')}
+              </p>
             </div>
           {/if}
 

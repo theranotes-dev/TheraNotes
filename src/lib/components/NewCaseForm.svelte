@@ -1,8 +1,13 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { invoke } from '@tauri-apps/api/core';
   import { ask, message } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
-  import { FIELD_CONFIGS, CATEGORY_ORDER, snakeToCamel, type FieldMetadata } from '#lib/fieldConfig.ts';
+  import {
+    FIELD_CONFIGS,
+    CATEGORY_ORDER,
+    snakeToCamel,
+    type FieldMetadata
+  } from '#lib/fieldConfig.ts';
   import AttachmentUploader, { type PendingFile } from './AttachmentUploader.svelte';
 
   // Props
@@ -85,7 +90,7 @@
       console.error('載入欄位可見性設定失敗:', error);
       // 使用預設值：全部顯示
       fieldVisibility = {};
-      FIELD_CONFIGS.forEach(field => {
+      FIELD_CONFIGS.forEach((field) => {
         fieldVisibility[`show_${field.name}`] = true;
       });
     } finally {
@@ -102,7 +107,7 @@
   // 取得分類下的可見欄位（排除 displayOnly 欄位）
   function getVisibleFieldsInCategory(category: string): FieldMetadata[] {
     return FIELD_CONFIGS.filter(
-      field => field.category === category && isFieldVisible(field.name) && !field.displayOnly
+      (field) => field.category === category && isFieldVisible(field.name) && !field.displayOnly
     );
   }
 
@@ -125,7 +130,7 @@
           if (shouldRestore) {
             clientId = data.clientId || '';
             name = data.name || '';
-            Object.keys(formData).forEach(key => {
+            Object.keys(formData).forEach((key) => {
               if (data[key] !== undefined) {
                 formData[key] = data[key];
               }
@@ -309,7 +314,7 @@
       };
 
       // 處理所有動態欄位
-      FIELD_CONFIGS.forEach(field => {
+      FIELD_CONFIGS.forEach((field) => {
         const camelName = snakeToCamel(field.name);
         let value = formData[field.name];
 
@@ -377,7 +382,11 @@
   }
 </script>
 
-<form bind:this={formElement} onsubmit={handleSubmit} class="space-y-6 bg-cream-50 p-6 rounded-xl border border-warm-gray-200">
+<form
+  bind:this={formElement}
+  onsubmit={handleSubmit}
+  class="space-y-6 bg-cream-50 p-6 rounded-xl border border-warm-gray-200"
+>
   {#if isLoadingSettings}
     <div class="text-center py-8">
       <p class="text-warm-gray-600">載入設定中...</p>
@@ -414,14 +423,25 @@
       {@const visibleFields = getVisibleFieldsInCategory(category)}
       {#if visibleFields.length > 0}
         <div class="space-y-4">
-          <h3 class="text-md font-semibold text-warm-gray-800 border-b border-warm-gray-300 pb-2">{category}</h3>
+          <h3 class="text-md font-semibold text-warm-gray-800 border-b border-warm-gray-300 pb-2">
+            {category}
+          </h3>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-6">
             {#each visibleFields as field}
               {#if field.type === 'text'}
-                <div class="form-field {field.name === 'address' || field.name === 'case_source' || field.name === 'counseling_location' ? 'md:col-span-2' : ''}">
+                <div
+                  class="form-field {field.name === 'address' ||
+                  field.name === 'case_source' ||
+                  field.name === 'counseling_location'
+                    ? 'md:col-span-2'
+                    : ''}"
+                >
                   <label for={field.name} class="block text-sm font-medium text-warm-gray-700">
-                    {field.label}{#if field.required} *{/if}
-                    {#if field.hint}<span class="text-xs text-warm-gray-500"> ({field.hint})</span>{/if}
+                    {field.label}{#if field.required}
+                      *{/if}
+                    {#if field.hint}<span class="text-xs text-warm-gray-500">
+                        ({field.hint})
+                      </span>{/if}
                   </label>
                   <input
                     type="text"
@@ -431,7 +451,6 @@
                     class="mt-1 block w-full rounded-lg border-warm-gray-300 py-3 px-3 bg-cream-100 text-warm-gray-900 shadow-sm focus:border-brand-primary focus:ring-2 focus:ring-brand-primary sm:text-sm transition"
                   />
                 </div>
-
               {:else if field.type === 'select'}
                 {#if field.name === 'is_recorded' || field.name === 'is_flexible_time'}
                   <!-- Checkbox 類型的 select -->
@@ -451,7 +470,8 @@
                   <!-- 一般 select -->
                   <div class="form-field">
                     <label for={field.name} class="block text-sm font-medium text-warm-gray-700">
-                      {field.label}{#if field.required} *{/if}
+                      {field.label}{#if field.required}
+                        *{/if}
                     </label>
                     <select
                       id={field.name}
@@ -466,11 +486,11 @@
                     </select>
                   </div>
                 {/if}
-
               {:else if field.type === 'date'}
                 <div class="form-field">
                   <label for={field.name} class="block text-sm font-medium text-warm-gray-700">
-                    {field.label}{#if field.required} *{/if}
+                    {field.label}{#if field.required}
+                      *{/if}
                   </label>
                   <input
                     type="date"
@@ -479,25 +499,26 @@
                     class="mt-1 block w-full rounded-lg border-warm-gray-300 py-3 px-3 bg-cream-100 text-warm-gray-900 shadow-sm focus:border-brand-primary focus:ring-2 focus:ring-brand-primary sm:text-sm transition"
                   />
                 </div>
-
               {:else if field.type === 'time'}
                 <div class="form-field">
                   <label for={field.name} class="block text-sm font-medium text-warm-gray-700">
-                    {field.label}{#if field.required} *{/if}
+                    {field.label}{#if field.required}
+                      *{/if}
                   </label>
                   <input
                     type="time"
                     id={field.name}
                     bind:value={formData[field.name]}
-                    disabled={field.name === 'recurr_start_time' && getFieldValue('is_flexible_time')}
+                    disabled={field.name === 'recurr_start_time' &&
+                      getFieldValue('is_flexible_time')}
                     class="mt-1 block w-full rounded-lg border-warm-gray-300 py-3 px-3 bg-cream-100 text-warm-gray-900 shadow-sm focus:border-brand-primary focus:ring-2 focus:ring-brand-primary sm:text-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
                   />
                 </div>
-
               {:else if field.type === 'number'}
                 <div class="form-field">
                   <label for={field.name} class="block text-sm font-medium text-warm-gray-700">
-                    {field.label}{#if field.required} *{/if}
+                    {field.label}{#if field.required}
+                      *{/if}
                   </label>
                   <input
                     type="number"
@@ -506,15 +527,16 @@
                     min={field.min}
                     max={field.max}
                     placeholder={field.placeholder || ''}
-                    disabled={field.name === 'recurr_day_of_week' && getFieldValue('is_flexible_time')}
+                    disabled={field.name === 'recurr_day_of_week' &&
+                      getFieldValue('is_flexible_time')}
                     class="mt-1 block w-full rounded-lg border-warm-gray-300 py-3 px-3 bg-cream-100 text-warm-gray-900 shadow-sm focus:border-brand-primary focus:ring-2 focus:ring-brand-primary sm:text-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
                   />
                 </div>
-
               {:else if field.type === 'textarea'}
                 <div class="form-field md:col-span-2">
                   <label for={field.name} class="block text-sm font-medium text-warm-gray-700">
-                    {field.label}{#if field.required} *{/if}
+                    {field.label}{#if field.required}
+                      *{/if}
                   </label>
                   <textarea
                     id={field.name}
@@ -524,7 +546,6 @@
                     class="mt-1 block w-full rounded-lg border-warm-gray-300 py-3 px-3 bg-cream-100 text-warm-gray-900 placeholder-warm-gray-400 shadow-sm focus:border-brand-primary focus:ring-2 focus:ring-brand-primary sm:text-sm transition"
                   ></textarea>
                 </div>
-
               {:else if field.type === 'file'}
                 <div class="form-field md:col-span-2">
                   {#if field.name === 'attachment_1'}
@@ -578,7 +599,10 @@
 
     <!-- 提交按鈕 -->
     <div class="flex justify-end pt-4">
-      <button type="submit" class="bg-brand-primary hover:bg-brand-coral-light text-white font-semibold py-3 px-6 rounded-lg shadow-md hover:shadow-lg transition-all">
+      <button
+        type="submit"
+        class="bg-brand-primary hover:bg-brand-coral-light text-white font-semibold py-3 px-6 rounded-lg shadow-md hover:shadow-lg transition-all"
+      >
         儲存個案
       </button>
     </div>

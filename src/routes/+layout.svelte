@@ -39,41 +39,43 @@
     let unlisten: (() => void) | undefined;
 
     // 監聽視窗關閉事件，執行「每次關閉時」的備份（非阻塞初始化）
-    getCurrentWindow().onCloseRequested(async (event) => {
-      // 如果已經在備份中，不要重複處理
-      if (isBackingUp) {
-        event.preventDefault();
-        return;
-      }
-
-      try {
-        // 檢查是否需要執行關閉時備份
-        const result = await invoke<string[] | null>('check_and_auto_backup_on_exit');
-
-        if (result && result.length > 0) {
-          // 阻止視窗關閉，顯示備份進度
+    getCurrentWindow()
+      .onCloseRequested(async (event) => {
+        // 如果已經在備份中，不要重複處理
+        if (isBackingUp) {
           event.preventDefault();
-          isBackingUp = true;
-          backupProgress = '正在執行關閉時備份...';
-
-          // 等待一小段時間讓使用者看到訊息
-          await new Promise(resolve => setTimeout(resolve, 800));
-
-          backupProgress = '備份完成！';
-          await new Promise(resolve => setTimeout(resolve, 500));
-
-          // 備份完成，退出應用程式
-          await exit(0);
+          return;
         }
-        // 如果不需要備份，視窗會自動關閉
-      } catch (error) {
-        console.error('關閉時備份失敗:', error);
-        // 即使備份失敗也允許關閉視窗
-        await exit(1);
-      }
-    }).then((unlistenFn) => {
-      unlisten = unlistenFn;
-    });
+
+        try {
+          // 檢查是否需要執行關閉時備份
+          const result = await invoke<string[] | null>('check_and_auto_backup_on_exit');
+
+          if (result && result.length > 0) {
+            // 阻止視窗關閉，顯示備份進度
+            event.preventDefault();
+            isBackingUp = true;
+            backupProgress = '正在執行關閉時備份...';
+
+            // 等待一小段時間讓使用者看到訊息
+            await new Promise((resolve) => setTimeout(resolve, 800));
+
+            backupProgress = '備份完成！';
+            await new Promise((resolve) => setTimeout(resolve, 500));
+
+            // 備份完成，退出應用程式
+            await exit(0);
+          }
+          // 如果不需要備份，視窗會自動關閉
+        } catch (error) {
+          console.error('關閉時備份失敗:', error);
+          // 即使備份失敗也允許關閉視窗
+          await exit(1);
+        }
+      })
+      .then((unlistenFn) => {
+        unlisten = unlistenFn;
+      });
 
     // Ctrl + 滑鼠滾輪縮放功能
     function handleZoom(event: WheelEvent) {
@@ -244,7 +246,9 @@
 
 <!-- 存檔通知 -->
 {#if showNotification}
-  <div class="fixed top-4 right-4 z-50 bg-brand-primary text-white px-6 py-3 rounded-lg shadow-lg animate-fade-in">
+  <div
+    class="fixed top-4 right-4 z-50 bg-brand-primary text-white px-6 py-3 rounded-lg shadow-lg animate-fade-in"
+  >
     {notificationMessage}
   </div>
 {/if}
@@ -254,8 +258,18 @@
   <div class="fixed inset-0 bg-black bg-opacity-70 z-50 flex items-center justify-center">
     <div class="bg-cream-50 rounded-xl shadow-2xl p-8 border border-warm-gray-300 text-center">
       <div class="mb-4">
-        <svg class="w-16 h-16 mx-auto text-brand-primary animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+        <svg
+          class="w-16 h-16 mx-auto text-brand-primary animate-spin"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+          ></path>
         </svg>
       </div>
       <h2 class="text-xl font-bold text-warm-gray-900 mb-2">{backupProgress}</h2>
@@ -285,10 +299,21 @@
       tabindex="-1"
     >
       <div class="flex justify-between items-center mb-6">
-        <h2 id={shortcutsDialogTitleId} class="text-2xl font-bold text-warm-gray-900">鍵盤快捷鍵</h2>
-        <button onclick={() => showShortcutsHelp = false} class="text-warm-gray-500 hover:text-warm-gray-700 transition" aria-label="關閉快捷鍵說明">
+        <h2 id={shortcutsDialogTitleId} class="text-2xl font-bold text-warm-gray-900">
+          鍵盤快捷鍵
+        </h2>
+        <button
+          onclick={() => (showShortcutsHelp = false)}
+          class="text-warm-gray-500 hover:text-warm-gray-700 transition"
+          aria-label="關閉快捷鍵說明"
+        >
           <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M6 18L18 6M6 6l12 12"
+            ></path>
           </svg>
         </button>
       </div>
@@ -296,32 +321,39 @@
       <div class="space-y-4">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div class="bg-cream-100 p-3 rounded-lg">
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Ctrl</kbd> + <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">滾輪</kbd>
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Ctrl</kbd> +
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">滾輪</kbd>
             <p class="text-sm text-warm-gray-700 mt-1">縮放畫面 (50%-200%)</p>
           </div>
 
           <div class="bg-cream-100 p-3 rounded-lg">
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Ctrl</kbd> + <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">S</kbd>
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Ctrl</kbd> +
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">S</kbd>
             <p class="text-sm text-warm-gray-700 mt-1">快速儲存表單</p>
           </div>
 
           <div class="bg-cream-100 p-3 rounded-lg">
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Alt</kbd> + <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">1</kbd>
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Alt</kbd> +
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">1</kbd>
             <p class="text-sm text-warm-gray-700 mt-1">回到個案總覽</p>
           </div>
 
           <div class="bg-cream-100 p-3 rounded-lg">
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Alt</kbd> + <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">N</kbd>
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Alt</kbd> +
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">N</kbd>
             <p class="text-sm text-warm-gray-700 mt-1">跳轉到新增個案</p>
           </div>
 
           <div class="bg-cream-100 p-3 rounded-lg">
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Alt</kbd> + <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">F</kbd>
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Alt</kbd> +
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">F</kbd>
             <p class="text-sm text-warm-gray-700 mt-1">搜尋個案</p>
           </div>
 
           <div class="bg-cream-100 p-3 rounded-lg">
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">F1</kbd> 或 <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Ctrl</kbd> + <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">/</kbd>
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">F1</kbd> 或
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Ctrl</kbd>
+            + <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">/</kbd>
             <p class="text-sm text-warm-gray-700 mt-1">顯示/隱藏此快捷鍵說明</p>
           </div>
         </div>

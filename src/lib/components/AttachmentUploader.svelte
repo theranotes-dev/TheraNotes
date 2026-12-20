@@ -2,10 +2,10 @@
   // 待上傳的檔案資訊
   export interface PendingFile {
     type: 'file' | 'paste';
-    filePath?: string;        // 選擇的檔案路徑（type='file' 時使用）
-    fileData?: number[];      // 貼上的檔案數據（type='paste' 時使用）
-    fileName?: string;        // 檔案名稱
-    displayName: string;      // 顯示名稱
+    filePath?: string; // 選擇的檔案路徑（type='file' 時使用）
+    fileData?: number[]; // 貼上的檔案數據（type='paste' 時使用）
+    fileName?: string; // 檔案名稱
+    displayName: string; // 顯示名稱
   }
 </script>
 
@@ -63,7 +63,6 @@
         filePath: filePath,
         displayName: fileName
       };
-
     } catch (error) {
       console.error('選擇檔案失敗:', error);
       uploadError = String(error);
@@ -121,7 +120,6 @@
       if (onDeleteSuccess) {
         onDeleteSuccess();
       }
-
     } catch (error) {
       console.error('刪除附件失敗:', error);
       alert(`無法刪除附件：${error}`);
@@ -220,7 +218,6 @@
         fileName: fileName,
         displayName: fileName
       };
-
     } catch (error) {
       console.error('處理貼上圖片失敗:', error);
       uploadError = String(error);
@@ -268,7 +265,6 @@
         fileName: fileName,
         displayName: file.name || fileName
       };
-
     } catch (error) {
       console.error('處理貼上檔案失敗:', error);
       uploadError = String(error);
@@ -299,9 +295,7 @@
     <span class="text-xs text-warm-gray-500 ml-2">支援：JPG, PNG, PDF, TXT, DOCX（最大 10MB）</span>
   </label>
   {#if pendingUpload}
-    <p class="text-xs text-yellow-600 mb-2">
-      💡 若檔案較大，點擊儲存後需要較長時間，請耐心等候
-    </p>
+    <p class="text-xs text-yellow-600 mb-2">💡 若檔案較大，點擊儲存後需要較長時間，請耐心等候</p>
   {/if}
 
   {#if currentPath}
@@ -341,9 +335,7 @@
         <p class="text-sm font-medium text-warm-gray-900 truncate">
           {pendingUpload.displayName}
         </p>
-        <p class="text-xs text-yellow-600">
-          待儲存時上傳
-        </p>
+        <p class="text-xs text-yellow-600">待儲存時上傳</p>
       </div>
       <button
         type="button"
@@ -366,8 +358,8 @@
       <div
         bind:this={pasteArea}
         tabindex="0"
-        onfocus={() => isPasteFocused = true}
-        onblur={() => isPasteFocused = false}
+        onfocus={() => (isPasteFocused = true)}
+        onblur={() => (isPasteFocused = false)}
         class="px-4 py-2 text-sm text-warm-gray-600 border-2 border-dashed border-warm-gray-300 rounded-lg hover:border-brand-primary transition-colors cursor-pointer focus:outline-none focus:border-brand-primary focus:ring-2 focus:ring-brand-primary focus:ring-opacity-50"
       >
         {#if isPasteFocused}

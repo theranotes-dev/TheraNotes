@@ -4,7 +4,13 @@
   import { onMount } from 'svelte';
   import type { Session, Case } from '#lib/types.ts';
 
-  let { caseId, sessionData, caseData, onSaved, onCancel }: {
+  let {
+    caseId,
+    sessionData,
+    caseData,
+    onSaved,
+    onCancel
+  }: {
     caseId: number;
     sessionData?: Session | null;
     caseData?: Case | null;
@@ -19,9 +25,8 @@
   const isEditMode = !!sessionData;
 
   // 自動儲存常數 (編輯模式使用獨立的 key)
-  const AUTOSAVE_KEY = isEditMode && sessionData
-    ? `sessionForm_autosave_${sessionData.id}`
-    : 'sessionForm_autosave';
+  const AUTOSAVE_KEY =
+    isEditMode && sessionData ? `sessionForm_autosave_${sessionData.id}` : 'sessionForm_autosave';
 
   // 預設模板
   const defaultNotesTemplate = `晤談內容：
@@ -43,20 +48,22 @@
   let sessionTime = $state(
     sessionData?.session_time
       ? sessionData.session_time
-      : (!sessionData && caseData && !caseData.is_flexible_time && caseData.recurr_start_time)
+      : !sessionData && caseData && !caseData.is_flexible_time && caseData.recurr_start_time
         ? caseData.recurr_start_time
         : ''
   );
   let title = $state(sessionData?.title || '');
   let notes = $state(sessionData?.notes || defaultNotesTemplate);
-  let psychologistNotes = $state(sessionData?.psychologist_notes || defaultPsychologistNotesTemplate);
+  let psychologistNotes = $state(
+    sessionData?.psychologist_notes || defaultPsychologistNotesTemplate
+  );
 
   // 記錄初始值，用來判斷是否有真正的變更
   const initialValues = {
     sessionDate: sessionData?.session_date || new Date().toISOString().split('T')[0],
     sessionTime: sessionData?.session_time
       ? sessionData.session_time
-      : (!sessionData && caseData && !caseData.is_flexible_time && caseData.recurr_start_time)
+      : !sessionData && caseData && !caseData.is_flexible_time && caseData.recurr_start_time
         ? caseData.recurr_start_time
         : '',
     title: sessionData?.title || '',
@@ -214,7 +221,9 @@
   <form bind:this={formElement} onsubmit={handleSubmit} class="space-y-4">
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
       <div>
-        <label for="sessionDate" class="block text-sm font-medium text-warm-gray-700">諮商日期 *</label>
+        <label for="sessionDate" class="block text-sm font-medium text-warm-gray-700">
+          諮商日期 *
+        </label>
         <input
           type="date"
           id="sessionDate"
@@ -224,7 +233,9 @@
       </div>
 
       <div>
-        <label for="sessionTime" class="block text-sm font-medium text-warm-gray-700">諮商時間</label>
+        <label for="sessionTime" class="block text-sm font-medium text-warm-gray-700">
+          諮商時間
+        </label>
         <input
           type="time"
           id="sessionTime"
@@ -257,7 +268,9 @@
     </div>
 
     <div>
-      <label for="psychologistNotes" class="block text-sm font-medium text-warm-gray-700">心理師札記</label>
+      <label for="psychologistNotes" class="block text-sm font-medium text-warm-gray-700">
+        心理師札記
+      </label>
       <textarea
         id="psychologistNotes"
         bind:value={psychologistNotes}
