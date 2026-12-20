@@ -2,6 +2,10 @@
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 
+  // 版本號由 release-please 更新（靠這一行結尾的標記找到它），請不要手動修改，
+  // 也不要把標記移到別行。
+  const APP_VERSION = '1.6.7'; // x-release-please-version
+
   interface Props {
     isOpen: boolean;
   }
@@ -77,8 +81,7 @@
           <img src="/logo.png" alt="TheraNotes" class="w-20 h-20 mb-4 drop-shadow-lg" />
           <h2 class="text-3xl font-bold text-warm-gray-900 mb-2">TheraNotes</h2>
           <p class="text-sm text-warm-gray-600 mb-2">心理諮商個案管理系統</p>
-          <p class="text-xs text-warm-gray-500">版本 1.6.7 | GPL-3.0-or-later</p>
-          <!-- x-release-please-version -->
+          <p class="text-xs text-warm-gray-500">版本 {APP_VERSION} | GPL-3.0-or-later</p>
         </div>
 
         <!-- 開發故事 -->
