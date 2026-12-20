@@ -3546,7 +3546,9 @@ mod pdf_font_tests {
         let bytes = match load_pdf_font_bytes() {
             Ok(bytes) => bytes,
             Err(e) => {
-                assert!(!cfg!(target_os = "macos"), "macOS 找不到可用字型：{e}");
+                if cfg!(target_os = "macos") {
+                    panic!("macOS 找不到可用字型：{e}");
+                }
                 eprintln!("略過：這台機器沒有候選字型（{e}）");
                 return;
             }
