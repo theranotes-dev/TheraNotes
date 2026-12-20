@@ -1,5 +1,7 @@
 // 宣告 migrations 模組供 lib 使用
 pub mod migrations;
+// .tndb 單一檔案資料庫格式（2.0）
+pub mod tndb;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
