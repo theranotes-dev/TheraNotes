@@ -2,6 +2,14 @@
 
 本檔案記錄 TheraNotes 各版本的變更。1.6.6 之後的版本由 [release-please](https://github.com/googleapis/release-please) 依 commit 訊息自動產生。
 
+## [1.6.7](https://github.com/theranotes-dev/TheraNotes/compare/v1.6.6...v1.6.7) (2026-12-20)
+
+
+### 🐛 錯誤修正 Bug Fixes
+
+* macOS 匯出 PDF 改用系統內建的中文字型 ([#42](https://github.com/theranotes-dev/TheraNotes/issues/42)) ([532318b](https://github.com/theranotes-dev/TheraNotes/commit/532318bee971a7cfaa5890a243a5cfa15819afbd))
+* 不再把個案姓名與匯出檔路徑寫進記錄訊息 ([#39](https://github.com/theranotes-dev/TheraNotes/issues/39)) ([fd6be41](https://github.com/theranotes-dev/TheraNotes/commit/fd6be41d86b474199707a6d2a7430edf3be1b27b))
+
 ## 1.6.6
 
 - 更新應用程式圖標，以符合對比度要求

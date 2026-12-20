@@ -72,7 +72,7 @@
           <img src="/logo.png" alt="TheraNotes" class="w-20 h-20 mb-4 drop-shadow-lg" />
           <h2 class="text-3xl font-bold text-warm-gray-900 mb-2">TheraNotes</h2>
           <p class="text-sm text-warm-gray-600 mb-2">心理諮商個案管理系統</p>
-          <p class="text-xs text-warm-gray-500">版本 1.6.6 | GPL-3.0-or-later</p><!-- x-release-please-version -->
+          <p class="text-xs text-warm-gray-500">版本 1.6.7 | GPL-3.0-or-later</p><!-- x-release-please-version -->
         </div>
 
         <!-- 開發故事 -->
