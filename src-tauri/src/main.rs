@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 use theranotes_lib::tndb::convert as dbfile;
+use theranotes_lib::tndb::recovery;
 
 mod docx;
 mod migrations;
@@ -2930,7 +2931,7 @@ fn change_database_password(
     new_password: String,
     db_path: State<DbPath>,
     db_conn: State<DbConnection>,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     // 1. 驗證舊密碼
     let current_path = db_path.0.lock().unwrap().clone();
     let conn = dbfile::open_file(&current_path).map_err(|e| e.to_string())?;
@@ -2949,9 +2950,21 @@ fn change_database_password(
             }
         })?;
 
-    // 2. 使用 PRAGMA rekey 修改密碼
-    conn.pragma_update(None, "rekey", &new_password)
-        .map_err(|e| format!("修改密碼失敗: {}", e))?;
+    // 2. 修改密碼。已經發放過還原碼的資料庫要一併換發：還原資料存的是由密碼導出的金鑰，
+    //    密碼一改舊的還原碼就失效，所以回傳新的還原碼讓介面顯示。
+    //    尚未發放還原碼時維持原本的做法，只執行 rekey。
+    let has_recovery = dbfile::has_tndb_extension(&current_path)
+        && recovery::has_recovery_data(&conn).map_err(|e| e.to_string())?;
+    let new_recovery_code = if has_recovery {
+        Some(
+            recovery::change_password(&conn, &new_password)
+                .map_err(|e| format!("修改密碼失敗: {}", e))?,
+        )
+    } else {
+        conn.pragma_update(None, "rekey", &new_password)
+            .map_err(|e| format!("修改密碼失敗: {}", e))?;
+        None
+    };
 
     println!("資料庫密碼已成功修改");
 
@@ -2979,7 +2992,56 @@ fn change_database_password(
         *conn_lock = Some(new_conn);
     }
 
-    Ok(())
+    Ok(new_recovery_code)
+}
+
+// --- 還原碼 ---
+
+/// 目前的資料庫是否已經發放過還原碼。需要已登入。
+#[tauri::command]
+fn has_recovery_code(db_conn: State<DbConnection>) -> Result<bool, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    recovery::has_recovery_data(conn).map_err(|e| e.to_string())
+}
+
+/// 產生（或重新產生）還原碼。需要輸入目前的密碼；舊的還原碼隨之失效。
+/// 還原碼只在這裡回傳一次，程式不會另外保存。
+#[tauri::command]
+fn issue_recovery_code(password: String, db_conn: State<DbConnection>) -> Result<String, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    recovery::issue(conn, &password).map_err(|e| e.to_string())
+}
+
+/// 忘記密碼的第一步：確認還原碼正確。不需要登入，也不會改動資料庫。
+#[tauri::command]
+fn verify_recovery_code(code: String, db_path: State<DbPath>) -> Result<(), String> {
+    let current_path = db_path.0.lock().unwrap().clone();
+    if !current_path.exists() {
+        return Err("DB_FILE_NOT_FOUND".to_string());
+    }
+    recovery::verify_code(&current_path, &code).map_err(|e| e.to_string())
+}
+
+/// 忘記密碼的第二步：以還原碼設定新密碼。回傳新的還原碼；之後請用新密碼登入。
+#[tauri::command]
+fn reset_password_with_recovery_code(
+    code: String,
+    new_password: String,
+    db_path: State<DbPath>,
+    db_conn: State<DbConnection>,
+) -> Result<String, String> {
+    if new_password.chars().count() < 4 {
+        return Err("密碼至少需要 4 個字元".to_string());
+    }
+    let current_path = db_path.0.lock().unwrap().clone();
+    if !current_path.exists() {
+        return Err("DB_FILE_NOT_FOUND".to_string());
+    }
+    // 關閉現有連線，避免舊金鑰的連線留著
+    *db_conn.0.lock().unwrap() = None;
+    recovery::reset_with_code(&current_path, &code, &new_password).map_err(|e| e.to_string())
 }
 
 // --- 附件管理相關指令 ---
@@ -3257,6 +3319,10 @@ fn main() {
             is_first_run,
             reset_first_run,
             change_database_password,
+            has_recovery_code,
+            issue_recovery_code,
+            verify_recovery_code,
+            reset_password_with_recovery_code,
             export_sessions,
             get_donation_prompt_shown,
             set_donation_prompt_shown,

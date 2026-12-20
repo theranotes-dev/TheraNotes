@@ -35,7 +35,12 @@ chrono = "0.4"
 typst = "0.15.1"
 typst-pdf = "0.15.1"
 typst-layout = "0.15.1"
-sha2 = "0.10"
+sha2 = "0.11"
+chacha20poly1305 = "0.11"
+hkdf = "0.13"
+pbkdf2 = "0.13"
+getrandom = "0.4"
+zeroize = "1"
 
 
 [lints.clippy]
@@ -44,3 +49,13 @@ too_many_arguments = "allow"
 
 [dev-dependencies]
 tempfile = "3"
+
+# 金鑰導出（PBKDF2 256000 次）在未最佳化的建置下要好幾秒，開發與測試時單獨最佳化這幾個套件。
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.digest]
+opt-level = 3
