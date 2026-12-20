@@ -79,16 +79,34 @@ Get-FileHash .\TheraNotes_1.6.7_x64-setup.exe -Algorithm SHA256
 gh attestation verify TheraNotes_1.6.7_x64-setup.exe --repo theranotes-dev/TheraNotes
 ```
 
+## 2.0 的預發布版（next 分支）
+
+2.0 在 `next` 分支開發，`main` 繼續維護 1.6.x。兩個分支各有自己的發布 PR，流程相同，差別只有：
+
+- `next` 的發布 PR 標題像 `chore(next): release 2.0.0-alpha.1`，分支是 `release-please--branches--next`。
+- 設定檔是 `.github/release-please-config.next.json`。版號維持在 `2.0.0-alpha.N`，每次發布 N 加一。
+- 公開時標為 Pre-release，不會取代「Latest」，官網與下載頁的連結不受影響。
+- 預發布版不上傳 Microsoft Store。
+
+幾個需要手動處理的時機：
+
+- **第一次發布 alpha 之後**：把 `release-please-config.next.json` 裡的 `"release-as": "2.0.0-alpha.1"` 刪掉，之後才會自動變成 alpha.2、alpha.3。
+- **進入 beta**：把 `"prerelease-type"` 改成 `beta`，並暫時加上 `"release-as": "2.0.0-beta.1"`，發布後再刪掉。
+- **把 main 的修正帶進 next**：開一個從 `main` 到 `next` 的 PR。版本號相關的檔案（`.github/.release-please-manifest.json`、`package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json`、`About.svelte` 的版本字串、`CHANGELOG.md`）有衝突時一律保留 `next` 的內容。
+- **2.0.0 正式發布**：把 `next` 合併回 `main`，由 `main` 的發布 PR 發出 2.0.0。
+
+Dependabot 只對 `main` 開 PR；2.0 的大版本升級在 `next` 上手動進行。
+
 ## 自動化檢查總覽
 
 | Workflow | 什麼時候跑 | 做什麼 |
 | --- | --- | --- |
-| CI | 每個 PR、每次推送到 `main` | 型別檢查、前端建置、Rust 格式與 clippy、三個平台的測試、版本號一致性、workflow 語法、相依套件審查。全部通過才會有 `CI passed`。 |
+| CI | 每個 PR、每次推送到 `main` 或 `next` | 型別檢查、前端建置、Rust 格式與 clippy、三個平台的測試、版本號一致性、workflow 語法、相依套件審查。全部通過才會有 `CI passed`。 |
 | PR checks | 每個 PR | PR 標題符合 Conventional Commits、每個 commit 有 DCO 簽署。 |
 | Build | PR 改到建置設定時、發布時 | 建置三個平台的安裝檔與 MSIX。 |
-| CodeQL | 每個 PR、每次推送到 `main`、每週一 | 靜態分析，結果在 Security → Code scanning。 |
+| CodeQL | 每個 PR、每次推送到 `main` 或 `next`、每週一 | 靜態分析，結果在 Security → Code scanning。 |
 | Dependency audit | 每週一 | 檢查現有相依套件的已知漏洞，結果彙整在一個固定的 Issue。 |
-| Release Please | 每次推送到 `main` | 維護發布 PR；合併後執行上面的發布流程。 |
+| Release Please | 每次推送到 `main` 或 `next` | 維護發布 PR；合併後執行上面的發布流程。 |
 
 Dependabot 每週一會為有新版的相依套件開 PR。CI 通過就可以合併；大版本更新可能需要改程式碼，拿不準時先放著。
 
@@ -96,7 +114,7 @@ Dependabot 每週一會為有新版的相依套件開 PR。CI 通過就可以合
 
 這些設定在 GitHub 的設定頁，不在程式碼裡。換倉庫或重建時需要重新設定。
 
-- **Rules → Rulesets → main protection**：必要檢查為 `CI passed`、`Conventional PR title`、`DCO sign-off`。
+- **Rules → Rulesets → main protection**：必要檢查為 `CI passed`、`Conventional PR title`、`DCO sign-off`。目標分支除了預設分支，還要包含 `next`。
 - **Rules → Rulesets**：一條保護 `v*` tag 的規則，禁止刪除與改寫。
 - **Environments → release**：Required reviewers 設為維護者，不要勾選 Prevent self-review。沒有這個設定，發布會跳過核可直接公開。
 - **Code security**：開啟 Dependabot alerts、Dependabot security updates、Secret scanning 與 Push protection。

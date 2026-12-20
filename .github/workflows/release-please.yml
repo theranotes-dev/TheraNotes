@@ -1,6 +1,6 @@
 name: Release Please
 
-# 發布流程。每次有 commit 進到 main 就執行：
+# 發布流程。每次有 commit 進到 main 或 next 就執行：
 #
 # 1. release-please 依 commit 維護一個「發布 PR」（更新版本號與 CHANGELOG）。
 #    發布 PR 有更新時，這裡會替它啟動 CI 與三個平台的完整建置（release-pr-checks）。
@@ -10,10 +10,14 @@ name: Release Please
 #
 # 任何一步失敗，Release 都停在草稿。修好後到這次執行的頁面按「Re-run failed jobs」即可。
 # 詳細說明見 docs/RELEASING.md。
+#
+# main 發布正式版（1.6.x）。next 是 2.0 的開發分支，發布 2.0.0-alpha.N、2.0.0-beta.N 這類預發布版：
+# 設定檔改用 .github/release-please-config.next.json，公開時標為 Pre-release，不會成為「Latest」。
 on:
   push:
     branches:
       - main
+      - next
 
 # 預設唯讀，需要寫入的工作各自宣告
 permissions:
@@ -24,9 +28,9 @@ jobs:
     name: Update the release PR or create the release
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # 同一時間只讓一個 release-please 執行，避免兩次推送同時處理發布
+    # 同一個分支同一時間只讓一個 release-please 執行，避免兩次推送同時處理發布
     concurrency:
-      group: release-please
+      group: release-please-${{ github.ref_name }}
       cancel-in-progress: false
     permissions:
       contents: write # 建立 tag 與草稿 Release
@@ -38,7 +42,8 @@ jobs:
       - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         id: release
         with:
-          config-file: .github/release-please-config.json
+          target-branch: ${{ github.ref_name }}
+          config-file: ${{ github.ref_name == 'next' && '.github/release-please-config.next.json' || '.github/release-please-config.json' }}
           manifest-file: .github/.release-please-manifest.json
 
       # 後面的工作只建置「這次執行的 commit」。這裡找出標記在這個 commit 上、還是草稿的 Release。
@@ -181,7 +186,11 @@ jobs:
 
       - name: Publish
         run: |
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          # 版本號帶連字號（例如 v2.0.0-alpha.1）的是預發布版：標為 Pre-release，不取代「Latest」
+          case "$TAG" in
+            *-*) gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false ;;
+            *) gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest ;;
+          esac
           {
             echo "### Released $TAG / 已發布 $TAG"
             echo
