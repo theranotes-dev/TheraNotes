@@ -55,6 +55,17 @@ cargo test                                     # 執行測試
 
 ## 提交 Pull Request 的流程
 
+### 要開到哪個分支
+
+| 分支 | 用途 | PR 開到這裡的情況 |
+| --- | --- | --- |
+| `main` | 目前的正式版（1.6.x） | 修正現行版本的錯誤、文件、CI |
+| `next` | 2.0 的開發分支，發布 `2.0.0-alpha.N`、`2.0.0-beta.N` 預發布版 | 2.0 的功能與介面，也就是里程碑為 2.0.0-alpha、2.0.0-beta、2.0.0 的 Issue |
+
+拿不準時，在 Issue 裡問一聲即可。下面步驟中的 `main`，做 2.0 的工作時請換成 `next`。
+
+### 步驟
+
 1. Fork 本倉庫，從 `main` 建立分支，例如 `fix/calendar-refresh`。
 2. 完成變更並在本機測試。
 3. 每個 commit 都加上簽署（見下方 DCO），commit 訊息遵循 Conventional Commits。
@@ -143,7 +154,7 @@ npm run tauri build
 
 ## 版本發布
 
-版本號遵循 [語意化版本（SemVer）](https://semver.org/lang/zh-TW/)。[release-please](https://github.com/googleapis/release-please) 會根據 `main` 上的 commit 自動開出發布用的 PR，裡面包含更新後的版本號與 CHANGELOG。維護者合併該 PR 後，安裝檔會自動建置並在維護者核可後發布。貢獻者不需要手動修改版本號或 CHANGELOG。完整流程見 [docs/RELEASING.md](../docs/RELEASING.md)。
+版本號遵循 [語意化版本（SemVer）](https://semver.org/lang/zh-TW/)。[release-please](https://github.com/googleapis/release-please) 會根據 `main`（正式版）與 `next`（2.0 預發布版）上的 commit 自動開出發布用的 PR，裡面包含更新後的版本號與 CHANGELOG。維護者合併該 PR 後，安裝檔會自動建置並在維護者核可後發布。貢獻者不需要手動修改版本號或 CHANGELOG。完整流程見 [docs/RELEASING.md](../docs/RELEASING.md)。
 
 ## 授權
 
