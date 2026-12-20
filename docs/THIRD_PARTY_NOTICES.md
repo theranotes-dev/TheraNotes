@@ -30,6 +30,8 @@ The icons in the interface are SVG paths embedded in the Svelte components. They
 | [SQLCipher](https://www.zetetic.net/sqlcipher/)，© Zetetic LLC（透過 `rusqlite` 的 `bundled-sqlcipher` 編入 / compiled in through `rusqlite`'s `bundled-sqlcipher` feature） | BSD-3-Clause |
 | [SQLite](https://www.sqlite.org/) | Public domain |
 | [Tauri](https://tauri.app/) | MIT OR Apache-2.0 |
+| [Typst](https://typst.app/)（PDF 匯出的排版引擎 / the layout engine behind PDF export） | Apache-2.0 |
+| [Noto Sans TC](https://github.com/notofonts/noto-cjk)（內附於程式的 PDF 字型，檔案在 `src-tauri/fonts/` / the PDF font compiled into the app, stored in `src-tauri/fonts/`） | OFL-1.1（全文見 / full text in `src-tauri/fonts/OFL.txt`） |
 | [Svelte](https://svelte.dev/)、[SvelteKit](https://svelte.dev/docs/kit) | MIT |
 | [Tailwind CSS](https://tailwindcss.com/) | MIT |
 
