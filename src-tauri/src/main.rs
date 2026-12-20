@@ -457,6 +457,42 @@ fn migrate_config_files_to_system(app_handle: &AppHandle) {
     }
 }
 
+/// 背景自動整理：定期看一下資料庫有沒有待回收的空間，有就每次回收一小批。
+///
+/// 只在拿得到連線鎖時才做（`try_lock`），所以不會讓正在執行的操作等待；
+/// 每批只需數毫秒，回收期間的操作最多等這一批。沒有登入時什麼都不做。
+fn spawn_background_reclaim(app_handle: AppHandle) {
+    use std::time::Duration;
+    use theranotes_lib::tndb::maintenance::Reclaimer;
+
+    // 沒有東西要回收時多久看一次；回收進行中每批之間的間隔
+    const IDLE_INTERVAL: Duration = Duration::from_secs(15);
+    const ACTIVE_INTERVAL: Duration = Duration::from_millis(250);
+
+    std::thread::spawn(move || {
+        let mut reclaimer = Reclaimer::new();
+        loop {
+            std::thread::sleep(if reclaimer.is_active() {
+                ACTIVE_INTERVAL
+            } else {
+                IDLE_INTERVAL
+            });
+            let state = app_handle.state::<DbConnection>();
+            let Ok(guard) = state.0.try_lock() else {
+                continue;
+            };
+            if let Some(conn) = guard.as_ref() {
+                if let Err(e) = reclaimer.step(conn) {
+                    eprintln!("背景整理資料庫失敗（不影響使用）: {}", e);
+                    reclaimer = Reclaimer::new();
+                }
+            } else {
+                reclaimer = Reclaimer::new();
+            }
+        }
+    });
+}
+
 // --- Tauri Commands ---
 
 #[tauri::command]
@@ -492,6 +528,11 @@ fn unlock_database(
     let conn = dbfile::open_file(&current_path).map_err(|e| e.to_string())?;
     conn.pragma_update(None, "key", &password)
         .map_err(|e| e.to_string())?;
+    if !db_exists {
+        // 新資料庫：漸進式回收必須在建立第一張資料表之前設定
+        theranotes_lib::tndb::maintenance::prepare_new_database(&conn)
+            .map_err(|e| e.to_string())?;
+    }
 
     // 如果是新創建的資料庫,需要驗證密碼是否設定成功
     conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
@@ -511,6 +552,13 @@ fn unlock_database(
 
     if db_exists {
         println!("密碼驗證成功。");
+        // 既有的資料庫若還沒設為漸進式回收，切換過去（需要重寫檔案一次，之後不會再做）。
+        // 失敗（例如磁碟空間不足）不影響登入，下次登入再試。
+        match theranotes_lib::tndb::maintenance::ensure_incremental(&conn) {
+            Ok(true) => println!("已將資料庫設為漸進式回收空間。"),
+            Ok(false) => {}
+            Err(e) => eprintln!("設定漸進式回收失敗（不影響使用）: {}", e),
+        }
     } else {
         println!("新資料庫創建成功。");
     }
@@ -3223,6 +3271,7 @@ fn main() {
 
             app.manage(DbPath(Mutex::new(db_path.clone())));
             app.manage(DbConnection(Mutex::new(None)));
+            spawn_background_reclaim(app.handle().clone());
 
             Ok(())
         })
