@@ -14,7 +14,6 @@ use sha2::{Digest, Sha256};
 use theranotes_lib::tndb::header::{Header, FORMAT_VERSION, HEADER_SIZE, MAGIC, MAX_PAYLOAD};
 use theranotes_lib::tndb::{self, vfs};
 
-const PW: &str = "pw-test";
 const PAGE: u64 = 4096;
 
 // ---------- 共用工具 ----------
@@ -71,7 +70,12 @@ fn journal(path: &Path) -> PathBuf {
     PathBuf::from(format!("{}-journal", path.display()))
 }
 
-/// 不需要品質的亂數，只用來決定強制結束的時間點
+/// 每次執行都不同的測試密碼，程式裡不放固定的密碼
+fn new_password() -> String {
+    format!("{:016x}{:016x}", rand_u64(), rand_u64())
+}
+
+/// 不需要品質的亂數，只用來產生測試密碼與決定強制結束的時間點
 fn rand_u64() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     std::collections::hash_map::RandomState::new()
@@ -150,8 +154,10 @@ fn create_write_rekey_and_vacuum() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("TheraNotes.tndb");
 
+    let (old, new, wrong) = (new_password(), new_password(), new_password());
+
     // 建立
-    let conn = tndb::open(&path, "pw-old").unwrap();
+    let conn = tndb::open(&path, &old).unwrap();
     conn.execute_batch(
         "CREATE TABLE notes(id INTEGER PRIMARY KEY, case_id INT, body TEXT);
          CREATE INDEX i_case ON notes(case_id);",
@@ -167,7 +173,8 @@ fn create_write_rekey_and_vacuum() {
         "資料庫第一頁應為密文"
     );
     assert!(
-        !raw.windows(6).any(|window| window == b"pw-old"),
+        !raw.windows(old.len())
+            .any(|window| window == old.as_bytes()),
         "檔案內不得出現密碼明文"
     );
     check("建立", &path, &conn, &header);
@@ -201,22 +208,22 @@ fn create_write_rekey_and_vacuum() {
 
     // 關閉重開
     drop(conn);
-    let conn = tndb::open(&path, "pw-old").unwrap();
+    let conn = tndb::open(&path, &old).unwrap();
     assert_eq!(digest(&conn), expected);
     check("關閉後重開", &path, &conn, &header);
-    assert!(tndb::open(&path, "wrong").is_err(), "錯誤密碼應失敗");
+    assert!(tndb::open(&path, &wrong).is_err(), "錯誤密碼應失敗");
 
     // 不經這個讀寫層直接開 .tndb 應失敗，而且不得改動檔案
     let before = file_hash(&path);
-    assert!(open_plain(&path, "pw-old").is_err());
+    assert!(open_plain(&path, &old).is_err());
     assert_eq!(file_hash(&path), before);
 
     // 改密碼：資料重新加密，檔頭不動
-    conn.pragma_update(None, "rekey", "pw-new").unwrap();
+    conn.pragma_update(None, "rekey", &new).unwrap();
     assert_eq!(digest(&conn), expected);
     drop(conn);
-    assert!(tndb::open(&path, "pw-old").is_err(), "舊密碼應失效");
-    let conn = tndb::open(&path, "pw-new").unwrap();
+    assert!(tndb::open(&path, &old).is_err(), "舊密碼應失效");
+    let conn = tndb::open(&path, &new).unwrap();
     assert_eq!(digest(&conn), expected);
     check("改密碼後重開", &path, &conn, &header);
 
@@ -271,7 +278,7 @@ fn create_write_rekey_and_vacuum() {
     drop(conn);
     let stripped = dir.path().join("stripped.db");
     std::fs::write(&stripped, &std::fs::read(&path).unwrap()[HEADER_SIZE..]).unwrap();
-    let plain = open_plain(&stripped, "pw-new").unwrap();
+    let plain = open_plain(&stripped, &new).unwrap();
     assert_eq!(digest(&plain), expected);
     assert_healthy(&plain);
 }
@@ -279,8 +286,9 @@ fn create_write_rekey_and_vacuum() {
 #[test]
 fn header_is_read_and_written_through_the_open_connection() {
     let dir = tempfile::tempdir().unwrap();
+    let pw = new_password();
     let path = dir.path().join("a.tndb");
-    let conn = tndb::open(&path, PW).unwrap();
+    let conn = tndb::open(&path, &pw).unwrap();
     conn.execute_batch("CREATE TABLE t(x); INSERT INTO t VALUES(1);")
         .unwrap();
 
@@ -294,7 +302,7 @@ fn header_is_read_and_written_through_the_open_connection() {
     drop(conn);
 
     // 重開後還在，資料庫內容也沒有受影響
-    let conn = tndb::open(&path, PW).unwrap();
+    let conn = tndb::open(&path, &pw).unwrap();
     assert_eq!(vfs::read_header(&conn).unwrap(), header);
     let value: i64 = conn
         .query_row("SELECT x FROM t", [], |row| row.get(0))
@@ -306,15 +314,16 @@ fn header_is_read_and_written_through_the_open_connection() {
 #[test]
 fn refuses_files_that_are_not_tndb() {
     let dir = tempfile::tempdir().unwrap();
+    let pw = new_password();
 
     // 一般的 SQLCipher 資料庫（舊版 .db）
     let old = dir.path().join("old.db");
-    let conn = open_plain(&old, PW).unwrap();
+    let conn = open_plain(&old, &pw).unwrap();
     conn.execute_batch("CREATE TABLE t(x); INSERT INTO t VALUES(1);")
         .unwrap();
     drop(conn);
     let before = file_hash(&old);
-    assert!(tndb::open(&old, PW).is_err(), "舊版 .db 不能當成 .tndb 開");
+    assert!(tndb::open(&old, &pw).is_err(), "舊版 .db 不能當成 .tndb 開");
     assert_eq!(file_hash(&old), before, "開啟失敗時不得改動檔案");
 
     // 比檔頭還短的檔案
@@ -323,18 +332,19 @@ fn refuses_files_that_are_not_tndb() {
         .unwrap()
         .write_all(b"TNDB\r\n\x1a\n")
         .unwrap();
-    assert!(tndb::open(&short, PW).is_err());
+    assert!(tndb::open(&short, &pw).is_err());
     assert_eq!(std::fs::read(&short).unwrap(), b"TNDB\r\n\x1a\n");
 }
 
 #[test]
 fn locking_still_works_between_two_connections() {
     let dir = tempfile::tempdir().unwrap();
+    let pw = new_password();
     let path = dir.path().join("a.tndb");
-    let a = tndb::open(&path, PW).unwrap();
+    let a = tndb::open(&path, &pw).unwrap();
     a.execute_batch("CREATE TABLE t(x); INSERT INTO t VALUES(1);")
         .unwrap();
-    let b = tndb::open(&path, PW).unwrap();
+    let b = tndb::open(&path, &pw).unwrap();
     b.busy_timeout(Duration::from_millis(100)).unwrap();
 
     a.execute_batch("BEGIN IMMEDIATE; INSERT INTO t VALUES(2);")
@@ -390,8 +400,8 @@ fn crash_child_entry() {
     // 測試框架會先印出「test 名稱 ... 」而不換行；先換行，之後的訊息才會各自成行
     say("");
     let parts: Vec<&str> = spec.split('\u{1f}').collect();
-    let (path, mode) = (Path::new(parts[0]), parts[1]);
-    let conn = tndb::open(path, PW).unwrap();
+    let (path, mode, pw, rekeyed) = (Path::new(parts[0]), parts[1], parts[2], parts[3]);
+    let conn = tndb::open(path, pw).unwrap();
     match mode {
         // 一個很大的未提交交易：快取刻意調小，髒頁會提前寫進主檔，留下待回復的日誌
         "txn" => {
@@ -445,7 +455,7 @@ fn crash_child_entry() {
         }
         "rekey" => {
             say("READY");
-            conn.pragma_update(None, "rekey", "pw-rekeyed").unwrap();
+            conn.pragma_update(None, "rekey", rekeyed).unwrap();
             say("DONE");
         }
         "vacuum" => {
@@ -459,7 +469,7 @@ fn crash_child_entry() {
     }
 }
 
-fn spawn(path: &Path, mode: &str) -> (Child, BufReader<ChildStdout>) {
+fn spawn(path: &Path, mode: &str, pw: &str, rekeyed: &str) -> (Child, BufReader<ChildStdout>) {
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
@@ -467,7 +477,10 @@ fn spawn(path: &Path, mode: &str) -> (Child, BufReader<ChildStdout>) {
             "--nocapture",
             "--test-threads=1",
         ])
-        .env(CHILD_ENV, format!("{}\u{1f}{mode}", path.display()))
+        .env(
+            CHILD_ENV,
+            format!("{}\u{1f}{mode}\u{1f}{pw}\u{1f}{rekeyed}", path.display()),
+        )
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -477,8 +490,13 @@ fn spawn(path: &Path, mode: &str) -> (Child, BufReader<ChildStdout>) {
 }
 
 /// 啟動子程序並等它印出 READY（資料庫已開啟、即將開始工作）
-fn spawn_ready(path: &Path, mode: &str) -> (Child, BufReader<ChildStdout>) {
-    let (child, mut out) = spawn(path, mode);
+fn spawn_ready(
+    path: &Path,
+    mode: &str,
+    pw: &str,
+    rekeyed: &str,
+) -> (Child, BufReader<ChildStdout>) {
+    let (child, mut out) = spawn(path, mode, pw, rekeyed);
     let mut line = String::new();
     loop {
         line.clear();
@@ -497,8 +515,8 @@ fn wait_done(mut child: Child, mut out: BufReader<ChildStdout>) {
 }
 
 /// 建立基準資料庫：100 個帳戶（總額固定）、填充資料、空的紀錄表
-fn make_base(path: &Path, pad_rows: i64) -> String {
-    let conn = tndb::open(path, PW).unwrap();
+fn make_base(path: &Path, pw: &str, pad_rows: i64) -> String {
+    let conn = tndb::open(path, pw).unwrap();
     conn.execute_batch(
         "CREATE TABLE acct(id INTEGER PRIMARY KEY, bal INT);
          CREATE TABLE pad(id INTEGER PRIMARY KEY, b BLOB);
@@ -540,11 +558,12 @@ fn verify(path: &Path, password: &str, header: &str) -> Connection {
 #[test]
 fn survives_a_kill_during_a_large_uncommitted_transaction() {
     let dir = tempfile::tempdir().unwrap();
+    let pw = new_password();
     let path = dir.path().join("a.tndb");
-    let header = make_base(&path, 200);
+    let header = make_base(&path, &pw, 200);
     let size = std::fs::metadata(&path).unwrap().len();
     for _ in 0..3 {
-        let (mut child, _out) = spawn_ready(&path, "txn");
+        let (mut child, _out) = spawn_ready(&path, "txn", &pw, "");
         assert!(journal(&path).exists(), "應有回復日誌");
         assert!(
             std::fs::metadata(&path).unwrap().len() > size,
@@ -553,7 +572,7 @@ fn survives_a_kill_during_a_large_uncommitted_transaction() {
         child.kill().unwrap();
         child.wait().unwrap();
 
-        let conn = verify(&path, PW, &header);
+        let conn = verify(&path, &pw, &header);
         let rows: i64 = conn
             .query_row("SELECT count(*) FROM log", [], |row| row.get(0))
             .unwrap();
@@ -570,11 +589,12 @@ fn survives_a_kill_during_a_large_uncommitted_transaction() {
 #[test]
 fn survives_kills_at_random_points_between_transactions() {
     let dir = tempfile::tempdir().unwrap();
+    let pw = new_password();
     let path = dir.path().join("b.tndb");
-    let header = make_base(&path, 600);
+    let header = make_base(&path, &pw, 600);
     // 同一個檔案反覆使用，損壞會累積
     for _ in 0..iterations() {
-        let (mut child, out) = spawn(&path, "bank");
+        let (mut child, out) = spawn(&path, "bank", &pw, "");
         let (sender, receiver) = std::sync::mpsc::channel();
         let reader = std::thread::spawn(move || {
             let mut last = 0i64;
@@ -595,7 +615,7 @@ fn survives_kills_at_random_points_between_transactions() {
         child.wait().unwrap();
         let acknowledged = reader.join().unwrap();
 
-        let conn = verify(&path, PW, &header);
+        let conn = verify(&path, &pw, &header);
         let max: i64 = conn
             .query_row("SELECT coalesce(max(n),0) FROM log", [], |row| row.get(0))
             .unwrap();
@@ -609,8 +629,10 @@ fn survives_kills_at_random_points_between_transactions() {
 #[test]
 fn survives_a_kill_during_rekey_and_vacuum() {
     let dir = tempfile::tempdir().unwrap();
+    let pw = new_password();
+    let rekeyed = new_password();
     let base = dir.path().join("base.tndb");
-    let header = make_base(&base, 6000); // 約 10 MB
+    let header = make_base(&base, &pw, 6000); // 約 10 MB
     let path = dir.path().join("c.tndb");
     let n = iterations();
     let reset = || {
@@ -620,43 +642,43 @@ fn survives_a_kill_during_rekey_and_vacuum() {
 
     // 改密碼：先量完整做一次要多久，再在不同進度強制結束
     reset();
-    let (child, out) = spawn_ready(&path, "rekey");
+    let (child, out) = spawn_ready(&path, "rekey", &pw, &rekeyed);
     let started = Instant::now();
     wait_done(child, out);
     let full = started.elapsed();
-    drop(verify(&path, "pw-rekeyed", &header));
+    drop(verify(&path, &rekeyed, &header));
     for i in 0..n {
         reset();
-        let (mut child, _out) = spawn_ready(&path, "rekey");
+        let (mut child, _out) = spawn_ready(&path, "rekey", &pw, &rekeyed);
         let fraction = (i as f64 + (rand_u64() % 100) as f64 / 100.0) / n as f64;
         std::thread::sleep(full.mul_f64(fraction * 1.1));
         let _ = child.kill();
         child.wait().unwrap();
         // 不是停在舊密碼，就是已換成新密碼；不能兩個都打不開
-        match tndb::open(&path, PW) {
+        match tndb::open(&path, &pw) {
             Ok(conn) => {
                 drop(conn);
-                drop(verify(&path, PW, &header));
-                assert!(tndb::open(&path, "pw-rekeyed").is_err());
+                drop(verify(&path, &pw, &header));
+                assert!(tndb::open(&path, &rekeyed).is_err());
             }
-            Err(_) => drop(verify(&path, "pw-rekeyed", &header)),
+            Err(_) => drop(verify(&path, &rekeyed, &header)),
         }
     }
 
     // VACUUM
     reset();
-    let (child, out) = spawn_ready(&path, "vacuum");
+    let (child, out) = spawn_ready(&path, "vacuum", &pw, "");
     let started = Instant::now();
     wait_done(child, out);
     let full = started.elapsed();
     for i in 0..n {
         reset();
-        let (mut child, _out) = spawn_ready(&path, "vacuum");
+        let (mut child, _out) = spawn_ready(&path, "vacuum", &pw, "");
         let fraction = (i as f64 + (rand_u64() % 100) as f64 / 100.0) / n as f64;
         std::thread::sleep(full.mul_f64(fraction * 1.1));
         let _ = child.kill();
         child.wait().unwrap();
-        let conn = verify(&path, PW, &header);
+        let conn = verify(&path, &pw, &header);
         let rows: i64 = conn
             .query_row("SELECT count(*) FROM pad", [], |row| row.get(0))
             .unwrap();
