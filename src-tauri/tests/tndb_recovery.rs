@@ -125,7 +125,10 @@ fn codes_have_the_expected_shape_and_differ() {
 
 #[test]
 fn sealed_key_opens_only_with_its_code_and_its_database() {
-    let salt = [7u8; 16];
+    // 模擬資料庫的鹽：每次執行都不同
+    let salt: [u8; 16] = std::array::from_fn(|_| rand_u64() as u8);
+    let mut other_salt = salt;
+    other_salt[0] ^= 1;
     let key = recovery::derive_db_key(&new_password(), &salt);
     let code = recovery::generate_code().unwrap();
     let blob = recovery::seal(&code, &key, &salt).unwrap();
@@ -140,7 +143,7 @@ fn sealed_key_opens_only_with_its_code_and_its_database() {
     assert!(recovery::unseal(&typed, &blob, &salt).is_some());
 
     assert!(recovery::unseal(&recovery::generate_code().unwrap(), &blob, &salt).is_none());
-    assert!(recovery::unseal(&code, &blob, &[8u8; 16]).is_none());
+    assert!(recovery::unseal(&code, &blob, &other_salt).is_none());
     let mut tampered = blob.clone();
     tampered[60] ^= 1;
     assert!(recovery::unseal(&code, &tampered, &salt).is_none());

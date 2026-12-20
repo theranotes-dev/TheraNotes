@@ -76,8 +76,11 @@ impl From<rusqlite::Error> for RecoveryError {
 
 type Result<T> = std::result::Result<T, RecoveryError>;
 
-fn random_bytes(dest: &mut [u8]) -> Result<()> {
-    getrandom::fill(dest).map_err(|_| RecoveryError::Random)
+/// 由作業系統取得 `N` 個亂數位元組。緩衝區不先填入固定值，直接由亂數來源寫入。
+fn random_array<const N: usize>() -> Result<[u8; N]> {
+    let mut buffer = [std::mem::MaybeUninit::<u8>::uninit(); N];
+    let filled = getrandom::fill_uninit(&mut buffer).map_err(|_| RecoveryError::Random)?;
+    <[u8; N]>::try_from(&*filled).map_err(|_| RecoveryError::Random)
 }
 
 /// 產生新的還原碼，格式為 `XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`。
@@ -87,9 +90,8 @@ pub fn generate_code() -> Result<String> {
     let mut out = String::with_capacity(CODE_LENGTH + CODE_LENGTH / 4);
     let mut count = 0;
     while count < CODE_LENGTH {
-        let mut byte = [0u8; 1];
-        random_bytes(&mut byte)?;
-        let value = byte[0] as usize;
+        let [byte] = random_array::<1>()?;
+        let value = byte as usize;
         if value >= limit {
             continue;
         }
@@ -143,10 +145,8 @@ fn associated_data(db_salt: &DbSalt) -> Vec<u8> {
 
 /// 以還原碼加密資料庫金鑰，產生一筆還原資料。
 pub fn seal(code: &str, key: &DbKey, db_salt: &DbSalt) -> Result<Vec<u8>> {
-    let mut salt = [0u8; 16];
-    let mut nonce = [0u8; 24];
-    random_bytes(&mut salt)?;
-    random_bytes(&mut nonce)?;
+    let salt = random_array::<16>()?;
+    let nonce = random_array::<24>()?;
     let wrapping = wrapping_key(code, &salt);
     let cipher = XChaCha20Poly1305::new(&Key::from(*wrapping));
     let ciphertext = cipher
@@ -196,15 +196,14 @@ pub fn unseal(code: &str, blob: &[u8], db_salt: &DbSalt) -> Option<DbKey> {
 /// 開啟中的資料庫的鹽。
 pub fn db_salt(conn: &Connection) -> Result<DbSalt> {
     let hex: String = conn.query_row("PRAGMA cipher_salt", [], |row| row.get(0))?;
-    let mut salt = [0u8; 16];
-    if hex.len() != salt.len() * 2 || !hex.is_ascii() {
+    if hex.len() != 32 || !hex.is_ascii() {
         return Err(RecoveryError::Header("cipher_salt 長度不符".into()));
     }
-    for (i, byte) in salt.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16)
-            .map_err(|_| RecoveryError::Header("cipher_salt 格式不符".into()))?;
-    }
-    Ok(salt)
+    let bytes = (0..16)
+        .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16))
+        .collect::<std::result::Result<Vec<u8>, _>>()
+        .map_err(|_| RecoveryError::Header("cipher_salt 格式不符".into()))?;
+    DbSalt::try_from(bytes).map_err(|_| RecoveryError::Header("cipher_salt 長度不符".into()))
 }
 
 /// 由密碼算出金鑰，並實際以它開啟一次資料庫，確認密碼正確且與 SQLCipher 的導出結果一致。
@@ -307,19 +306,20 @@ pub fn change_password(conn: &Connection, new_password: &str) -> Result<String> 
 
 /// 直接從檔案讀出檔頭與資料庫的鹽（資料庫未開啟時使用）。
 pub fn read_header_file(path: &Path) -> Result<(Header, DbSalt)> {
-    let mut head = [0u8; HEADER_SIZE];
-    let mut salt = [0u8; 16];
+    let not_tndb = || RecoveryError::Header("不是 .tndb 檔".into());
     let mut file = std::fs::File::open(path).map_err(RecoveryError::Io)?;
-    file.read_exact(&mut head)
-        .and_then(|_| file.read_exact(&mut salt))
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::UnexpectedEof {
-                RecoveryError::Header("不是 .tndb 檔".into())
-            } else {
-                RecoveryError::Io(e)
-            }
-        })?;
-    let header = Header::from_bytes(&head).map_err(RecoveryError::Header)?;
+    let mut bytes = Vec::with_capacity(HEADER_SIZE + 16);
+    file.by_ref()
+        .take((HEADER_SIZE + 16) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(RecoveryError::Io)?;
+    if bytes.len() != HEADER_SIZE + 16 {
+        return Err(not_tndb());
+    }
+    let (head, salt) = bytes.split_at(HEADER_SIZE);
+    let head: &[u8; HEADER_SIZE] = head.try_into().map_err(|_| not_tndb())?;
+    let header = Header::from_bytes(head).map_err(RecoveryError::Header)?;
+    let salt = DbSalt::try_from(salt).map_err(|_| not_tndb())?;
     Ok((header, salt))
 }
 
