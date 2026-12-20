@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 
+mod docx;
 mod migrations;
 
 // --- v2.1 資料結構定義 (新增 case_status，v7 新增大量欄位) ---
@@ -2148,49 +2149,121 @@ fn generate_docx_export(
     sessions: &[Session],
     output_path: &str,
 ) -> Result<(), String> {
-    use docx_rs::*;
+    let document = build_docx_document(
+        case_info,
+        field_settings,
+        sessions,
+        &Local::now().format("%Y-%m-%d %H:%M").to_string(),
+    );
 
-    // 輔助函數：建立段落
-    fn create_para(text: &str, size: usize, bold: bool) -> Paragraph {
-        if bold {
-            Paragraph::new().add_run(Run::new().add_text(text).size(size).bold())
+    let file =
+        std::fs::File::create(output_path).map_err(|e| format!("建立 DOCX 檔案失敗：{}", e))?;
+    docx::write_docx(std::io::BufWriter::new(file), &document)
+        .map_err(|e| format!("寫入 DOCX 檔案失敗：{}", e))
+}
+
+// Word 匯出用的顏色（設計系統的品牌色與中性色，不含 #）
+const DOCX_BRAND: &str = "C85243";
+const DOCX_MUTED: &str = "8A7F76";
+const DOCX_HAIRLINE: &str = "E5E2DE";
+const DOCX_SUBTLE: &str = "F7F5F2";
+
+// 區塊小標題：品牌色、粗體、略放寬字距
+fn docx_section_label(text: &str) -> docx::Paragraph {
+    docx::Paragraph::new(
+        docx::Run::new(text)
+            .size(18)
+            .bold()
+            .color(DOCX_BRAND)
+            .spacing(20),
+    )
+    .space(0, 80)
+    .keep_next()
+}
+
+// 個案資訊表：短欄位兩組並排，內容較長或有換行的欄位獨占一列
+fn docx_field_table(fields: &[String]) -> docx::Table {
+    use docx::{Cell, Paragraph, Run};
+
+    let label_width = 1500;
+    let value_width = docx::TEXT_WIDTH / 2 - label_width;
+    let label = |text: &str| Cell::new(Paragraph::new(Run::new(text).size(18).color(DOCX_MUTED)));
+    let value = |text: &str| Cell::new(Paragraph::text(text));
+
+    let mut rows: Vec<Vec<docx::Cell>> = Vec::new();
+    let mut pending: Option<(&str, &str)> = None;
+    for field in fields {
+        let (name, content) = field.split_once('：').unwrap_or(("", field.as_str()));
+        let is_long = content.chars().count() > 16 || content.contains('\n');
+        if is_long {
+            if let Some((n, c)) = pending.take() {
+                rows.push(vec![label(n), value(c).span(3)]);
+            }
+            rows.push(vec![label(name), value(content).span(3)]);
+        } else if let Some((n, c)) = pending.take() {
+            rows.push(vec![label(n), value(c), label(name), value(content)]);
         } else {
-            Paragraph::new().add_run(Run::new().add_text(text).size(size))
+            pending = Some((name, content));
         }
     }
+    if let Some((n, c)) = pending {
+        rows.push(vec![label(n), value(c).span(3)]);
+    }
 
-    let mut docx = Docx::new();
+    docx::Table {
+        widths: vec![label_width, value_width, label_width, value_width],
+        rows,
+        line_color: DOCX_HAIRLINE,
+    }
+}
 
-    // 標題
-    docx = docx.add_paragraph(
-        Paragraph::new()
-            .add_run(
-                Run::new()
-                    .add_text("TheraNotes 諮商紀錄匯出")
-                    .size(32)
-                    .bold(),
-            )
-            .align(AlignmentType::Center),
+// Word 匯出的版面：標題區、個案資訊表、逐次的晤談紀錄
+fn build_docx_document(
+    case_info: Option<&Case>,
+    field_settings: Option<&FieldVisibilitySettings>,
+    sessions: &[Session],
+    exported_at: &str,
+) -> docx::Document {
+    use docx::{Block, Border, Paragraph, Run};
+
+    let mut doc: Vec<Block> = Vec::new();
+
+    // 標題區：標誌與名稱、文件標題、匯出資訊，底下一條品牌色的線
+    doc.push(
+        Paragraph::new(Run::new("  TheraNotes").size(22).bold().color(DOCX_BRAND))
+            .with_logo()
+            .space(0, 160)
+            .into(),
     );
-
-    docx = docx.add_paragraph(
-        Paragraph::new()
-            .add_run(
-                Run::new()
-                    .add_text(format!(
-                        "匯出日期：{}",
-                        Local::now().format("%Y-%m-%d %H:%M")
-                    ))
-                    .size(20),
-            )
-            .align(AlignmentType::Center),
+    doc.push(
+        Paragraph::new(Run::new("諮商紀錄").size(44).bold())
+            .line(240)
+            .space(0, 100)
+            .into(),
     );
-
-    docx = docx.add_paragraph(Paragraph::new());
+    let summary = match case_info {
+        Some(case) => format!(
+            "個案代號 {}　　共 {} 次晤談　　匯出於 {}",
+            case.client_id,
+            sessions.len(),
+            exported_at
+        ),
+        None => format!("共 {} 次晤談　　匯出於 {}", sessions.len(), exported_at),
+    };
+    doc.push(
+        Paragraph::new(Run::new(summary).size(18).color(DOCX_MUTED))
+            .border_bottom(Border {
+                color: DOCX_BRAND,
+                width: 12,
+                space: 10,
+            })
+            .space(0, 360)
+            .into(),
+    );
 
     // 個案資訊
     if let Some(case) = case_info {
-        docx = docx.add_paragraph(create_para("【個案資訊】", 26, true));
+        doc.push(docx_section_label("個案資訊").into());
 
         // 收集所有要顯示的欄位
         let mut fields: Vec<String> = Vec::new();
@@ -2490,17 +2563,12 @@ fn generate_docx_export(
             }
         }
 
-        // 一次性加入所有欄位
-        for field in fields {
-            docx = docx.add_paragraph(create_para(&field, 20, false));
-        }
-
-        docx = docx.add_paragraph(Paragraph::new());
+        doc.push(Block::Table(docx_field_table(&fields)));
+        doc.push(Paragraph::default().into());
     }
 
-    // 諮商紀錄
+    // 晤談紀錄
     for session in sessions.iter() {
-        // 使用標題作為主標題
         let session_title = session
             .title
             .as_ref()
@@ -2508,66 +2576,71 @@ fn generate_docx_export(
             .map(|t| t.as_str())
             .unwrap_or("未命名");
 
-        docx = docx.add_paragraph(
-            Paragraph::new().add_run(Run::new().add_text(session_title).size(26).bold()),
+        // 標題與日期時間，左側一條品牌色的直線
+        let bar = Border {
+            color: DOCX_BRAND,
+            width: 18,
+            space: 8,
+        };
+        doc.push(
+            Paragraph::new(Run::new(session_title).size(28).bold())
+                .border_left(bar)
+                .space(360, 0)
+                .keep_next()
+                .into(),
+        );
+        let mut when = session.session_date.clone();
+        if let Some(time) = session.session_time.as_ref().filter(|t| !t.is_empty()) {
+            when.push('　');
+            when.push_str(time);
+        }
+        doc.push(
+            Paragraph::new(Run::new(when).size(18).color(DOCX_MUTED))
+                .border_left(bar)
+                .space(0, 200)
+                .keep_next()
+                .into(),
         );
 
-        docx = docx.add_paragraph(
-            Paragraph::new().add_run(
-                Run::new()
-                    .add_text(format!("日期：{}", session.session_date))
-                    .size(20),
-            ),
-        );
-
-        if let Some(time) = &session.session_time {
-            if !time.is_empty() {
-                docx = docx.add_paragraph(
-                    Paragraph::new()
-                        .add_run(Run::new().add_text(format!("時間：{}", time)).size(20)),
-                );
-            }
+        if let Some(notes) = session.notes.as_ref().filter(|n| !n.is_empty()) {
+            doc.push(docx_section_label("諮商紀錄").into());
+            // 紀錄中的每一行會各自成為一個段落
+            doc.push(
+                Paragraph::text(notes.as_str())
+                    .line(360)
+                    .space(0, 200)
+                    .into(),
+            );
         }
 
-        docx = docx.add_paragraph(Paragraph::new());
-
-        if let Some(notes) = &session.notes {
-            if !notes.is_empty() {
-                docx = docx.add_paragraph(
-                    Paragraph::new().add_run(Run::new().add_text("【諮商紀錄】").size(22).bold()),
-                );
-                // 將整個諮商紀錄作為一個段落
-                docx = docx
-                    .add_paragraph(Paragraph::new().add_run(Run::new().add_text(notes).size(20)));
-                docx = docx.add_paragraph(Paragraph::new());
-            }
+        if let Some(psych_notes) = session
+            .psychologist_notes
+            .as_ref()
+            .filter(|n| !n.is_empty())
+        {
+            doc.push(docx_section_label("心理師札記").into());
+            // 札記放在淺色底的區塊裡，與正式紀錄區隔
+            doc.push(
+                Paragraph::text(psych_notes.as_str())
+                    .line(360)
+                    .shade(DOCX_SUBTLE)
+                    .indent(113, 113)
+                    .space(0, 200)
+                    .into(),
+            );
         }
-
-        if let Some(psych_notes) = &session.psychologist_notes {
-            if !psych_notes.is_empty() {
-                docx = docx.add_paragraph(
-                    Paragraph::new().add_run(Run::new().add_text("【心理師札記】").size(22).bold()),
-                );
-                // 將整個心理師札記作為一個段落
-                docx = docx.add_paragraph(
-                    Paragraph::new().add_run(Run::new().add_text(psych_notes).size(20)),
-                );
-                docx = docx.add_paragraph(Paragraph::new());
-            }
-        }
-
-        docx = docx.add_paragraph(Paragraph::new());
     }
 
-    // 寫入檔案
-    let file =
-        std::fs::File::create(output_path).map_err(|e| format!("建立 DOCX 檔案失敗：{}", e))?;
-
-    docx.build()
-        .pack(file)
-        .map_err(|e| format!("寫入 DOCX 檔案失敗：{}", e))?;
-
-    Ok(())
+    docx::Document {
+        blocks: doc,
+        header_left: "TheraNotes　諮商紀錄".to_string(),
+        header_right: case_info
+            .map(|case| format!("個案代號 {}", case.client_id))
+            .unwrap_or_default(),
+        footer_left: format!("由 TheraNotes 匯出　{}", exported_at),
+        footer_page: "第 {page} 頁，共 {pages} 頁".to_string(),
+        logo_png: Some(include_bytes!("../icons/128x128@2x.png")),
+    }
 }
 
 #[tauri::command]
@@ -3562,5 +3635,204 @@ mod pdf_font_tests {
         layer.use_text("諮商紀錄匯出", 14.0, Mm(20.0), Mm(270.0), &font);
         let pdf = doc.save_to_bytes().expect("應能輸出 PDF");
         assert!(pdf.starts_with(b"%PDF"));
+    }
+}
+
+#[cfg(test)]
+mod docx_export_tests {
+    use super::*;
+    use docx::Block;
+
+    // 虛構的測試資料，不對應任何真實個案
+    fn sample_case() -> Case {
+        serde_json::from_value(serde_json::json!({
+            "id": 1,
+            "client_id": "A-0001",
+            "name": "測試個案",
+            "gender": "女",
+            "birth_date": "2000-01-01",
+            "identifier_no": "X000000000",
+            "phone": "0900-000-000",
+            "email": "sample@example.com",
+            "case_status": "晤談中",
+            "risk_level": "低",
+            "case_open_date": "2026-01-05",
+            "case_source": "自行求助",
+            "is_recorded": 0,
+            "is_flexible_time": 0,
+            "counseling_location": "第一晤談室",
+            "occupation": "學生",
+            "case_conceptualization": "（範例）個案近期因課業壓力出現睡眠困擾。\n初步以壓力調適與作息調整為方向。",
+            "remarks": "含特殊字元的備註 <A&B> \"引號\"",
+            "created_at": "2026-01-05 10:00:00"
+        }))
+        .unwrap()
+    }
+
+    fn session(
+        title: Option<&str>,
+        notes: Option<&str>,
+        psychologist_notes: Option<&str>,
+    ) -> Session {
+        Session {
+            id: 1,
+            case_id: 1,
+            session_date: "2026-01-05".to_string(),
+            session_time: Some("14:00".to_string()),
+            title: title.map(str::to_string),
+            notes: notes.map(str::to_string),
+            psychologist_notes: psychologist_notes.map(str::to_string),
+            created_at: "2026-01-05 15:00:00".to_string(),
+        }
+    }
+
+    fn sample_sessions() -> Vec<Session> {
+        vec![
+            session(
+                Some("第一次晤談：建立關係與蒐集資料"),
+                Some("（範例）個案準時到達，表示這兩週睡眠時間不固定，平均入睡時間約凌晨兩點。\n\n晤談中討論了目前的作息安排，以及考試前的準備方式。個案能清楚描述自己的狀況，並願意嘗試記錄睡眠日誌。\n\n下次晤談前的約定：\n\t1. 每日記錄就寢與起床時間\n\t2. 睡前一小時不使用手機"),
+                Some("（範例）個案語速偏快，談到家人時停頓較多，後續可再了解。"),
+            ),
+            session(
+                Some("第二次晤談"),
+                Some("（範例）檢視睡眠日誌，入睡時間提前約四十分鐘。個案表示白天精神有改善。"),
+                None,
+            ),
+            session(None, None, None),
+        ]
+    }
+
+    fn paragraphs(document: &docx::Document) -> Vec<String> {
+        document
+            .blocks
+            .iter()
+            .filter_map(|block| match block {
+                Block::Paragraph(p) => Some(p.runs.iter().map(|r| r.text.as_str()).collect()),
+                Block::Table(_) => None,
+            })
+            .collect()
+    }
+
+    fn table_rows(document: &docx::Document) -> Vec<Vec<String>> {
+        document
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::Table(table) => Some(table),
+                Block::Paragraph(_) => None,
+            })
+            .expect("應該有個案資訊表")
+            .rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|cell| {
+                        cell.paragraph
+                            .runs
+                            .iter()
+                            .map(|r| r.text.as_str())
+                            .collect()
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sessions_are_laid_out_in_order() {
+        let document = build_docx_document(None, None, &sample_sessions(), "2026-01-06 09:00");
+        assert_eq!(
+            paragraphs(&document),
+            [
+                "  TheraNotes",
+                "諮商紀錄",
+                "共 3 次晤談　　匯出於 2026-01-06 09:00",
+                "第一次晤談：建立關係與蒐集資料",
+                "2026-01-05　14:00",
+                "諮商紀錄",
+                sample_sessions()[0].notes.as_deref().unwrap(),
+                "心理師札記",
+                "（範例）個案語速偏快，談到家人時停頓較多，後續可再了解。",
+                "第二次晤談",
+                "2026-01-05　14:00",
+                "諮商紀錄",
+                "（範例）檢視睡眠日誌，入睡時間提前約四十分鐘。個案表示白天精神有改善。",
+                "未命名",
+                "2026-01-05　14:00",
+            ]
+        );
+        assert_eq!(document.header_right, "");
+        assert_eq!(document.footer_left, "由 TheraNotes 匯出　2026-01-06 09:00");
+    }
+
+    #[test]
+    fn case_fields_go_into_the_table() {
+        let case = sample_case();
+        let document = build_docx_document(Some(&case), None, &[], "2026-01-06 09:00");
+        let rows = table_rows(&document);
+
+        // 短欄位兩組並排
+        assert_eq!(rows[0], ["個案代號", "A-0001", "姓名", "測試個案"]);
+        // 內容較長或有換行的欄位獨占一列，內容保持原樣
+        let long = rows
+            .iter()
+            .find(|row| row[0] == "個案概念化")
+            .expect("應該有個案概念化");
+        assert_eq!(long.len(), 2);
+        assert_eq!(long[1], case.case_conceptualization.clone().unwrap());
+        // 每個欄位都只出現一次
+        let names: Vec<&String> = rows.iter().flat_map(|row| row.iter().step_by(2)).collect();
+        let mut unique = names.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(names.len(), unique.len());
+
+        assert_eq!(document.header_right, "個案代號 A-0001");
+        assert!(paragraphs(&document)[2].starts_with("個案代號 A-0001　　共 0 次晤談"));
+    }
+
+    #[test]
+    fn hidden_fields_stay_out_of_the_export() {
+        let case = sample_case();
+        let settings = FieldVisibilitySettings {
+            show_phone: false,
+            ..FieldVisibilitySettings::default()
+        };
+        let document = build_docx_document(Some(&case), Some(&settings), &[], "2026-01-06 09:00");
+        let rows = table_rows(&document);
+        assert!(!rows.iter().flatten().any(|text| text == "電話"));
+        assert!(!rows
+            .iter()
+            .flatten()
+            .any(|text| text.contains("0900-000-000")));
+    }
+
+    #[test]
+    fn exported_file_is_a_readable_docx() {
+        let path = std::env::var("THERANOTES_DOCX_SAMPLE")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| {
+                std::env::temp_dir()
+                    .join(format!("theranotes-docx-test-{}.docx", std::process::id()))
+            });
+        generate_docx_export(
+            Some(&sample_case()),
+            None,
+            &sample_sessions(),
+            path.to_str().unwrap(),
+        )
+        .unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        if std::env::var("THERANOTES_DOCX_SAMPLE").is_err() {
+            let _ = std::fs::remove_file(&path);
+        }
+
+        let files = docx::read_zip_for_tests(&bytes);
+        let document = String::from_utf8(files["word/document.xml"].clone()).unwrap();
+        docx::assert_balanced_for_tests(&document);
+        assert!(document.contains("含特殊字元的備註 &lt;A&amp;B&gt; &quot;引號&quot;"));
+        assert!(document.contains("<w:tab/>"));
+        // 標誌圖是真正的 PNG
+        assert_eq!(&files["word/media/logo.png"][..8], b"\x89PNG\r\n\x1a\n");
     }
 }
