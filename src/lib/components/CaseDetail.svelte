@@ -5,10 +5,10 @@
   import SessionList from './SessionList.svelte';
   import SessionForm from './SessionForm.svelte';
   import ExportSessionDialog from './ExportSessionDialog.svelte';
-  import { tabStore } from '#lib/stores/tabStore.ts';
+  import { goToCases } from '#lib/navigation.ts';
   import { FIELD_CONFIGS, getFieldMetadata, CATEGORY_ORDER } from '#lib/fieldConfig.ts';
 
-  // 這個元件會從 TabContainer 接收要顯示的個案 ID
+  // 這個元件會從個案頁的路由（/cases/編號）接收要顯示的個案 ID
   let { caseId }: { caseId: number } = $props();
 
   // 存放從後端抓取到的完整個案資料
@@ -114,8 +114,8 @@
       // 觸發自訂事件，通知個案總覽頁面重新載入列表
       window.dispatchEvent(new CustomEvent('case-deleted'));
 
-      // 關閉當前分頁，返回個案總覽
-      tabStore.closeTab(`case-${caseId}`);
+      // 回到個案清單
+      void goToCases();
     } catch (e) {
       console.error(e);
       alert(`刪除個案失敗：${e}`);

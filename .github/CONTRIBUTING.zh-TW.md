@@ -58,6 +58,8 @@ cargo test                                     # 執行測試
 
 新畫面的文字一律來自字串檔，不直接寫在元件裡，寫法見 [docs/I18N.md](../docs/I18N.md)。
 
+新畫面照設計畫布做，使用設計系統的元件；Tailwind 只留給 1.x 的舊畫面。外框、頁面與共用元件的寫法見 [docs/UI.md](../docs/UI.md)。
+
 前端測試放在被測的檔案旁邊，檔名為 `*.test.ts`。`src/lib/utils/tagUtils.test.ts` 是純函式的範例，`src/lib/components/Tab.test.ts` 是元件的範例。測試請使用假資料。
 
 ESLint 會把現有畫面裡既有的一些問題列為警告，不會擋下 PR，但請不要新增。

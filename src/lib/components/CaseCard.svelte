@@ -1,7 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import type { Case } from '#lib/types.ts';
-  import { tabStore } from '#lib/stores/tabStore.ts';
+  import { openCase } from '#lib/navigation.ts';
 
   let { case: caseData }: { case: Case } = $props();
 
@@ -78,7 +78,7 @@
 
 <div
   class="bg-cream-50 rounded-xl shadow-md p-6 hover:shadow-xl border border-warm-gray-200 hover:border-brand-primary transition-all duration-300 cursor-pointer h-full flex flex-col justify-between group"
-  onclick={() => tabStore.openCaseTab(caseData)}
+  onclick={() => openCase(caseData.id)}
 >
   <div>
     <div class="flex justify-between items-start">

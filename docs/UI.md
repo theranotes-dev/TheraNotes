@@ -1,0 +1,78 @@
+# 2.0 介面：外框、頁面與共用元件
+
+_English summary at the end._
+
+2.0 的畫面以設計畫布為準（畫面與文字都經維護者核對過），樣式來自 TheraNotes 設計系統。這份文件說明新介面的外框怎麼組成、頁面放在哪裡，以及寫新畫面時要用的共用元件。
+
+## 外框與頁面
+
+登入後，`src/routes/+layout.svelte` 把頁面放進 `AppShell`：左邊是側欄，右邊是目前的頁面。程式用網址 `#` 後面那段決定顯示哪一頁（SvelteKit 的 hash 路由），Tauri 只需要提供 `index.html`。
+
+| 網址              | 頁面                     | 檔案                                                   | 之後由誰取代       |
+| ----------------- | ------------------------ | ------------------------------------------------------ | ------------------ |
+| `#/`              | 今日                     | `src/routes/+page.svelte`                              | #66                |
+| `#/cases`         | 個案                     | `src/routes/cases/+page.svelte`（暫用 1.x 個案總覽）   | #67、#68           |
+| `#/cases/12`      | 單一個案                 | `src/routes/cases/[id=integer]/+page.svelte`（暫用 1.x）| #68                |
+| `#/calendar`      | 行事曆                   | `src/routes/calendar/+page.svelte`（暫用 1.x）         | #70                |
+| `#/settings/一類` | 設定（一般、表單欄位、備份與加密） | `src/routes/settings/[[section=settingsSection]]/+page.svelte`（內容暫用 1.x） | #75 |
+
+- 連結的網址用 `$app/paths` 的 `resolve('/cases')` 產生（lint 會檢查），程式裡換頁用 `src/lib/navigation.ts` 的函式（`openCase(id)`、`goToCalendar()` 等）。
+- 新增頁面時，在 `src/routes/` 加資料夾，側欄項目在 `src/lib/shell/Sidebar.svelte`。
+- 網址參數的檢查（個案編號只接受正整數、設定分類只接受已有的分類）在 `src/params.ts`。
+- 「今日」完成前，開啟程式會先到個案頁，和 1.x 一樣（`AppShell.svelte`）。
+
+## 樣式
+
+- `src/lib/design/tokens.css`、`src/lib/design/theranotes.css` 從設計系統整份複製，**請勿手改**。設計系統更新時整份覆蓋；`theranotes.css` 要再拿掉開頭載入 Google Fonts 的 `@import`（程式的內容安全政策不允許連外，字型改用系統內建的中文字型）。這兩個檔案不經 Prettier 排版，保持與設計系統一致。
+- 新畫面用設計系統的 `tn-` 類別與 tokens 變數（`var(--ink)`、`var(--space-4)`、`var(--text-h2)` 等），版面寫在元件自己的 `<style>` 裡。顏色、字級、間距不要寫死數值，從 tokens 取。
+- **Tailwind**：只留給 1.x 的舊畫面。新畫面不用 Tailwind 類別；舊畫面全部換掉後（#75 前後）移除 Tailwind 與 `tailwind.config.js`。
+- 需要等待的地方一律用 `<Loader>`；介面文字不用警示色嚇人，紅色（`danger`）只用於無法復原的動作。
+
+## 共用元件（`src/lib/ui/`）
+
+| 元件 | 用途 |
+| --- | --- |
+| `Button` | 按鈕。`variant`：`default`、`primary`（一個畫面最多一個）、`ghost`、`danger`（只用於無法復原的動作）；`size="lg"`；給 `href` 變成外觀相同的連結。預設 `type="button"`，不會誤送出表單。 |
+| `TextField` | 標籤加輸入框。`hint` 是說明，`error` 是錯誤訊息（輸入框會標成無效並由螢幕閱讀器念出）。`bind:value`。 |
+| `Dialog` | 對話框，用瀏覽器內建的 `<dialog>`：開啟時背景不能操作，按 Esc 關閉。刪除這類無法復原的確認用 `role="alertdialog"`，點背景不會關閉。按鈕放在 `actions`，取消在左、主要動作在右。 |
+| `showToast()`、`Toaster` | 操作完成的訊息（畫布 A44）：右下角出現，數秒後或點畫面其他地方時消失。可以反悔的操作傳 `action: { label: '復原', run }`。`Toaster` 已放在外框，任何地方呼叫 `showToast()` 即可。 |
+| `Alert` | 留在畫面上直到關閉的提示。操作失敗用 `tone="danger"`：標題寫結果，內文寫下一步，`actions` 放可以接著做的按鈕。 |
+| `Loader` | 等待圖示（TheraNotes 標誌的鎖頭打開、鑰匙孔轉一圈）。`label` 寫正在做什麼；`size` 為 `sm`、`md`、`lg`；`inline` 讓文字放右邊。 |
+
+```svelte
+<script lang="ts">
+  import Button from '#lib/ui/Button.svelte';
+  import Dialog from '#lib/ui/Dialog.svelte';
+  import { showToast } from '#lib/ui/toast.svelte.ts';
+  import { t } from '#lib/i18n/index.svelte.ts';
+
+  let confirming = $state(false);
+
+  async function remove() {
+    confirming = false;
+    await deleteNote();
+    showToast(t('note.deleted'));
+  }
+</script>
+
+<Button variant="danger" onclick={() => (confirming = true)}>{t('note.delete')}</Button>
+
+<Dialog bind:open={confirming} role="alertdialog" title={t('note.deleteConfirm.title')}>
+  <p>{t('note.deleteConfirm.body')}</p>
+  {#snippet actions()}
+    <Button onclick={() => (confirming = false)}>{t('common.cancel')}</Button>
+    <Button variant="danger" onclick={remove}>{t('note.deleteConfirm.action')}</Button>
+  {/snippet}
+</Dialog>
+```
+
+介面文字一律來自字串檔，寫法見 [I18N.md](I18N.md)。
+
+## English summary
+
+- After sign-in, `src/routes/+layout.svelte` wraps every page in `AppShell` (sidebar on the left, the page on the right). Pages are chosen from the part of the URL after `#` (SvelteKit hash routing), so Tauri only serves `index.html`.
+- Routes: `#/` Today, `#/cases`, `#/cases/<id>`, `#/calendar`, `#/settings/<general|form|backup>`. Most of them still show the 1.x screens until the screen issues (#66 to #75) replace them. Until Today (#66) is built, the app opens on the client list as 1.x did.
+- Build links with `resolve()` from `$app/paths` (lint enforces it), and navigate from code with the helpers in `src/lib/navigation.ts`. Route parameter matchers live in `src/params.ts`.
+- `src/lib/design/` is copied verbatim from the TheraNotes design system. Do not edit it by hand; overwrite it when the design system changes and drop the Google Fonts `@import` from `theranotes.css` (the content security policy blocks remote fonts). Prettier skips this folder.
+- New screens use the design system's `tn-` classes and token variables, with layout in the component's own `<style>`. Tailwind stays only for the 1.x screens and will be removed once they are all replaced.
+- Shared components in `src/lib/ui/`: `Button`, `TextField`, `Dialog` (native `<dialog>`; use `role="alertdialog"` for irreversible confirmations), `showToast()` with `Toaster`, `Alert` (stays until dismissed; use `tone="danger"` for failures with a next step), and `Loader` (use it wherever the user waits).

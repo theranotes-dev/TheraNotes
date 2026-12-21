@@ -1,0 +1,118 @@
+<!--
+  對話框（設計系統 tn-dialog），用瀏覽器內建的 <dialog>：開啟時背景無法操作，按 Esc 關閉，焦點留在對話框內。
+  - 刪除這類無法復原的確認用 role="alertdialog"，點背景不會關閉，必須按按鈕。
+  - actions 放按鈕列，取消在左、主要動作在右（設計系統的順序）。
+  用法：
+    <Dialog bind:open title="刪除「第 4 次晤談」的紀錄？" role="alertdialog">
+      <p>刪除後無法復原。</p>
+      {#snippet actions()}
+        <Button onclick={() => (open = false)}>取消</Button>
+        <Button variant="danger" onclick={remove}>刪除紀錄</Button>
+      {/snippet}
+    </Dialog>
+-->
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+
+  type Props = {
+    open?: boolean;
+    title?: string;
+    role?: 'dialog' | 'alertdialog';
+    /** 寬度（px），畫布的對話框多為 440 */
+    width?: number;
+    /** 點對話框外的背景是否關閉；alertdialog 預設不關閉 */
+    closeOnBackdrop?: boolean;
+    onclose?: () => void;
+    children?: Snippet;
+    actions?: Snippet;
+  };
+
+  let {
+    open = $bindable(false),
+    title,
+    role = 'dialog',
+    width = 440,
+    closeOnBackdrop,
+    onclose,
+    children,
+    actions
+  }: Props = $props();
+
+  let dialog = $state<HTMLDialogElement>();
+  const uid = $props.id();
+  const titleId = `dialog-title-${uid}`;
+
+  let backdropCloses = $derived(closeOnBackdrop ?? role === 'dialog');
+
+  $effect(() => {
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      // 舊的 WebView 或測試環境沒有 showModal 時，至少把對話框顯示出來
+      if (typeof dialog.showModal === 'function') dialog.showModal();
+      else dialog.setAttribute('open', '');
+    } else if (!open && dialog.open) {
+      if (typeof dialog.close === 'function') dialog.close();
+      else dialog.removeAttribute('open');
+    }
+  });
+
+  // 使用者關閉對話框（按 Esc 或點背景）時通知外層；外層自己把 open 改成 false 時不通知
+  function requestClose() {
+    if (!open) return;
+    open = false;
+    onclose?.();
+  }
+
+  // 按 Esc 時瀏覽器會自己關掉 <dialog> 並觸發 close 事件，這裡把狀態同步回來
+  function handleClose() {
+    requestClose();
+  }
+
+  function handleClick(event: MouseEvent) {
+    // 點到 <dialog> 本身（而不是裡面的內容）就是點到背景
+    if (backdropCloses && event.target === dialog) requestClose();
+  }
+</script>
+
+<dialog
+  bind:this={dialog}
+  class="tn-dialog"
+  {role}
+  aria-labelledby={title ? titleId : undefined}
+  aria-modal="true"
+  style:width="{width}px"
+  onclose={handleClose}
+  onclick={handleClick}
+>
+  {#if title}<h3 id={titleId}>{title}</h3>{/if}
+  <div class="body">{@render children?.()}</div>
+  {#if actions}
+    <div class="tn-dialog-actions">{@render actions()}</div>
+  {/if}
+</dialog>
+
+<style>
+  dialog {
+    border: 0;
+    color: var(--ink);
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 32px);
+    overflow: auto;
+    box-sizing: border-box;
+  }
+  dialog::backdrop {
+    /* 與畫布 A13、A46 的背景相同：品牌墨色 45% */
+    background: rgba(46, 39, 35, 0.45);
+  }
+  h3 {
+    margin: 0 0 12px;
+  }
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .tn-dialog-actions {
+    margin-top: 16px;
+  }
+</style>

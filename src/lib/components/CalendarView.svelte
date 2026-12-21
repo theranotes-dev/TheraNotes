@@ -2,7 +2,7 @@
   import type { Case, CalendarAdjustment } from '#lib/types.ts';
   import CalendarCard from './CalendarCard.svelte';
   import CalendarContextMenu from './CalendarContextMenu.svelte';
-  import { tabStore } from '#lib/stores/tabStore.ts';
+  import { openCase } from '#lib/navigation.ts';
   import {
     getWeekInfo,
     formatDateShort,
@@ -416,11 +416,11 @@
   }
 
   function handleViewDetails(caseData: Case) {
-    tabStore.openCaseTab(caseData);
+    void openCase(caseData.id);
   }
 
   function handleCardClick(caseData: Case) {
-    tabStore.openCaseTab(caseData);
+    void openCase(caseData.id);
   }
 </script>
 

@@ -1,0 +1,225 @@
+/* 從 TheraNotes 設計系統複製（bundle.css），只拿掉開頭載入 Google Fonts 的 @import：
+   程式的內容安全政策不允許連外載入字型，字型改由 tokens 的備用字型（系統內建的中文字型）顯示。
+   請勿手改：設計系統更新時整份覆蓋，再拿掉同一行 @import。 */
+
+/* TheraNotes — shared styles for the website and the desktop app. Every value comes from tokens.css. */
+body { margin: 0; font-family: var(--font-sans); font-size: 15px; line-height: 1.65; background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
+.tn-row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; padding: var(--space-5); }
+.tn-col { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); }
+.tn-mono { font-family: var(--font-mono); }
+:where(button, a, input, [tabindex]):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Button */
+.tn-btn { font: inherit; font-size: 14px; font-weight: 500; height: 36px; padding: 0 var(--space-4); border-radius: var(--radius-md); border: 1px solid var(--line-strong);
+  background: var(--surface); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; gap: var(--space-2); text-decoration: none; }
+.tn-btn:hover { background: var(--surface-hover); }
+.tn-btn-primary { background: var(--brand-strong); border-color: var(--brand-strong); color: var(--on-brand); }
+.tn-btn-primary:hover { background: var(--brand-strong); filter: brightness(1.08); }
+.tn-btn-ghost { background: transparent; border-color: transparent; color: var(--ink-muted); }
+.tn-btn-ghost:hover { color: var(--ink); }
+.tn-btn-danger { background: var(--surface); border-color: var(--danger); color: var(--danger); }
+.tn-btn-lg { height: 48px; padding: 0 var(--space-5); font-size: 16px; border-radius: var(--radius-md); }
+.tn-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Field */
+.tn-field { display: flex; flex-direction: column; gap: 6px; width: 320px; }
+.tn-field > span { font-size: 14px; font-weight: 500; }
+.tn-input { font: inherit; font-size: 15px; height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-md); border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); }
+.tn-input::placeholder { color: var(--ink-muted); }
+.tn-input:focus { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-color: var(--brand-strong); }
+textarea.tn-input { height: auto; min-height: 88px; padding: var(--space-2) var(--space-3); line-height: 1.65; resize: vertical; }
+.tn-hint { font-size: 13px; color: var(--ink-muted); }
+.tn-field-error .tn-input { border-color: var(--danger); }
+.tn-field-error .tn-hint { color: var(--danger); }
+
+/* Search */
+.tn-search { display: flex; align-items: center; gap: var(--space-2); height: 40px; width: 360px; padding: 0 var(--space-3); border-radius: var(--radius-md);
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink-muted); }
+.tn-search:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.tn-search input { border: 0; outline: 0; background: transparent; font: inherit; color: var(--ink); flex: 1; min-width: 0; }
+.tn-search input::placeholder { color: var(--ink-muted); }
+.tn-kbd { font-family: var(--font-mono); font-size: 12px; line-height: 18px; padding: 0 6px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); color: var(--ink-muted); }
+
+/* Checkbox and switch */
+.tn-check { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 15px; cursor: pointer; }
+.tn-check input { appearance: none; width: 18px; height: 18px; margin: 0; border-radius: var(--radius-sm); border: 1.5px solid var(--line-strong); background: var(--surface); display: grid; place-content: center; }
+.tn-check input:checked { background: var(--brand-strong); border-color: var(--brand-strong); }
+.tn-check input:checked::after { content: ""; width: 9px; height: 5px; border: 2px solid var(--on-brand); border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px,-1px); }
+.tn-switch input { width: 36px; height: 20px; border-radius: var(--radius-pill); display: block; position: relative; }
+.tn-switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--line-strong); transition: transform .15s; }
+.tn-switch input:checked::after { transform: translateX(16px); background: var(--on-brand); width: 13px; height: 13px; border: 0; }
+@media (prefers-reduced-motion: reduce) { .tn-switch input::after { transition: none; } }
+
+/* Tag */
+.tn-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; line-height: 20px; font-weight: 500; padding: 1px 10px; border-radius: var(--radius-pill); background: var(--bg-subtle); color: var(--ink-muted); white-space: nowrap; }
+.tn-tag-brand { background: var(--brand-soft); color: var(--brand-strong); }
+.tn-tag-success { background: var(--success-soft); color: var(--success); }
+.tn-tag-warning { background: var(--warning-soft); color: var(--warning); }
+.tn-tag-danger { background: var(--danger-soft); color: var(--danger); }
+.tn-tag-info { background: var(--info-soft); color: var(--info); }
+
+/* Alert */
+.tn-alert { display: flex; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); background: var(--info-soft); color: var(--ink); max-width: 520px; }
+.tn-alert svg { flex: none; margin-top: 3px; color: var(--info); }
+.tn-alert b { display: block; font-weight: 700; }
+.tn-alert-success { background: var(--success-soft); } .tn-alert-success svg { color: var(--success); }
+.tn-alert-warning { background: var(--warning-soft); } .tn-alert-warning svg { color: var(--warning); }
+.tn-alert-danger { background: var(--danger-soft); } .tn-alert-danger svg { color: var(--danger); }
+
+/* Toast */
+.tn-toast { display: inline-flex; gap: var(--space-3); align-items: center; background: var(--night); color: #FDFBF7; border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); font-size: 14px; box-shadow: var(--shadow-md); }
+.tn-toast .tn-ok { color: #9FD39A; font-weight: 700; }
+.tn-toast .tn-kbd { color: #CDBFAF; border-color: #6E635A; }
+@keyframes tn-rise { from { transform: translateY(16px); opacity: 0; } }
+.tn-toast-in { animation: tn-rise .4s cubic-bezier(.34,1.56,.64,1) both; }
+@media (prefers-reduced-motion: reduce) { .tn-toast-in { animation: none; } }
+
+/* Card */
+.tn-card { background: var(--surface); border-radius: var(--radius-lg); padding: var(--space-4) var(--space-5); box-shadow: var(--shadow-sm); width: 280px; }
+a.tn-card, button.tn-card { display: block; text-align: left; font: inherit; color: inherit; border: 0; cursor: pointer; text-decoration: none; }
+a.tn-card:hover, button.tn-card:hover { box-shadow: var(--shadow-md); }
+.tn-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); }
+.tn-card-title { font-size: 18px; font-weight: 700; line-height: 1.4; }
+.tn-card-meta { font-family: var(--font-mono); font-size: 13px; color: var(--ink-muted); }
+.tn-card-foot { display: flex; justify-content: space-between; align-items: center; margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-muted); }
+.tn-card-foot b { color: var(--ink); font-weight: 500; }
+
+/* Sidebar */
+.tn-sidebar { width: 220px; background: var(--bg-subtle); padding: var(--space-4) var(--space-3); border-right: 1px solid var(--line); min-height: 300px; box-sizing: border-box; }
+.tn-brand { display: flex; align-items: center; gap: var(--space-2); font-weight: 700; font-size: 17px; padding: 0 var(--space-2); margin-bottom: var(--space-5); color: var(--ink); text-decoration: none; }
+.tn-group { font-size: 12px; font-weight: 700; letter-spacing: .08em; color: var(--ink-muted); padding: var(--space-3) var(--space-3) var(--space-1); }
+.tn-nav { display: flex; align-items: center; gap: var(--space-2); width: 100%; font: inherit; font-size: 14px; padding: 7px var(--space-3); border: 0; border-radius: var(--radius-md); color: var(--ink); background: transparent; cursor: pointer; text-align: left; }
+.tn-nav:hover { background: var(--surface-hover); }
+.tn-nav svg { color: var(--ink-muted); flex: none; }
+.tn-nav[aria-current="page"] { background: var(--brand-soft); color: var(--brand-strong); font-weight: 700; }
+.tn-nav[aria-current="page"] svg { color: var(--brand-strong); }
+.tn-nav .tn-badge { margin-left: auto; font-size: 12px; color: var(--ink-muted); }
+
+/* Tabs */
+.tn-tabs { display: flex; gap: var(--space-5); border-bottom: 1px solid var(--line); padding: 0 var(--space-1); }
+.tn-tab { font: inherit; font-size: 14px; font-weight: 500; padding: var(--space-2) 0 10px; border: 0; background: none; color: var(--ink-muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tn-tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--brand); font-weight: 700; }
+
+/* Dialog */
+.tn-dialog { width: 400px; background: var(--surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-lg); padding: var(--space-5); }
+.tn-dialog h3 { margin: 0 0 var(--space-2); font-size: 18px; }
+.tn-dialog p { margin: 0; color: var(--ink-muted); }
+.tn-dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-5); }
+
+/* Website header */
+.tn-header { display: flex; align-items: center; gap: var(--space-6); height: 64px; padding: 0 var(--space-6); background: var(--bg); border-bottom: 1px solid var(--line); }
+.tn-header nav { display: flex; gap: var(--space-5); font-size: 14px; }
+.tn-header nav a { color: var(--ink-muted); text-decoration: none; }
+.tn-header nav a:hover, .tn-header nav a[aria-current="page"] { color: var(--ink); }
+.tn-header .tn-btn { margin-left: auto; }
+
+/* Website hero */
+.tn-hero { padding: var(--space-8) var(--space-6); background: var(--bg); }
+.tn-overline { font-size: 12px; font-weight: 700; letter-spacing: .08em; color: var(--brand-strong); }
+.tn-hero h1 { margin: var(--space-3) 0 var(--space-4); font-size: 48px; line-height: 1.2; letter-spacing: -.01em; max-width: 640px; }
+.tn-hero p { margin: 0; font-size: 18px; line-height: 1.7; color: var(--ink-muted); max-width: 560px; }
+.tn-hero .tn-actions { display: flex; gap: var(--space-3); margin-top: var(--space-6); align-items: center; }
+
+/* Feature card (website) */
+.tn-feature { color: var(--ink); background: var(--surface); border-radius: var(--radius-xl); padding: var(--space-5); width: 240px; box-shadow: var(--shadow-sm); }
+.tn-feature h3 { margin: var(--space-4) 0 var(--space-2); font-size: 18px; }
+.tn-feature p { margin: 0; font-size: 15px; color: var(--ink-muted); }
+
+/* Delete button — interaction adapted from Uiverse.io by vinodjangid07 (MIT); colours mapped to TheraNotes tokens.
+   Rest: a round ink button with a bin icon. Hover / keyboard focus: widens into a danger pill, the lid flips off and the label slides in. */
+.tn-delete { width: 44px; height: 44px; border-radius: 50%; background: var(--ink); border: none; font: inherit; font-weight: 700;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; box-shadow: var(--shadow-md);
+  cursor: pointer; overflow: hidden; position: relative; transition: width .3s, border-radius .3s, background-color .3s; }
+.tn-delete svg { width: 12px; transition: transform .3s, width .3s; }
+.tn-delete svg path { fill: var(--bg); transition: fill .3s; }
+.tn-delete .tn-bin-top { transform-origin: bottom right; }
+.tn-delete::before { position: absolute; top: -20px; content: attr(data-label); color: var(--on-brand); font-size: 2px; line-height: 1; transition: font-size .3s, transform .3s; }
+.tn-delete:hover, .tn-delete:focus-visible { width: 112px; border-radius: var(--radius-pill); background: var(--danger); gap: 0; }
+.tn-delete:hover svg path, .tn-delete:focus-visible svg path { fill: var(--on-brand); }
+.tn-delete:hover .tn-bin-bottom, .tn-delete:focus-visible .tn-bin-bottom { width: 44px; transform: translateY(60%); }
+.tn-delete:hover .tn-bin-top, .tn-delete:focus-visible .tn-bin-top { width: 44px; transform: translateY(60%) rotate(160deg); }
+.tn-delete:hover::before, .tn-delete:focus-visible::before { font-size: 13px; transform: translateY(26px); }
+.tn-delete:disabled { opacity: .45; cursor: not-allowed; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .tn-delete, .tn-delete svg, .tn-delete svg path, .tn-delete::before { transition: none; } }
+
+/* Expand button — a round icon button that widens to show its label on hover / keyboard focus (same motion family as the delete button). */
+.tn-expand { height: 40px; min-width: 40px; padding: 0 11px; border-radius: var(--radius-pill); border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+  font: inherit; font-size: 14px; font-weight: 700; display: inline-flex; align-items: center; cursor: pointer; overflow: hidden; white-space: nowrap; box-sizing: border-box;
+  transition: background-color .3s, box-shadow .3s, padding .3s; }
+.tn-expand:hover, .tn-expand:focus-visible { padding-right: var(--space-4); }
+.tn-expand svg { flex: none; width: 16px; height: 16px; }
+.tn-expand .tn-expand-label { max-width: 0; opacity: 0; margin-left: 0; transition: max-width .3s, opacity .2s, margin-left .3s; }
+.tn-expand:hover .tn-expand-label, .tn-expand:focus-visible .tn-expand-label, .tn-expand[aria-expanded="true"] .tn-expand-label { max-width: 160px; opacity: 1; margin-left: var(--space-2); }
+.tn-expand:hover { background: var(--surface-hover); box-shadow: var(--shadow-md); }
+.tn-expand-primary { background: var(--brand-strong); border-color: var(--brand-strong); color: var(--on-brand); box-shadow: var(--shadow-md); }
+.tn-expand-primary:hover { background: var(--brand-strong); filter: brightness(1.08); }
+.tn-expand:disabled { opacity: .45; cursor: not-allowed; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .tn-expand, .tn-expand .tn-expand-label { transition: none; } }
+
+/* Alert close button: every alert can be dismissed by hand. */
+.tn-alert > div { flex: 1; min-width: 0; }
+.tn-alert-close { flex: none; width: 28px; height: 28px; margin: -4px -8px -4px 0; display: grid; place-content: center; border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--ink-muted); cursor: pointer; }
+.tn-alert-close:hover { color: var(--ink); background: var(--surface-hover); }
+.tn-alert-close svg { margin: 0; color: currentColor; }
+
+/* Loader — the TheraNotes icon as a loading indicator. One 2.2s loop: the shackle lifts, the keyhole turns once like a key, on an
+   ease-in-out curve (speed rises then falls, an inverted U), then the shackle clicks shut, the keyhole glows and the ribbon settles.
+   Logo colours stay fixed (#C85243 / #FDFBF7) in both themes, as the logo rules require. */
+.tn-loader { display: inline-flex; flex-direction: column; align-items: center; gap: var(--space-3); color: var(--ink-muted); font-size: 13px; }
+.tn-loader svg { width: 48px; height: 48px; overflow: visible; }
+.tn-loader-sm svg { width: 24px; height: 24px; }
+.tn-loader-lg svg { width: 96px; height: 96px; }
+.tn-loader-inline { flex-direction: row; gap: var(--space-2); }
+.tn-loader svg * { transform-box: fill-box; }
+.tn-loader .tn-ld-spin { transform-origin: 50% 50%; animation: tn-ld-spin 2.2s linear infinite; }
+.tn-loader .tn-ld-body { transform-origin: 50% 100%; animation: tn-ld-body 2.2s cubic-bezier(.45,0,.2,1) infinite; }
+.tn-loader .tn-ld-shackle { animation: tn-ld-shackle 2.2s cubic-bezier(.45,0,.2,1) infinite; }
+.tn-loader .tn-ld-key { transform-origin: 50% 40%; animation: tn-ld-key 2.2s ease-in-out infinite; }
+.tn-loader .tn-ld-ribbon { transform-origin: 50% 0; animation: tn-ld-ribbon 2.2s ease-in-out infinite; }
+@keyframes tn-ld-spin { 0%, 24% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.7,0,.3,1); } 60%, 100% { transform: rotate(360deg); } }
+@keyframes tn-ld-shackle { 0%, 6% { transform: translateY(0); } 22%, 60% { transform: translateY(-24%); } 70% { transform: translateY(2%); } 76%, 100% { transform: translateY(0); } }
+@keyframes tn-ld-body { 0%, 67% { transform: scale(1, 1); } 72% { transform: scale(1.05, .94); } 81% { transform: scale(.98, 1.02); } 90%, 100% { transform: scale(1, 1); } }
+@keyframes tn-ld-key { 0%, 18% { opacity: 1; transform: scale(1); } 30%, 62% { opacity: .75; transform: scale(.92); } 74% { opacity: 1; transform: scale(1.12); } 86%, 100% { opacity: 1; transform: scale(1); } }
+@keyframes tn-ld-ribbon { 0%, 66% { transform: scaleY(1); } 75% { transform: scaleY(1.18); } 88%, 100% { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .tn-loader .tn-ld-spin, .tn-loader .tn-ld-body, .tn-loader .tn-ld-shackle, .tn-loader .tn-ld-ribbon { animation: none; }
+  .tn-loader .tn-ld-key { animation: tn-ld-fade 2.4s ease-in-out infinite; }
+}
+@keyframes tn-ld-fade { 50% { opacity: .4; } }
+
+/* Language switch — two-option segmented control (繁中 / EN) with a sliding thumb. Native radios: arrow keys work, screen readers announce it as a group. */
+.tn-lang { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; align-items: center; padding: 3px; border-radius: var(--radius-pill);
+  background: var(--bg-subtle); border: 1px solid var(--line-strong); font-size: 13px; font-weight: 700; line-height: 1; }
+.tn-lang::before { content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: var(--radius-pill);
+  background: var(--brand-strong); box-shadow: var(--shadow-sm); transition: transform .25s cubic-bezier(.34,1.56,.64,1); }
+.tn-lang:has(label:nth-of-type(2) input:checked)::before { transform: translateX(100%); }
+.tn-lang label { position: relative; z-index: 1; display: grid; place-items: center; min-width: 44px; height: 26px; padding: 0 var(--space-3);
+  border-radius: var(--radius-pill); color: var(--ink-muted); cursor: pointer; transition: color .2s; }
+.tn-lang label:has(input:checked) { color: var(--on-brand); }
+.tn-lang label:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tn-lang input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .tn-lang::before, .tn-lang label { transition: none; } }
+.tn-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* FeatureCard variants: numbered (editorial numeral), row (compact list), tinted (brand-soft panel with link), stat (one big number). */
+.tn-feature-numbered { background: transparent; box-shadow: none; border-radius: 0; padding: var(--space-4) 0 0; border-top: 2px solid var(--ink); }
+.tn-feature-num { font-family: var(--font-mono); font-size: 32px; font-weight: 600; line-height: 1; color: var(--brand); letter-spacing: -.02em; }
+.tn-feature-numbered h3 { margin-top: var(--space-3); }
+.tn-feature-tinted { background: var(--brand-soft); box-shadow: none; display: flex; flex-direction: column; }
+.tn-feature-tinted p { color: var(--ink); }
+.tn-feature-link { margin-top: var(--space-4); font-size: 14px; font-weight: 700; color: var(--brand-strong); text-decoration: none; }
+.tn-feature-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tn-feature-stat { text-align: left; }
+.tn-feature-big { font-size: 48px; font-weight: 700; line-height: 1; color: var(--brand-strong); letter-spacing: -.02em; }
+.tn-feature-big small { font-size: 18px; margin-left: 4px; color: var(--ink); }
+.tn-feature-stat h3 { margin-top: var(--space-3); }
+
+
+/* FeatureCard list — magazine style, no icons: hairline rule, English mono kicker, title, text. For feature lists (six items, 3×2). */
+.tn-feature-list { background: transparent; box-shadow: none; border-radius: 0; width: auto; padding: var(--space-3) 0 0; border-top: 1px solid var(--line-strong); }
+.tn-feature-kicker { font-family: var(--font-mono); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--brand-strong); }
+.tn-feature-list h3 { margin: var(--space-2) 0 var(--space-2); font-size: 18px; }
+.tn-feature-list p { font-size: 15px; }
+.tn-feature-tinted .tn-feature-kicker { display: block; margin-bottom: var(--space-3); }
+.tn-feature-tinted h3 { margin-top: 0; }
