@@ -16,6 +16,19 @@ mod docx;
 mod migrations;
 mod pdf;
 
+/// 讀取文字欄位，空值（NULL）視為空字串。
+///
+/// `cases` 的代號、性別、生日、身分證字號在資料庫裡允許空值，但程式一向當成必有文字。
+/// 只要有一筆是空值，整份個案清單就會讀取失敗，所以讀取時一律容許。
+fn text_or_empty(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<String> {
+    Ok(row.get::<_, Option<String>>(index)?.unwrap_or_default())
+}
+
+/// 讀取整數欄位，空值（NULL）視為 0。
+fn integer_or_zero(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<i64> {
+    Ok(row.get::<_, Option<i64>>(index)?.unwrap_or_default())
+}
+
 // --- v2.1 資料結構定義 (新增 case_status，v7 新增大量欄位) ---
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 struct Case {
@@ -665,11 +678,11 @@ fn list_cases(db_conn: State<DbConnection>) -> Result<Vec<Case>, String> {
         .query_map([], |row| {
             Ok(Case {
                 id: row.get(0)?,
-                client_id: row.get(1)?,
+                client_id: text_or_empty(row, 1)?,
                 name: row.get(2)?,
-                gender: row.get(3)?,
-                birth_date: row.get(4)?,
-                identifier_no: row.get(5)?,
+                gender: text_or_empty(row, 3)?,
+                birth_date: text_or_empty(row, 4)?,
+                identifier_no: text_or_empty(row, 5)?,
                 phone: row.get(6)?,
                 email: row.get(7)?,
                 address: row.get(8)?,
@@ -681,7 +694,7 @@ fn list_cases(db_conn: State<DbConnection>) -> Result<Vec<Case>, String> {
                 case_close_date: row.get(14)?,
                 case_close_reason: row.get(15)?,
                 case_source: row.get(16)?,
-                is_recorded: row.get(17)?,
+                is_recorded: integer_or_zero(row, 17)?,
                 recurr_day_of_week: row.get(18)?,
                 recurr_start_time: row.get(19)?,
                 is_flexible_time: row.get(20)?,
@@ -753,11 +766,11 @@ fn get_case_details(id: i64, db_conn: State<DbConnection>) -> Result<Case, Strin
         .query_row([id], |row| {
             Ok(Case {
                 id: row.get(0)?,
-                client_id: row.get(1)?,
+                client_id: text_or_empty(row, 1)?,
                 name: row.get(2)?,
-                gender: row.get(3)?,
-                birth_date: row.get(4)?,
-                identifier_no: row.get(5)?,
+                gender: text_or_empty(row, 3)?,
+                birth_date: text_or_empty(row, 4)?,
+                identifier_no: text_or_empty(row, 5)?,
                 phone: row.get(6)?,
                 email: row.get(7)?,
                 address: row.get(8)?,
@@ -769,7 +782,7 @@ fn get_case_details(id: i64, db_conn: State<DbConnection>) -> Result<Case, Strin
                 case_close_date: row.get(14)?,
                 case_close_reason: row.get(15)?,
                 case_source: row.get(16)?,
-                is_recorded: row.get(17)?,
+                is_recorded: integer_or_zero(row, 17)?,
                 recurr_day_of_week: row.get(18)?,
                 recurr_start_time: row.get(19)?,
                 is_flexible_time: row.get(20)?,
@@ -1323,11 +1336,11 @@ fn get_export_data(
             .query_row([case_id], |row| {
                 Ok(Case {
                     id: row.get(0)?,
-                    client_id: row.get(1)?,
+                    client_id: text_or_empty(row, 1)?,
                     name: row.get(2)?,
-                    gender: row.get(3)?,
-                    birth_date: row.get(4)?,
-                    identifier_no: row.get(5)?,
+                    gender: text_or_empty(row, 3)?,
+                    birth_date: text_or_empty(row, 4)?,
+                    identifier_no: text_or_empty(row, 5)?,
                     phone: row.get(6)?,
                     email: row.get(7)?,
                     address: row.get(8)?,
@@ -1339,7 +1352,7 @@ fn get_export_data(
                     case_close_date: row.get(14)?,
                     case_close_reason: row.get(15)?,
                     case_source: row.get(16)?,
-                    is_recorded: row.get(17)?,
+                    is_recorded: integer_or_zero(row, 17)?,
                     recurr_day_of_week: row.get(18)?,
                     recurr_start_time: row.get(19)?,
                     is_flexible_time: row.get(20)?,
@@ -3484,6 +3497,25 @@ fn main() {
 #[cfg(test)]
 mod docx_export_tests {
     use super::*;
+
+    #[test]
+    fn empty_columns_are_read_as_empty_values() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let (text, number, kept_text, kept_number) = conn
+            .query_row("SELECT NULL, NULL, '女', 1", [], |row| {
+                Ok((
+                    text_or_empty(row, 0)?,
+                    integer_or_zero(row, 1)?,
+                    text_or_empty(row, 2)?,
+                    integer_or_zero(row, 3)?,
+                ))
+            })
+            .unwrap();
+        assert_eq!(text, "");
+        assert_eq!(number, 0);
+        assert_eq!(kept_text, "女");
+        assert_eq!(kept_number, 1);
+    }
     use docx::Block;
 
     // 虛構的測試資料，不對應任何真實個案
