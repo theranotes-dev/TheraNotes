@@ -45,21 +45,21 @@ export function goToSettings(section: SettingsSection = 'general') {
   return goto(resolve('/settings/[[section=settingsSection]]', { section }));
 }
 
-/** 切到個案頁，再通知它做某件事（例如展開新增個案表單、聚焦搜尋框） */
-async function goToCasesAndSignal(eventName: string) {
+/** 開啟新增個案的表單 */
+export function startNewCase() {
+  return goto(resolve('/cases/new'));
+}
+
+/** 開啟編輯個案資料的表單 */
+export function editCase(id: number) {
+  return goto(resolve('/cases/[id=integer]/edit', { id }));
+}
+
+/** 搜尋個案清單（Alt F）：切到個案頁，再通知它聚焦搜尋框 */
+export async function focusCaseSearch() {
   await goToCases();
   await tick();
-  window.dispatchEvent(new CustomEvent(eventName));
-}
-
-/** 新增個案：目前的表單在個案頁下方，新的表單畫面（#69）完成後改成開啟表單 */
-export function startNewCase() {
-  return goToCasesAndSignal('app-new-case');
-}
-
-/** 搜尋個案清單（Alt F） */
-export function focusCaseSearch() {
-  return goToCasesAndSignal('app-search');
+  window.dispatchEvent(new CustomEvent('app-search'));
 }
 
 /** 從今日頁按「寫紀錄」時要帶到個案頁的日期與時間 */

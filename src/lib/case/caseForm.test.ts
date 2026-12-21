@@ -1,0 +1,177 @@
+import { describe, expect, it } from 'vitest';
+import type { Case } from '#lib/types.ts';
+import {
+  clientIdTaken,
+  emptyForm,
+  fromCase,
+  genderOptions,
+  parseDraft,
+  serialize,
+  slotConflicts,
+  suggestClientId,
+  toAddArgs,
+  toCase,
+  visibleSections
+} from './caseForm.ts';
+
+function makeCase(overrides: Partial<Case> = {}): Case {
+  return {
+    id: 1,
+    client_id: '114001',
+    name: '測試甲',
+    gender: '女',
+    birth_date: '',
+    identifier_no: '',
+    case_status: '晤談中',
+    recurr_day_of_week: 6,
+    recurr_start_time: '10:00',
+    is_flexible_time: 0,
+    is_recorded: 0,
+    ...overrides
+  } as Case;
+}
+
+describe('新個案的預設值', () => {
+  it('性別未填、晤談中、危機程度低、未通報，開案日期為今天', () => {
+    const form = emptyForm('2026-12-21', '115009');
+    expect(form.client_id).toBe('115009');
+    expect(form.text.gender).toBe('');
+    expect(form.text.case_status).toBe('晤談中');
+    expect(form.text.risk_level).toBe('低');
+    expect(form.text.report_status).toBe('未通報');
+    expect(form.text.case_open_date).toBe('2026-12-21');
+  });
+
+  it('個案代號建議為民國年加三位流水號', () => {
+    expect(suggestClientId(14, new Date(2026, 11, 21))).toBe('115015');
+    expect(suggestClientId(0, new Date(2027, 0, 1))).toBe('116001');
+  });
+});
+
+describe('性別選項', () => {
+  it('照畫布的順序，最後是未填', () => {
+    expect(genderOptions('')).toEqual(['女', '男', '非二元性別', '']);
+  });
+
+  it('舊資料的「其他」保留成一個選項', () => {
+    expect(genderOptions('其他')).toEqual(['女', '男', '非二元性別', '其他', '']);
+  });
+});
+
+describe('欄位顯示設定', () => {
+  it('關閉的欄位不顯示，個案代號與姓名一定顯示', () => {
+    const sections = visibleSections({ show_gender: false, show_birth_date: false });
+    const basic = sections.find((section) => section.id === 'basic');
+    expect(basic?.rows[0]).toEqual(['client_id', 'name']);
+    expect(basic?.rows.flat()).not.toContain('gender');
+    expect(basic?.rows.flat()).toContain('identifier_no');
+  });
+
+  it('整類都關閉時不列出這一類', () => {
+    const sections = visibleSections({
+      show_phone: false,
+      show_email: false,
+      show_address: false
+    });
+    expect(sections.map((section) => section.id)).not.toContain('contact');
+  });
+});
+
+describe('送出前的整理', () => {
+  it('新增：沒填的欄位送 null，性別、生日、身分證字號送空字串，附件先不送', () => {
+    const form = emptyForm('2026-12-21', ' 115001 ');
+    form.name = ' 測試乙 ';
+    form.text.phone = '';
+    form.text.attachment_1 = 'attachment:9/a.pdf';
+    form.recurr_day_of_week = 3;
+    const args = toAddArgs(form);
+    expect(args.clientId).toBe('115001');
+    expect(args.name).toBe('測試乙');
+    expect(args.gender).toBe('');
+    expect(args.birthDate).toBe('');
+    expect(args.identifierNo).toBe('');
+    expect(args.phone).toBeNull();
+    expect(args.caseStatus).toBe('晤談中');
+    expect(args.recurrDayOfWeek).toBe(3);
+    expect(args.isFlexibleTime).toBe(false);
+    expect(args.isRecorded).toBe(false);
+    expect(args.attachment_1).toBeNull();
+  });
+
+  it('編輯：沒有改的資料原樣送回，表單沒有的欄位保留原值', () => {
+    const original = makeCase({ gender: '其他', phone: '0900-000-000', created_at: 'x' } as never);
+    const form = fromCase(original);
+    const updated = toCase(form, original);
+    expect(updated.gender).toBe('其他');
+    expect(updated.phone).toBe('0900-000-000');
+    expect(updated.recurr_day_of_week).toBe(6);
+    expect(updated.is_flexible_time).toBe(0);
+    expect((updated as unknown as { created_at: string }).created_at).toBe('x');
+  });
+
+  it('編輯：清空的欄位送 null', () => {
+    const original = makeCase({ phone: '0900-000-000' } as never);
+    const form = fromCase(original);
+    form.text.phone = '';
+    expect(toCase(form, original).phone).toBeNull();
+  });
+});
+
+describe('草稿', () => {
+  it('讀回先前的內容', () => {
+    const base = emptyForm('2026-12-21', '115001');
+    const edited = emptyForm('2026-12-21', '115001');
+    edited.name = '測試丙';
+    edited.text.phone = '0911';
+    edited.recurr_day_of_week = 2;
+    expect(parseDraft(serialize(edited), base)).toEqual(edited);
+  });
+
+  it('格式不對時回傳 null', () => {
+    const base = emptyForm('2026-12-21');
+    expect(parseDraft('不是 JSON', base)).toBeNull();
+    expect(parseDraft('{"clientId":"1"}', base)).toBeNull();
+  });
+});
+
+describe('固定時段重疊', () => {
+  const others = [
+    makeCase({ id: 2, name: '測試丁' }),
+    makeCase({ id: 3, name: '測試戊', case_status: '結案' }),
+    makeCase({ id: 4, name: '測試己', is_flexible_time: 1 }),
+    makeCase({ id: 5, name: '測試庚', recurr_start_time: '11:00' })
+  ];
+
+  function at(day: number, time: string) {
+    const form = emptyForm('2026-12-21');
+    form.recurr_day_of_week = day;
+    form.text.recurr_start_time = time;
+    return form;
+  }
+
+  it('同一天而且時間重疊才算，已結案與時間不固定的不算', () => {
+    expect(slotConflicts(at(6, '10:00'), others, 50).map((item) => item.name)).toEqual(['測試丁']);
+    expect(slotConflicts(at(6, '10:30'), others, 50).map((item) => item.name)).toEqual([
+      '測試丁',
+      '測試庚'
+    ]);
+    expect(slotConflicts(at(5, '10:00'), others, 50)).toEqual([]);
+  });
+
+  it('不把自己算進去；時間不固定時不檢查', () => {
+    expect(slotConflicts(at(6, '10:00'), others, 50, 2)).toEqual([]);
+    const flexible = at(6, '10:00');
+    flexible.is_flexible_time = true;
+    expect(slotConflicts(flexible, others, 50)).toEqual([]);
+  });
+});
+
+describe('個案代號重複', () => {
+  const others = [makeCase({ id: 2, client_id: '114002' })];
+
+  it('其他個案用過的代號不能再用，自己的可以', () => {
+    expect(clientIdTaken(' 114002 ', others)).toBe(true);
+    expect(clientIdTaken('114002', others, 2)).toBe(false);
+    expect(clientIdTaken('114003', others)).toBe(false);
+  });
+});

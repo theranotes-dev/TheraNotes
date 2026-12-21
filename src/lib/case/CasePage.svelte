@@ -8,11 +8,16 @@
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { resolve } from '$app/paths';
-  import EditCaseForm from '#lib/components/EditCaseForm.svelte';
   import ExportSessionDialog from '#lib/components/ExportSessionDialog.svelte';
   import { formatWeekday, toDate } from '#lib/i18n/format.ts';
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
-  import { editRecord, goToCases, newRecord, notifyCasesChanged } from '#lib/navigation.ts';
+  import {
+    editCase,
+    editRecord,
+    goToCases,
+    newRecord,
+    notifyCasesChanged
+  } from '#lib/navigation.ts';
   import { loadSchedulePreferences } from '#lib/preferences.svelte.ts';
   import {
     addDays,
@@ -58,7 +63,6 @@
   let next = $state<Occurrence | null>(null);
   let failed = $state('');
   let tab = $state<CaseTab>('records');
-  let editing = $state(false);
   let menuOpen = $state(false);
   let exporting = $state(false);
   let deletingCase = $state(false);
@@ -182,14 +186,6 @@
     );
   }
 
-  function handleUpdated() {
-    editing = false;
-    void load();
-    notifyCasesChanged();
-    // 1.x 的行事曆還在聽這個事件
-    window.dispatchEvent(new CustomEvent('case-updated', { detail: { caseId } }));
-  }
-
   async function openFile(path: string) {
     try {
       await invoke('open_attachment', { relativePath: path });
@@ -266,7 +262,7 @@
       <span>/</span>
       <a href={resolve('/cases')}>{item.case_status}</a>
       <span>/</span>
-      {#if tab === 'records' || editing}
+      {#if tab === 'records'}
         <b>{item.name}</b>
       {:else}
         <button type="button" class="crumb-link" onclick={() => (tab = 'records')}>
@@ -300,233 +296,223 @@
         <div class="cp-cap">{headline}</div>
       </div>
       <span class="cp-sp"></span>
-      {#if !editing}
+      <button
+        type="button"
+        class="tn-expand"
+        aria-label={t('case.edit')}
+        title={t('case.edit')}
+        onclick={() => void editCase(caseId)}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />
+        </svg>
+        <span class="tn-expand-label">{t('case.edit')}</span>
+      </button>
+      <button
+        type="button"
+        class="tn-expand"
+        aria-label={t('case.export')}
+        title={t('case.export')}
+        onclick={() => (exporting = true)}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" />
+        </svg>
+        <span class="tn-expand-label">{t('case.export')}</span>
+      </button>
+      <div class="more">
         <button
           type="button"
-          class="tn-expand"
-          aria-label={t('case.edit')}
-          title={t('case.edit')}
-          onclick={() => (editing = true)}
+          class="cp-ibtn"
+          aria-label={t('case.more')}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen ? 'true' : 'false'}
+          onclick={() => (menuOpen = !menuOpen)}
         >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />
+          <svg class="cp-i dots" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 12h.01M12 12h.01M19 12h.01" />
           </svg>
-          <span class="tn-expand-label">{t('case.edit')}</span>
         </button>
-        <button
-          type="button"
-          class="tn-expand"
-          aria-label={t('case.export')}
-          title={t('case.export')}
-          onclick={() => (exporting = true)}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" />
-          </svg>
-          <span class="tn-expand-label">{t('case.export')}</span>
-        </button>
-        <div class="more">
-          <button
-            type="button"
-            class="cp-ibtn"
-            aria-label={t('case.more')}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen ? 'true' : 'false'}
-            onclick={() => (menuOpen = !menuOpen)}
-          >
-            <svg class="cp-i dots" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 12h.01M12 12h.01M19 12h.01" />
-            </svg>
-          </button>
-          {#if menuOpen}
-            <div class="menu" role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                onclick={() => {
-                  menuOpen = false;
-                  deletingCase = true;
-                }}
-              >
-                {t('case.more.delete')}
-              </button>
-            </div>
-          {/if}
-        </div>
-      {/if}
+        {#if menuOpen}
+          <div class="menu" role="menu">
+            <button
+              type="button"
+              role="menuitem"
+              onclick={() => {
+                menuOpen = false;
+                deletingCase = true;
+              }}
+            >
+              {t('case.more.delete')}
+            </button>
+          </div>
+        {/if}
+      </div>
     </div>
 
-    {#if editing}
-      <EditCaseForm
-        caseData={item}
-        onCaseUpdated={handleUpdated}
-        onCancel={() => (editing = false)}
-      />
-    {:else}
-      <div class="tn-tabs" role="tablist">
-        {#each CASE_TABS as id (id)}
-          <button
-            type="button"
-            class="tn-tab"
-            role="tab"
-            id="case-tab-{id}"
-            aria-selected={tab === id ? 'true' : 'false'}
-            aria-controls="case-panel-{id}"
-            tabindex={tab === id ? 0 : -1}
-            onclick={() => (tab = id)}
-            onkeydown={onTabKey}
-          >
-            {tabLabel(id)}
-          </button>
-        {/each}
-      </div>
+    <div class="tn-tabs" role="tablist">
+      {#each CASE_TABS as id (id)}
+        <button
+          type="button"
+          class="tn-tab"
+          role="tab"
+          id="case-tab-{id}"
+          aria-selected={tab === id ? 'true' : 'false'}
+          aria-controls="case-panel-{id}"
+          tabindex={tab === id ? 0 : -1}
+          onclick={() => (tab = id)}
+          onkeydown={onTabKey}
+        >
+          {tabLabel(id)}
+        </button>
+      {/each}
+    </div>
 
-      <div
-        class="cp-col tabpanel"
-        role="tabpanel"
-        id="case-panel-{tab}"
-        aria-labelledby="case-tab-{tab}"
-      >
-        {#if tab === 'records'}
-          <div class="records">
-            <div class="cp-col list">
-              <div class="cp-row">
-                <span class="cp-lbl">{t('case.records.order')}</span>
-                <span class="cp-sp"></span>
-                {#if ordered.length > 0}
+    <div
+      class="cp-col tabpanel"
+      role="tabpanel"
+      id="case-panel-{tab}"
+      aria-labelledby="case-tab-{tab}"
+    >
+      {#if tab === 'records'}
+        <div class="records">
+          <div class="cp-col list">
+            <div class="cp-row">
+              <span class="cp-lbl">{t('case.records.order')}</span>
+              <span class="cp-sp"></span>
+              {#if ordered.length > 0}
+                <Button variant="primary" onclick={() => void newRecord(caseId)}>
+                  <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>{t('case.records.add')}
+                </Button>
+              {/if}
+            </div>
+            {#if ordered.length === 0}
+              <div class="cp-pane cp-col empty">
+                <span class="empty-icon">
+                  <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10.5a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5zM14 3.5v4h4M9.5 12.5h5M9.5 16h5"
+                    />
+                  </svg>
+                </span>
+                <h2 class="cp-t3">{t('case.records.empty.title')}</h2>
+                <p class="cp-cap">{t('case.records.empty.body')}</p>
+                <div class="empty-actions">
                   <Button variant="primary" onclick={() => void newRecord(caseId)}>
                     <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
                       <path d="M12 5v14M5 12h14" />
                     </svg>{t('case.records.add')}
                   </Button>
-                {/if}
+                </div>
               </div>
-              {#if ordered.length === 0}
-                <div class="cp-pane cp-col empty">
-                  <span class="empty-icon">
-                    <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
-                      <path
-                        d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10.5a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5zM14 3.5v4h4M9.5 12.5h5M9.5 16h5"
-                      />
-                    </svg>
-                  </span>
-                  <h2 class="cp-t3">{t('case.records.empty.title')}</h2>
-                  <p class="cp-cap">{t('case.records.empty.body')}</p>
-                  <div class="empty-actions">
-                    <Button variant="primary" onclick={() => void newRecord(caseId)}>
-                      <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M12 5v14M5 12h14" />
-                      </svg>{t('case.records.add')}
-                    </Button>
-                  </div>
-                </div>
-              {:else}
-                <RecordList
-                  sessions={ordered}
-                  onedit={(session) => void editRecord(caseId, session.id)}
-                  ondelete={askDeleteRecord}
-                />
-              {/if}
-            </div>
-            <CaseSummary {item} {visibility} />
+            {:else}
+              <RecordList
+                sessions={ordered}
+                onedit={(session) => void editRecord(caseId, session.id)}
+                ondelete={askDeleteRecord}
+              />
+            {/if}
           </div>
-        {:else if tab === 'basic'}
-          <div class="panels">
-            {#each BASIC_PANELS as panel (panel.id)}
-              <FieldPanel {panel} {item} {visibility} onopenfile={openFile} />
-            {/each}
+          <CaseSummary {item} {visibility} />
+        </div>
+      {:else if tab === 'basic'}
+        <div class="panels">
+          {#each BASIC_PANELS as panel (panel.id)}
+            <FieldPanel {panel} {item} {visibility} onopenfile={openFile} />
+          {/each}
+        </div>
+        <div class="cp-row cp-cap note-line">
+          <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" />
+          </svg>{t('case.collapsed')}
+        </div>
+        <div class="cp-row danger-row">
+          <div class="cp-col">
+            <b>{t('case.delete.title')}</b>
+            <span class="cp-cap">
+              {t('case.delete.body', { records: sessions.length, files })}
+            </span>
           </div>
-          <div class="cp-row cp-cap note-line">
-            <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" />
-            </svg>{t('case.collapsed')}
-          </div>
-          <div class="cp-row danger-row">
-            <div class="cp-col">
-              <b>{t('case.delete.title')}</b>
-              <span class="cp-cap">
-                {t('case.delete.body', { records: sessions.length, files })}
-              </span>
-            </div>
-            <span class="cp-sp"></span>
-            <DeleteButton
-              label={t('case.delete.label', { name: item.name })}
-              onclick={() => (deletingCase = true)}
-            />
-          </div>
-        {:else if tab === 'clinical'}
-          {#if hasContent([...CLINICAL_MAIN, ...CLINICAL_SIDE])}
-            <div class="clinical">
-              {#if hasContent(CLINICAL_MAIN)}
-                <div class="cp-col main-col">
-                  {#each CLINICAL_MAIN as panel (panel.id)}
-                    <FieldPanel {panel} {item} {visibility} onopenfile={openFile} />
-                  {/each}
-                </div>
-              {/if}
-              {#if hasContent(CLINICAL_SIDE)}
-                <div class="cp-col side-col">
-                  {#each CLINICAL_SIDE as panel (panel.id)}
-                    <FieldPanel {panel} {item} {visibility} onopenfile={openFile} />
-                  {/each}
-                </div>
-              {/if}
-            </div>
-          {:else}
-            <p class="cp-cap">{t('case.clinical.empty')}</p>
-          {/if}
-        {:else if files === 0}
-          <div class="cp-pane cp-col empty">
-            <h2 class="cp-t3">{t('case.files.empty')}</h2>
-            <p class="cp-cap">{t('case.files.emptyBody')}</p>
+          <span class="cp-sp"></span>
+          <DeleteButton
+            label={t('case.delete.label', { name: item.name })}
+            onclick={() => (deletingCase = true)}
+          />
+        </div>
+      {:else if tab === 'clinical'}
+        {#if hasContent([...CLINICAL_MAIN, ...CLINICAL_SIDE])}
+          <div class="clinical">
+            {#if hasContent(CLINICAL_MAIN)}
+              <div class="cp-col main-col">
+                {#each CLINICAL_MAIN as panel (panel.id)}
+                  <FieldPanel {panel} {item} {visibility} onopenfile={openFile} />
+                {/each}
+              </div>
+            {/if}
+            {#if hasContent(CLINICAL_SIDE)}
+              <div class="cp-col side-col">
+                {#each CLINICAL_SIDE as panel (panel.id)}
+                  <FieldPanel {panel} {item} {visibility} onopenfile={openFile} />
+                {/each}
+              </div>
+            {/if}
           </div>
         {:else}
-          <section class="cp-pane cp-col">
-            {#each FILE_FIELDS.filter((field) => hasValue(item!, field)) as field, index (field)}
-              {@const path = String(item[field])}
-              <div class="cp-row file-row" class:first={index === 0}>
-                <span class="file-icon">
-                  <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10.5a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5zM14 3.5v4h4"
-                    />
-                  </svg>
-                </span>
-                <div class="cp-col cp-sp">
-                  <b>{fileName(path)}</b>
-                  <span class="cp-cap">{fieldLabel(field)}</span>
-                </div>
-                <button
-                  type="button"
-                  class="cp-link"
-                  aria-label={t('case.files.viewLabel', { name: fileName(path) })}
-                  onclick={() => void openFile(path)}
-                >
-                  {t('case.files.view')}
-                </button>
-              </div>
-            {/each}
-          </section>
-          <p class="cp-cap">{t('case.files.emptyBody')}</p>
+          <p class="cp-cap">{t('case.clinical.empty')}</p>
         {/if}
-      </div>
-    {/if}
+      {:else if files === 0}
+        <div class="cp-pane cp-col empty">
+          <h2 class="cp-t3">{t('case.files.empty')}</h2>
+          <p class="cp-cap">{t('case.files.emptyBody')}</p>
+        </div>
+      {:else}
+        <section class="cp-pane cp-col">
+          {#each FILE_FIELDS.filter((field) => hasValue(item!, field)) as field, index (field)}
+            {@const path = String(item[field])}
+            <div class="cp-row file-row" class:first={index === 0}>
+              <span class="file-icon">
+                <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10.5a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5zM14 3.5v4h4"
+                  />
+                </svg>
+              </span>
+              <div class="cp-col cp-sp">
+                <b>{fileName(path)}</b>
+                <span class="cp-cap">{fieldLabel(field)}</span>
+              </div>
+              <button
+                type="button"
+                class="cp-link"
+                aria-label={t('case.files.viewLabel', { name: fileName(path) })}
+                onclick={() => void openFile(path)}
+              >
+                {t('case.files.view')}
+              </button>
+            </div>
+          {/each}
+        </section>
+        <p class="cp-cap">{t('case.files.emptyBody')}</p>
+      {/if}
+    </div>
   {/if}
 </main>
 
