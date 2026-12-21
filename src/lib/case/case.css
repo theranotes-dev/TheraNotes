@@ -1,0 +1,160 @@
+/*
+  個案頁與撰寫紀錄共用的版面樣式（畫布 A1、A6、A10 至 A14、A36）。
+  畫布用的 .row、.col、.cap、.pane、.note 等是畫布自己的輔助樣式，沒有放進設計系統，這裡加上 cp- 前綴照樣補上。
+*/
+.cp-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cp-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cp-sp {
+  flex: 1;
+  min-width: 0;
+}
+.cp-cap {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+.cp-mono {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+.cp-t2 {
+  margin: 0;
+  font: var(--text-h2);
+}
+.cp-t3 {
+  margin: 0;
+  font: var(--text-h3);
+}
+.cp-lbl {
+  margin: 0;
+  font: var(--text-label);
+}
+.cp-over {
+  font: var(--text-overline);
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+.cp-i {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+.cp-ibtn {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-content: center;
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius-md);
+  color: var(--ink-muted);
+  cursor: pointer;
+  flex: none;
+}
+.cp-ibtn:hover,
+.cp-ibtn[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+.cp-pane {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.cp-dl {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 8px 12px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.cp-dl dt {
+  color: var(--ink-muted);
+}
+.cp-dl dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.cp-note {
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.cp-note p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cp-note p.cp-cap {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+.cp-clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal !important;
+}
+.cp-crumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+.cp-crumb a {
+  color: var(--ink-muted);
+  text-decoration: none;
+}
+.cp-crumb a:hover {
+  color: var(--brand-strong);
+  text-decoration: underline;
+}
+.cp-crumb b {
+  color: var(--ink);
+  font-weight: 500;
+}
+/* 文字連結樣式的按鈕（顯示、隱藏、檢視） */
+.cp-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  font-size: 13px;
+  line-height: inherit;
+  color: var(--brand-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.cp-link:focus-visible,
+.cp-ibtn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}

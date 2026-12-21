@@ -12,7 +12,8 @@ _English summary at the end._
 | ----------------- | ------------------------ | ------------------------------------------------------ | ------------------ |
 | `#/`              | 今日                     | `src/routes/+page.svelte`                              | 已完成（#66）      |
 | `#/cases`         | 個案                     | `src/routes/cases/+page.svelte`（暫用 1.x 個案總覽）   | #67、#68           |
-| `#/cases/12`      | 單一個案                 | `src/routes/cases/[id=integer]/+page.svelte`（暫用 1.x）| #68                |
+| `#/cases/12`      | 單一個案                 | `src/routes/cases/[id=integer]/+page.svelte`（`src/lib/case/CasePage.svelte`） | 已完成（#68） |
+| `#/cases/12/records/new`、`#/cases/12/records/34` | 撰寫、編輯紀錄 | `src/routes/cases/[id=integer]/records/`（`src/lib/case/RecordEditor.svelte`） | 已完成（#68） |
 | `#/calendar`      | 行事曆                   | `src/routes/calendar/+page.svelte`（暫用 1.x）         | #70                |
 | `#/settings/一類` | 設定（一般、表單欄位、備份與加密） | `src/routes/settings/[[section=settingsSection]]/+page.svelte`（內容暫用 1.x） | #75 |
 
@@ -20,6 +21,7 @@ _English summary at the end._
 - 新增頁面時，在 `src/routes/` 加資料夾，側欄項目在 `src/lib/shell/Sidebar.svelte`。
 - 網址參數的檢查（個案編號只接受正整數、設定分類只接受已有的分類）在 `src/params.ts`。
 - 開啟程式先到「今日」。哪一天有哪些晤談、哪些紀錄待補，由 `src/lib/today/schedule.ts` 依個案的固定時段與行事曆的調整推算（只做計算，有測試）；後端 `today.rs` 只提供紀錄日期、已有的紀錄筆數與被隱藏的待補紀錄。
+- 個案頁在 `src/lib/case/`：`CasePage`（頁首與四個分頁）、`RecordList`（紀錄由新到舊）、`RecordEditor`（左邊撰寫、右邊參照上次紀錄）、`FieldPanel`（一組欄位，沒填的不顯示，敏感欄位先遮蔽）。哪些欄位放哪一塊、遮蔽與排序的規則在 `caseView.ts`（只做計算，有測試）。編輯個案資料與匯出仍用 1.x 的表單與視窗（#69、#73）。
 - 使用導覽仍從個案頁開始，導覽開啟時會先切到個案頁（`AppShell.svelte`），到 #81 更新。
 
 ## 登入前的畫面（`src/lib/auth/`）
@@ -57,6 +59,7 @@ _English summary at the end._
 | `showToast()`、`Toaster` | 操作完成的訊息（畫布 A44）：右下角出現，數秒後或點畫面其他地方時消失。可以反悔的操作傳 `action: { label: '復原', run }`。`Toaster` 已放在外框，任何地方呼叫 `showToast()` 即可。 |
 | `Alert` | 留在畫面上直到關閉的提示。操作失敗用 `tone="danger"`：標題寫結果，內文寫下一步，`actions` 放可以接著做的按鈕。 |
 | `Loader` | 等待圖示（TheraNotes 標誌的鎖頭打開、鑰匙孔轉一圈）。`label` 寫正在做什麼；`size` 為 `sm`、`md`、`lg`；`inline` 讓文字放右邊。 |
+| `DeleteButton` | 圓形的刪除鈕，只用在無法復原的動作；`label` 是給螢幕閱讀器的說明。 |
 
 ```svelte
 <script lang="ts">
@@ -92,7 +95,8 @@ _English summary at the end._
 - After sign-in, `src/routes/+layout.svelte` wraps every page in `AppShell` (sidebar on the left, the page on the right). Pages are chosen from the part of the URL after `#` (SvelteKit hash routing), so Tauri only serves `index.html`.
 - Routes: `#/` Today, `#/cases`, `#/cases/<id>`, `#/calendar`, `#/settings/<general|form|backup>`. Most of them still show the 1.x screens until the screen issues (#66 to #75) replace them. The app opens on Today; its schedule logic lives in `src/lib/today/schedule.ts`.
 - Before sign-in, `src/lib/auth/AuthScreen.svelte` shows first-run setup, sign-in, database-not-found, password reset by recovery code, and the save-recovery-code screen. The recovery code is shown once and never stored by the frontend; the clipboard is cleared 60 seconds after copying, and the text-file download never defaults to the database folder.
+- The client page lives in `src/lib/case/`: `CasePage` (header and four tabs), `RecordList`, `RecordEditor` (writing on the left, earlier records on the right, on its own route `#/cases/<id>/records/new` or `/<record>`), and `FieldPanel`. Field grouping, masking and ordering rules are pure functions in `caseView.ts`. Editing client details and exporting still use the 1.x form and dialog (#69, #73).
 - Build links with `resolve()` from `$app/paths` (lint enforces it), and navigate from code with the helpers in `src/lib/navigation.ts`. Route parameter matchers live in `src/params.ts`.
 - `src/lib/design/` is copied verbatim from the TheraNotes design system. Do not edit it by hand; overwrite it when the design system changes and drop the Google Fonts `@import` from `theranotes.css` (the content security policy blocks remote fonts). Prettier skips this folder.
 - New screens use the design system's `tn-` classes and token variables, with layout in the component's own `<style>`. Tailwind stays only for the 1.x screens and will be removed once they are all replaced.
-- Shared components in `src/lib/ui/`: `Button`, `TextField`, `Dialog` (native `<dialog>`; use `role="alertdialog"` for irreversible confirmations), `showToast()` with `Toaster`, `Alert` (stays until dismissed; use `tone="danger"` for failures with a next step), and `Loader` (use it wherever the user waits).
+- Shared components in `src/lib/ui/`: `Button`, `TextField`, `Dialog` (native `<dialog>`; use `role="alertdialog"` for irreversible confirmations), `showToast()` with `Toaster`, `Alert` (stays until dismissed; use `tone="danger"` for failures with a next step), `Loader` (use it wherever the user waits), and `DeleteButton` (the round delete button for irreversible actions).

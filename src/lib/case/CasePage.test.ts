@@ -1,0 +1,225 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const invoke = vi.fn();
+vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
+const goto = vi.fn();
+vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) }));
+
+import type { Case, Session } from '#lib/types.ts';
+import { toasts } from '#lib/ui/toast.svelte.ts';
+import CasePage from './CasePage.svelte';
+
+const plain = (text: string) => text.replace(/\s+/g, ' ');
+
+let item: Case;
+let sessions: Session[];
+let visibility: Record<string, boolean>;
+let failOnce = false;
+
+function session(id: number, date: string, title: string, notes: string): Session {
+  return {
+    id,
+    case_id: 1,
+    session_date: date,
+    session_time: '14:00',
+    title,
+    notes,
+    psychologist_notes: id === 4 ? '下次可溫和探問。' : null,
+    created_at: ''
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  // 2026-12-19（週六）10:00
+  vi.setSystemTime(new Date(2026, 11, 19, 10, 0));
+  item = {
+    id: 1,
+    client_id: 'T001',
+    name: '測試甲',
+    gender: '女',
+    birth_date: '1996-03-12',
+    identifier_no: 'A223456721',
+    phone: '0912-345-678',
+    email: null,
+    address: null,
+    case_status: '晤談中',
+    risk_level: '中',
+    report_status: '不適用',
+    case_open_date: '2026-11-21',
+    is_recorded: 1,
+    is_flexible_time: 0,
+    recurr_day_of_week: 6,
+    recurr_start_time: '14:00',
+    counseling_location: '諮商室 B',
+    case_conceptualization: '以認知重建與作息調整為主軸。',
+    case_tags: '#睡眠 #家庭',
+    family_genogram: 'attachment:3/家庭圖.png',
+    leave_count: 1
+  } as Case;
+  sessions = [
+    session(1, '2026-11-21', '初談', '說明保密原則與例外。'),
+    session(4, '2026-12-12', '第 4 次晤談', '睡眠較前兩週穩定。'),
+    session(3, '2026-12-05', '第 3 次晤談', '建立作息紀錄表。')
+  ];
+  visibility = {};
+  toasts.length = 0;
+  invoke.mockReset();
+  goto.mockReset();
+  invoke.mockImplementation(async (command: string) => {
+    switch (command) {
+      case 'get_case_details':
+        if (failOnce) {
+          failOnce = false;
+          throw '資料庫未連接或未解鎖';
+        }
+        return item;
+      case 'list_sessions':
+        return sessions;
+      case 'get_field_visibility_settings':
+        return visibility;
+      case 'get_schedule_preferences':
+        return { pendingDays: 14, sessionMinutes: 50 };
+      case 'list_appointments_by_date_range':
+        return [];
+      default:
+        return null;
+    }
+  });
+});
+
+async function renderPage() {
+  render(CasePage, { caseId: 1 });
+  await screen.findByRole('heading', { level: 1, name: '測試甲' });
+}
+
+describe('個案頁', () => {
+  it('標題列顯示狀態、危機程度與摘要行', async () => {
+    await renderPage();
+    expect(screen.getByText('T001')).toBeInTheDocument();
+    expect(screen.getByText('危機 中')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getByText(plain('每週六 14:00，諮商室 B　·　已晤談 3 次　·　下次：今天 14:00'))
+      ).toBeInTheDocument()
+    );
+  });
+
+  it('紀錄由新到舊，最新一筆展開，其餘可以點開', async () => {
+    await renderPage();
+    expect(screen.getByRole('tab', { name: '諮商紀錄 3' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    const titles = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(titles.slice(0, 3)).toEqual(['第 4 次晤談', '第 3 次晤談', '初談']);
+    expect(screen.getByText('下次可溫和探問。')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: '編輯' })).toHaveLength(1);
+
+    await fireEvent.click(screen.getByRole('button', { name: /初談/ }));
+    expect(screen.getByRole('button', { name: '刪除初談的紀錄' })).toBeInTheDocument();
+    expect(screen.queryByText('下次可溫和探問。')).not.toBeInTheDocument();
+  });
+
+  it('新增與編輯紀錄會開啟撰寫頁', async () => {
+    await renderPage();
+    await fireEvent.click(screen.getByRole('button', { name: '新增紀錄' }));
+    expect(goto).toHaveBeenLastCalledWith(expect.stringMatching(/\/cases\/1\/records\/new$/));
+    await fireEvent.click(screen.getByRole('button', { name: '編輯' }));
+    expect(goto).toHaveBeenLastCalledWith(expect.stringMatching(/\/cases\/1\/records\/4$/));
+  });
+
+  it('沒有紀錄時顯示空白狀態', async () => {
+    sessions = [];
+    await renderPage();
+    expect(screen.getByText('尚無諮商紀錄')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '諮商紀錄' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: '新增紀錄' })).toHaveLength(1);
+    await waitFor(() => expect(screen.getByText(/尚未晤談/)).toBeInTheDocument());
+  });
+
+  it('刪除紀錄要先確認', async () => {
+    await renderPage();
+    await fireEvent.click(screen.getByRole('button', { name: '刪除第 4 次晤談的紀錄' }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getByText('刪除「第 4 次晤談」的紀錄？')).toBeInTheDocument();
+    expect(within(dialog).getByText(plain('測試甲　·　2026-12-12 14:00'))).toBeInTheDocument();
+    expect(invoke).not.toHaveBeenCalledWith('delete_session', expect.anything());
+    await fireEvent.click(within(dialog).getByRole('button', { name: '刪除紀錄' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('delete_session', { id: 4 }));
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: '諮商紀錄 2' })).toBeInTheDocument()
+    );
+    expect(toasts.map((toast) => toast.message)).toContain('已刪除紀錄');
+  });
+
+  it('基本資料：敏感欄位預設遮住，按顯示才看得到；沒填的欄位不列', async () => {
+    await renderPage();
+    await fireEvent.click(screen.getByRole('tab', { name: '基本資料' }));
+    expect(screen.getByText('A2●●●●●●21')).toBeInTheDocument();
+    expect(screen.queryByText('A223456721')).not.toBeInTheDocument();
+    expect(screen.getByText('0912-●●●-●●8')).toBeInTheDocument();
+    expect(screen.getByText('1996-03-12（30 歲）')).toBeInTheDocument();
+    expect(screen.queryByText('Email')).not.toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('button', { name: '顯示身分證字號' }));
+    expect(screen.getByText('A223456721')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: '隱藏身分證字號' }));
+    expect(screen.queryByText('A223456721')).not.toBeInTheDocument();
+  });
+
+  it('設定裡關掉的欄位不顯示', async () => {
+    visibility = { show_phone: false, show_counseling_location: false };
+    await renderPage();
+    expect(screen.queryByText('晤談地點')).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('tab', { name: '基本資料' }));
+    expect(screen.queryByText('0912-●●●-●●8')).not.toBeInTheDocument();
+    expect(screen.getByText('A2●●●●●●21')).toBeInTheDocument();
+  });
+
+  it('臨床資訊與附件分頁', async () => {
+    await renderPage();
+    await fireEvent.click(screen.getByRole('tab', { name: '臨床資訊' }));
+    expect(screen.getByText('以認知重建與作息調整為主軸。')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: '檢視家庭圖.png' }));
+    expect(invoke).toHaveBeenCalledWith('open_attachment', {
+      relativePath: 'attachment:3/家庭圖.png'
+    });
+    await fireEvent.click(screen.getByRole('tab', { name: '附件 1' }));
+    expect(screen.getByText('家庭圖.png')).toBeInTheDocument();
+  });
+
+  it('刪除個案要輸入個案代號才能按', async () => {
+    await renderPage();
+    await fireEvent.click(screen.getByRole('button', { name: '更多操作，包含刪除個案' }));
+    await fireEvent.click(screen.getByRole('menuitem', { name: '刪除個案' }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getByText('刪除個案「測試甲」？')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('將一併刪除 3 筆諮商紀錄與 1 個附件，刪除後無法復原。')
+    ).toBeInTheDocument();
+    const confirm = within(dialog).getByRole('button', { name: '刪除個案' });
+    expect(confirm).toBeDisabled();
+    const input = within(dialog).getByLabelText('輸入個案代號 T001 以確認');
+    await fireEvent.input(input, { target: { value: 'T00' } });
+    expect(confirm).toBeDisabled();
+    await fireEvent.input(input, { target: { value: 'T001' } });
+    expect(confirm).toBeEnabled();
+    await fireEvent.click(confirm);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('delete_case', { id: 1 }));
+    await waitFor(() =>
+      expect(goto).toHaveBeenLastCalledWith(expect.stringMatching(/\/cases$/), {
+        replaceState: true
+      })
+    );
+  });
+
+  it('讀取失敗時說明並可重試', async () => {
+    failOnce = true;
+    render(CasePage, { caseId: 1 });
+    expect(await screen.findByText('無法讀取個案資料')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: '重新讀取' }));
+    expect(await screen.findByRole('heading', { level: 1, name: '測試甲' })).toBeInTheDocument();
+  });
+});
