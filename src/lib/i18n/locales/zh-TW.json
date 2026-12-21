@@ -1,0 +1,17 @@
+{
+  "common.cancel": "取消",
+  "common.delete": "刪除",
+  "upgradeDialog.title": "升級資料庫",
+  "upgradeDialog.intro": "此資料庫由舊版 TheraNotes 建立，需升級後才能於此版本使用。",
+  "upgradeDialog.noOldVersion": "升級後的資料庫無法再以舊版 TheraNotes 開啟。",
+  "upgradeDialog.keepsOriginal": "升級前將自動保留一份原本的資料庫；若升級未完成，資料維持原狀。",
+  "upgradeDialog.confirm": "升級並登入",
+  "upgradeDialog.upgrading": "升級中…",
+  "backupSettings.keepCount.label": "保留份數",
+  "backupSettings.keepCount.help": "每次自動備份後僅保留最新的份數，較舊的備份將被刪除。備份包含附件。",
+  "backupSettings.usage.empty": "備份資料夾內目前沒有備份",
+  "backupSettings.usage.summary.other": "目前 {count} 份，共 {size}",
+  "format.bytes.kb": "{value} KB",
+  "format.bytes.mb": "{value} MB",
+  "format.bytes.gb": "{value} GB"
+}

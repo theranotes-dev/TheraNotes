@@ -58,6 +58,8 @@ cargo test                                     # run tests
 
 Some Rust tests (forced shutdown during database writes, large attachments) run with small numbers by default. To run them more thoroughly, set `TNDB_CRASH_ITERS` (iterations per test, default 6) and `THERANOTES_ATTACHMENT_TEST_MB` (total size, default 256), or run the **CI** workflow by hand from the Actions tab with **thorough-tests** ticked, which runs them on all three platforms with 100 iterations and 1024 MB. Run it before a release.
 
+New screens take their text from the string files instead of hard-coding it. See [docs/I18N.md](../docs/I18N.md).
+
 Frontend tests live next to the file they test and are named `*.test.ts`. `src/lib/utils/tagUtils.test.ts` is an example for a plain function, and `src/lib/components/Tab.test.ts` for a component. Use made-up data in tests.
 
 ESLint reports some existing issues in the current screens as warnings. They do not block a pull request, but please do not add new ones.

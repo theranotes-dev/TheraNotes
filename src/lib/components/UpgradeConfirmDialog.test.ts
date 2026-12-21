@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import { setLocale } from '#lib/i18n/index.svelte.ts';
 import UpgradeConfirmDialog from './UpgradeConfirmDialog.svelte';
 
 describe('UpgradeConfirmDialog', () => {
@@ -22,5 +24,19 @@ describe('UpgradeConfirmDialog', () => {
 
     expect(screen.getByText('升級中…')).toBeDisabled();
     expect(screen.getByText('取消')).toBeDisabled();
+  });
+
+  it('切換語言後，已顯示的視窗文字立即更新', () => {
+    render(UpgradeConfirmDialog, { onConfirm: vi.fn(), onCancel: vi.fn() });
+    expect(screen.getByText('升級並登入')).toBeInTheDocument();
+
+    try {
+      setLocale('en');
+      flushSync();
+      expect(screen.getByText('Upgrade and sign in')).toBeInTheDocument();
+      expect(screen.getByText('Cancel')).toBeInTheDocument();
+    } finally {
+      setLocale('zh-TW');
+    }
   });
 });
