@@ -1,6 +1,6 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
-  import { open } from '@tauri-apps/plugin-dialog';
+  import { ask, open } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
   import BackupDialog from '../BackupDialog.svelte';
   import RestoreDialog from '../RestoreDialog.svelte';
@@ -30,8 +30,13 @@
   const backupKeepCountInputId = `backup-keep-count-${Math.random().toString(36).slice(2)}`;
   let backupUsage = $state<{ count: number; totalBytes: number } | null>(null);
 
+  // 舊版附件：已移入資料庫、但先前選擇保留的未加密原檔
+  let legacyOriginals = $state(0);
+  let legacyCleaning = $state(false);
+
   onMount(async () => {
     await loadBackupSettings();
+    await loadLegacyOriginals();
   });
 
   // 手動備份視窗關閉後更新份數與占用空間
@@ -44,6 +49,33 @@
       loadBackupUsage();
     }
   });
+
+  async function loadLegacyOriginals() {
+    try {
+      legacyOriginals = await invoke<number>('count_legacy_attachment_originals');
+    } catch {
+      legacyOriginals = 0;
+    }
+  }
+
+  async function deleteLegacyOriginals() {
+    const confirmed = await ask(
+      `將刪除資料庫資料夾中 ${legacyOriginals} 個未加密的舊版附件檔案。附件內容已存於資料庫，刪除後仍可於個案資料中開啟。`,
+      { title: '刪除舊版附件原檔', kind: 'warning', okLabel: '刪除', cancelLabel: '取消' }
+    );
+    if (!confirmed) return;
+
+    legacyCleaning = true;
+    try {
+      const removed = await invoke<number>('delete_legacy_attachment_originals');
+      showBackupMessage('success', `已刪除 ${removed} 個舊版附件原檔`);
+    } catch {
+      showBackupMessage('error', '刪除舊版附件原檔失敗');
+    } finally {
+      legacyCleaning = false;
+      await loadLegacyOriginals();
+    }
+  }
 
   async function loadBackupSettings() {
     try {
@@ -319,6 +351,23 @@
         </div>
       {/if}
     </div>
+
+    {#if legacyOriginals > 0}
+      <!-- 舊版附件原檔：只在仍有未加密原檔時顯示 -->
+      <div class="bg-cream-50 p-4 rounded-lg border border-warm-gray-200 mb-4">
+        <h4 class="font-semibold text-warm-gray-900 mb-2">舊版附件原檔</h4>
+        <p class="text-sm text-warm-gray-700 mb-3">
+          資料庫資料夾中仍有 {legacyOriginals} 個未加密的舊版附件檔案，內容已存於資料庫。
+        </p>
+        <button
+          onclick={deleteLegacyOriginals}
+          disabled={legacyCleaning}
+          class="w-full px-4 py-2 bg-red-500 hover:bg-red-600 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
+        >
+          {legacyCleaning ? '刪除中…' : '刪除原檔'}
+        </button>
+      </div>
+    {/if}
 
     <div class="bg-blue-50 p-4 rounded-lg border border-blue-200 text-sm text-warm-gray-700">
       <p class="font-medium mb-2">📌 備份說明：</p>
