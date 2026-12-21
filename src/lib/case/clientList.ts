@@ -114,3 +114,29 @@ export function nextWhen(occurrence: Occurrence | null | undefined, now: Date): 
   else if (date <= toYmd(addDays(monday, 13))) kind = 'nextWeek';
   return { kind, date, time };
 }
+
+/** 常用標籤最多列出幾個 */
+export const FREQUENT_TAG_LIMIT = 8;
+
+/**
+ * 常用標籤：所有個案的標籤依使用次數排序（次數相同依名稱）。
+ * 搜尋框已輸入 # 開頭的文字時，只列出含有那段文字的標籤，並排除已完全符合的那一個。
+ */
+export function frequentTags(
+  cases: Case[],
+  query: string,
+  limit: number = FREQUENT_TAG_LIMIT
+): string[] {
+  const term = query.trim();
+  if (term && !term.startsWith('#')) return [];
+  const typed = term.replace(/^#+/, '').toLowerCase();
+  const counts = new Map<string, number>();
+  for (const item of cases) {
+    for (const tag of new Set(tagsOf(item))) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
+  return [...counts]
+    .filter(([tag]) => !typed || (tag.toLowerCase().includes(typed) && tag.toLowerCase() !== typed))
+    .sort(([a, x], [b, y]) => y - x || a.localeCompare(b, 'zh-Hant'))
+    .slice(0, limit)
+    .map(([tag]) => tag);
+}

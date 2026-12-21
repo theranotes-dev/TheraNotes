@@ -1,0 +1,367 @@
+//! 側欄的釘選、自訂群組與最近開啟。
+//!
+//! - 釘選：`cases.pin_order`，`NULL` 表示未釘選，數字小的排前面。
+//! - 自訂群組：`case_groups` 與 `case_group_members`。一位個案可以在多個群組裡。
+//! - 最近開啟：`app_meta` 的 `sidebar.recent`，內容是個案編號的 JSON 陣列，最近的在前。
+//!   跟著加密的資料庫走，不會以明文留在電腦上。
+//!
+//! 資料庫沒有開啟外鍵，刪除群組或個案時由這裡自行清掉相關的資料列。
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
+
+pub const RECENT_KEY: &str = "sidebar.recent";
+/// 最近開啟最多記幾位（設定裡可選的顯示筆數最大是 8）
+pub const RECENT_MAX: usize = 8;
+/// 群組名稱最多幾個字
+pub const GROUP_NAME_MAX: usize = 30;
+
+#[derive(Debug)]
+pub enum SidebarError {
+    /// 群組名稱是空的
+    NameEmpty,
+    /// 群組名稱太長
+    NameTooLong,
+    /// 已有同名的群組
+    NameTaken,
+    /// 找不到這個群組或個案
+    NotFound,
+    Db(rusqlite::Error),
+}
+
+impl SidebarError {
+    /// 給前端對應文字用的代碼
+    pub fn code(&self) -> String {
+        match self {
+            SidebarError::NameEmpty => "GROUP_NAME_EMPTY".into(),
+            SidebarError::NameTooLong => "GROUP_NAME_TOO_LONG".into(),
+            SidebarError::NameTaken => "GROUP_NAME_TAKEN".into(),
+            SidebarError::NotFound => "SIDEBAR_NOT_FOUND".into(),
+            SidebarError::Db(error) => error.to_string(),
+        }
+    }
+}
+
+impl From<rusqlite::Error> for SidebarError {
+    fn from(error: rusqlite::Error) -> Self {
+        SidebarError::Db(error)
+    }
+}
+
+type Result<T> = std::result::Result<T, SidebarError>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SidebarCase {
+    pub id: i64,
+    pub name: String,
+    pub client_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SidebarGroup {
+    pub id: i64,
+    pub name: String,
+    pub is_collapsed: bool,
+    pub members: Vec<SidebarCase>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SidebarData {
+    pub pinned: Vec<SidebarCase>,
+    pub groups: Vec<SidebarGroup>,
+    pub recent: Vec<SidebarCase>,
+}
+
+fn case_from_row(row: &rusqlite::Row) -> rusqlite::Result<SidebarCase> {
+    Ok(SidebarCase {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        client_id: row.get(2)?,
+    })
+}
+
+fn find_case(conn: &Connection, case_id: i64) -> rusqlite::Result<Option<SidebarCase>> {
+    conn.query_row(
+        "SELECT id, name, client_id FROM cases WHERE id = ?1",
+        params![case_id],
+        case_from_row,
+    )
+    .optional()
+}
+
+fn recent_ids(conn: &Connection) -> Vec<i64> {
+    conn.query_row(
+        "SELECT value FROM app_meta WHERE key = ?1",
+        params![RECENT_KEY],
+        |row| row.get::<_, Option<String>>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .flatten()
+    .and_then(|value| serde_json::from_str::<Vec<i64>>(&value).ok())
+    .unwrap_or_default()
+}
+
+fn write_recent_ids(conn: &Connection, ids: &[i64]) -> rusqlite::Result<()> {
+    let value = serde_json::to_string(ids).unwrap_or_else(|_| "[]".into());
+    conn.execute(
+        "INSERT INTO app_meta (key, value) VALUES (?1, ?2)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value,
+             updated_at = datetime('now', 'localtime')",
+        params![RECENT_KEY, value],
+    )?;
+    Ok(())
+}
+
+/// 側欄要顯示的資料：釘選的個案、各群組與成員、最近開啟的個案。
+pub fn load(conn: &Connection) -> Result<SidebarData> {
+    let pinned = conn
+        .prepare(
+            "SELECT id, name, client_id FROM cases
+             WHERE pin_order IS NOT NULL ORDER BY pin_order, id",
+        )?
+        .query_map([], case_from_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    let mut groups = conn
+        .prepare("SELECT id, name, is_collapsed FROM case_groups ORDER BY sort_order, id")?
+        .query_map([], |row| {
+            Ok(SidebarGroup {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                is_collapsed: row.get::<_, i64>(2)? != 0,
+                members: Vec::new(),
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    let mut members = conn.prepare(
+        "SELECT c.id, c.name, c.client_id FROM case_group_members m
+         JOIN cases c ON c.id = m.case_id
+         WHERE m.group_id = ?1 ORDER BY m.sort_order, m.id",
+    )?;
+    for group in &mut groups {
+        group.members = members
+            .query_map(params![group.id], case_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+    }
+
+    let mut recent = Vec::new();
+    for id in recent_ids(conn) {
+        if let Some(item) = find_case(conn, id)? {
+            recent.push(item);
+        }
+    }
+
+    Ok(SidebarData {
+        pinned,
+        groups,
+        recent,
+    })
+}
+
+/// 釘選或取消釘選。新釘選的排在最後；已經釘選的再釘一次不會改變順序。
+pub fn set_pinned(conn: &Connection, case_id: i64, pinned: bool) -> Result<()> {
+    let changed = if pinned {
+        conn.execute(
+            "UPDATE cases SET pin_order = COALESCE(
+                 pin_order,
+                 (SELECT COALESCE(MAX(pin_order), 0) + 1 FROM cases)
+             ) WHERE id = ?1",
+            params![case_id],
+        )?
+    } else {
+        conn.execute(
+            "UPDATE cases SET pin_order = NULL WHERE id = ?1",
+            params![case_id],
+        )?
+    };
+    if changed == 0 {
+        return Err(SidebarError::NotFound);
+    }
+    Ok(())
+}
+
+fn clean_name(conn: &Connection, name: &str, except: Option<i64>) -> Result<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(SidebarError::NameEmpty);
+    }
+    if name.chars().count() > GROUP_NAME_MAX {
+        return Err(SidebarError::NameTooLong);
+    }
+    let taken: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM case_groups WHERE name = ?1 AND id IS NOT ?2",
+            params![name, except],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if taken.is_some() {
+        return Err(SidebarError::NameTaken);
+    }
+    Ok(name.to_string())
+}
+
+/// 新增群組，排在最後。回傳新群組的編號。
+pub fn create_group(conn: &Connection, name: &str) -> Result<i64> {
+    let name = clean_name(conn, name, None)?;
+    conn.execute(
+        "INSERT INTO case_groups (name, sort_order)
+         VALUES (?1, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM case_groups))",
+        params![name],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn rename_group(conn: &Connection, group_id: i64, name: &str) -> Result<()> {
+    let name = clean_name(conn, name, Some(group_id))?;
+    let changed = conn.execute(
+        "UPDATE case_groups SET name = ?1 WHERE id = ?2",
+        params![name, group_id],
+    )?;
+    if changed == 0 {
+        return Err(SidebarError::NotFound);
+    }
+    Ok(())
+}
+
+/// 刪除群組。群組裡的個案不受影響，只是不再屬於這個群組。
+pub fn delete_group(conn: &Connection, group_id: i64) -> Result<()> {
+    conn.execute(
+        "DELETE FROM case_group_members WHERE group_id = ?1",
+        params![group_id],
+    )?;
+    conn.execute("DELETE FROM case_groups WHERE id = ?1", params![group_id])?;
+    Ok(())
+}
+
+pub fn set_group_collapsed(conn: &Connection, group_id: i64, collapsed: bool) -> Result<()> {
+    conn.execute(
+        "UPDATE case_groups SET is_collapsed = ?1 WHERE id = ?2",
+        params![collapsed as i64, group_id],
+    )?;
+    Ok(())
+}
+
+/// 依給定的順序重排群組。沒有列到的群組維持原本的相對順序，排在後面。
+pub fn reorder_groups(conn: &Connection, group_ids: &[i64]) -> Result<()> {
+    let existing = conn
+        .prepare("SELECT id FROM case_groups ORDER BY sort_order, id")?
+        .query_map([], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut order: Vec<i64> = Vec::with_capacity(existing.len());
+    for id in group_ids {
+        if existing.contains(id) && !order.contains(id) {
+            order.push(*id);
+        }
+    }
+    for id in &existing {
+        if !order.contains(id) {
+            order.push(*id);
+        }
+    }
+    for (index, id) in order.iter().enumerate() {
+        conn.execute(
+            "UPDATE case_groups SET sort_order = ?1 WHERE id = ?2",
+            params![index as i64 + 1, id],
+        )?;
+    }
+    Ok(())
+}
+
+/// 這位個案是否釘選、屬於哪些群組。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CasePlacement {
+    pub pinned: bool,
+    pub group_ids: Vec<i64>,
+}
+
+pub fn placement_of(conn: &Connection, case_id: i64) -> Result<CasePlacement> {
+    let pinned: Option<Option<i64>> = conn
+        .query_row(
+            "SELECT pin_order FROM cases WHERE id = ?1",
+            params![case_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(pin_order) = pinned else {
+        return Err(SidebarError::NotFound);
+    };
+    let group_ids = conn
+        .prepare(
+            "SELECT m.group_id FROM case_group_members m
+             JOIN case_groups g ON g.id = m.group_id
+             WHERE m.case_id = ?1 ORDER BY g.sort_order, g.id",
+        )?
+        .query_map(params![case_id], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(CasePlacement {
+        pinned: pin_order.is_some(),
+        group_ids,
+    })
+}
+
+/// 設定這位個案屬於哪些群組：沒列到的群組會移出，新列到的加在該群組最後。
+pub fn set_case_groups(conn: &Connection, case_id: i64, group_ids: &[i64]) -> Result<()> {
+    if find_case(conn, case_id)?.is_none() {
+        return Err(SidebarError::NotFound);
+    }
+    let current = placement_of(conn, case_id)?.group_ids;
+    for group_id in &current {
+        if !group_ids.contains(group_id) {
+            conn.execute(
+                "DELETE FROM case_group_members WHERE group_id = ?1 AND case_id = ?2",
+                params![group_id, case_id],
+            )?;
+        }
+    }
+    for group_id in group_ids {
+        if current.contains(group_id) {
+            continue;
+        }
+        // 不存在的群組不會加入
+        conn.execute(
+            "INSERT OR IGNORE INTO case_group_members (group_id, case_id, sort_order)
+             SELECT g.id, ?2,
+                    (SELECT COALESCE(MAX(sort_order), 0) + 1
+                     FROM case_group_members WHERE group_id = g.id)
+             FROM case_groups g WHERE g.id = ?1",
+            params![group_id, case_id],
+        )?;
+    }
+    Ok(())
+}
+
+/// 記下剛開啟的個案，排到最近開啟的最前面。
+pub fn record_recent(conn: &Connection, case_id: i64) -> Result<()> {
+    if find_case(conn, case_id)?.is_none() {
+        return Err(SidebarError::NotFound);
+    }
+    let mut ids = recent_ids(conn);
+    ids.retain(|id| *id != case_id);
+    ids.insert(0, case_id);
+    ids.truncate(RECENT_MAX);
+    write_recent_ids(conn, &ids)?;
+    Ok(())
+}
+
+pub fn clear_recent(conn: &Connection) -> Result<()> {
+    write_recent_ids(conn, &[])?;
+    Ok(())
+}
+
+/// 個案被刪除時，清掉它在群組與最近開啟裡的紀錄。
+pub fn forget_case(conn: &Connection, case_id: i64) -> Result<()> {
+    conn.execute(
+        "DELETE FROM case_group_members WHERE case_id = ?1",
+        params![case_id],
+    )?;
+    let mut ids = recent_ids(conn);
+    if ids.contains(&case_id) {
+        ids.retain(|id| *id != case_id);
+        write_recent_ids(conn, &ids)?;
+    }
+    Ok(())
+}

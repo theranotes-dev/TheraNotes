@@ -1,0 +1,245 @@
+//! 側欄的釘選、自訂群組與最近開啟的測試。
+
+use rusqlite::{params, Connection};
+use theranotes_lib::sidebar::{
+    clear_recent, create_group, delete_group, forget_case, load, placement_of, record_recent,
+    rename_group, reorder_groups, set_case_groups, set_group_collapsed, set_pinned, SidebarError,
+    RECENT_MAX,
+};
+
+fn db() -> Connection {
+    let conn = Connection::open_in_memory().unwrap();
+    theranotes_lib::migrations::run_migrations(&conn).unwrap();
+    conn
+}
+
+fn add_case(conn: &Connection, client_id: &str) -> i64 {
+    conn.execute(
+        "INSERT INTO cases (client_id, name, gender, birth_date, identifier_no, case_status)
+         VALUES (?1, ?1, '女', '1990-01-01', ?1, '晤談中')",
+        params![client_id],
+    )
+    .unwrap();
+    conn.last_insert_rowid()
+}
+
+fn ids(cases: &[theranotes_lib::sidebar::SidebarCase]) -> Vec<i64> {
+    cases.iter().map(|item| item.id).collect()
+}
+
+#[test]
+fn a_new_database_has_an_empty_sidebar() {
+    let conn = db();
+    add_case(&conn, "T001");
+    let data = load(&conn).unwrap();
+    assert!(data.pinned.is_empty());
+    assert!(data.groups.is_empty());
+    assert!(data.recent.is_empty());
+}
+
+#[test]
+fn pinned_cases_keep_the_order_they_were_pinned_in() {
+    let conn = db();
+    let a = add_case(&conn, "T001");
+    let b = add_case(&conn, "T002");
+    let c = add_case(&conn, "T003");
+    set_pinned(&conn, c, true).unwrap();
+    set_pinned(&conn, a, true).unwrap();
+    // 再釘一次不會改變順序
+    set_pinned(&conn, c, true).unwrap();
+    assert_eq!(ids(&load(&conn).unwrap().pinned), vec![c, a]);
+    assert!(placement_of(&conn, a).unwrap().pinned);
+    assert!(!placement_of(&conn, b).unwrap().pinned);
+
+    set_pinned(&conn, c, false).unwrap();
+    set_pinned(&conn, b, true).unwrap();
+    assert_eq!(ids(&load(&conn).unwrap().pinned), vec![a, b]);
+}
+
+#[test]
+fn pinning_a_missing_case_is_reported() {
+    let conn = db();
+    assert!(matches!(
+        set_pinned(&conn, 99, true),
+        Err(SidebarError::NotFound)
+    ));
+    assert!(matches!(
+        placement_of(&conn, 99),
+        Err(SidebarError::NotFound)
+    ));
+}
+
+#[test]
+fn group_names_are_trimmed_and_checked() {
+    let conn = db();
+    let id = create_group(&conn, "  週六個案 ").unwrap();
+    assert_eq!(load(&conn).unwrap().groups[0].name, "週六個案");
+
+    assert!(matches!(
+        create_group(&conn, "   "),
+        Err(SidebarError::NameEmpty)
+    ));
+    assert!(matches!(
+        create_group(&conn, "週六個案"),
+        Err(SidebarError::NameTaken)
+    ));
+    assert!(matches!(
+        create_group(&conn, &"長".repeat(31)),
+        Err(SidebarError::NameTooLong)
+    ));
+    assert!(create_group(&conn, &"長".repeat(30)).is_ok());
+
+    // 改成自己原本的名稱可以，改成別的群組的名稱不行
+    rename_group(&conn, id, "週六個案").unwrap();
+    let other = create_group(&conn, "督導討論").unwrap();
+    assert!(matches!(
+        rename_group(&conn, other, "週六個案"),
+        Err(SidebarError::NameTaken)
+    ));
+    rename_group(&conn, other, "督導").unwrap();
+    assert!(matches!(
+        rename_group(&conn, 999, "不存在"),
+        Err(SidebarError::NotFound)
+    ));
+    assert_eq!(SidebarError::NameTaken.code(), "GROUP_NAME_TAKEN");
+}
+
+#[test]
+fn groups_can_be_reordered_and_collapsed() {
+    let conn = db();
+    let a = create_group(&conn, "甲").unwrap();
+    let b = create_group(&conn, "乙").unwrap();
+    let c = create_group(&conn, "丙").unwrap();
+    let order = |conn: &Connection| -> Vec<i64> {
+        load(conn).unwrap().groups.iter().map(|g| g.id).collect()
+    };
+    assert_eq!(order(&conn), vec![a, b, c]);
+
+    // 沒列到的群組排在後面；不存在與重複的編號略過
+    reorder_groups(&conn, &[c, 999, c, a]).unwrap();
+    assert_eq!(order(&conn), vec![c, a, b]);
+
+    set_group_collapsed(&conn, a, true).unwrap();
+    let groups = load(&conn).unwrap().groups;
+    assert!(groups.iter().find(|g| g.id == a).unwrap().is_collapsed);
+    assert!(!groups.iter().find(|g| g.id == b).unwrap().is_collapsed);
+}
+
+#[test]
+fn a_case_can_belong_to_several_groups() {
+    let conn = db();
+    let x = add_case(&conn, "T001");
+    let y = add_case(&conn, "T002");
+    let a = create_group(&conn, "甲").unwrap();
+    let b = create_group(&conn, "乙").unwrap();
+
+    set_case_groups(&conn, x, &[a, b, 999]).unwrap();
+    set_case_groups(&conn, y, &[a]).unwrap();
+    assert_eq!(placement_of(&conn, x).unwrap().group_ids, vec![a, b]);
+    let data = load(&conn).unwrap();
+    assert_eq!(ids(&data.groups[0].members), vec![x, y]);
+    assert_eq!(ids(&data.groups[1].members), vec![x]);
+
+    // 重新設定時，沒列到的群組會移出
+    set_case_groups(&conn, x, &[b]).unwrap();
+    let data = load(&conn).unwrap();
+    assert_eq!(ids(&data.groups[0].members), vec![y]);
+    assert_eq!(ids(&data.groups[1].members), vec![x]);
+
+    assert!(matches!(
+        set_case_groups(&conn, 99, &[a]),
+        Err(SidebarError::NotFound)
+    ));
+}
+
+#[test]
+fn deleting_a_group_keeps_its_cases() {
+    let conn = db();
+    let x = add_case(&conn, "T001");
+    let a = create_group(&conn, "甲").unwrap();
+    set_case_groups(&conn, x, &[a]).unwrap();
+
+    delete_group(&conn, a).unwrap();
+    assert!(load(&conn).unwrap().groups.is_empty());
+    assert!(placement_of(&conn, x).unwrap().group_ids.is_empty());
+    let left: i64 = conn
+        .query_row("SELECT COUNT(*) FROM case_group_members", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(left, 0);
+    let cases: i64 = conn
+        .query_row("SELECT COUNT(*) FROM cases", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(cases, 1);
+}
+
+#[test]
+fn recent_cases_are_newest_first_without_repeats() {
+    let conn = db();
+    let a = add_case(&conn, "T001");
+    let b = add_case(&conn, "T002");
+    record_recent(&conn, a).unwrap();
+    record_recent(&conn, b).unwrap();
+    record_recent(&conn, a).unwrap();
+    assert_eq!(ids(&load(&conn).unwrap().recent), vec![a, b]);
+
+    assert!(matches!(
+        record_recent(&conn, 99),
+        Err(SidebarError::NotFound)
+    ));
+
+    clear_recent(&conn).unwrap();
+    assert!(load(&conn).unwrap().recent.is_empty());
+}
+
+#[test]
+fn recent_cases_are_capped() {
+    let conn = db();
+    let mut all = Vec::new();
+    for index in 0..(RECENT_MAX + 3) {
+        let id = add_case(&conn, &format!("T{index:03}"));
+        record_recent(&conn, id).unwrap();
+        all.push(id);
+    }
+    let recent = ids(&load(&conn).unwrap().recent);
+    assert_eq!(recent.len(), RECENT_MAX);
+    assert_eq!(recent[0], *all.last().unwrap());
+}
+
+#[test]
+fn a_deleted_case_leaves_no_trace_in_the_sidebar() {
+    let conn = db();
+    let x = add_case(&conn, "T001");
+    let y = add_case(&conn, "T002");
+    let a = create_group(&conn, "甲").unwrap();
+    set_case_groups(&conn, x, &[a]).unwrap();
+    set_case_groups(&conn, y, &[a]).unwrap();
+    set_pinned(&conn, x, true).unwrap();
+    record_recent(&conn, x).unwrap();
+    record_recent(&conn, y).unwrap();
+
+    // 刪除個案的指令會先呼叫 forget_case，再刪除個案
+    forget_case(&conn, x).unwrap();
+    conn.execute("DELETE FROM cases WHERE id = ?1", params![x])
+        .unwrap();
+
+    let data = load(&conn).unwrap();
+    assert!(data.pinned.is_empty());
+    assert_eq!(ids(&data.groups[0].members), vec![y]);
+    assert_eq!(ids(&data.recent), vec![y]);
+}
+
+#[test]
+fn unreadable_recent_data_is_treated_as_empty() {
+    let conn = db();
+    let a = add_case(&conn, "T001");
+    conn.execute(
+        "INSERT INTO app_meta (key, value) VALUES ('sidebar.recent', '不是 JSON')",
+        [],
+    )
+    .unwrap();
+    assert!(load(&conn).unwrap().recent.is_empty());
+    record_recent(&conn, a).unwrap();
+    assert_eq!(ids(&load(&conn).unwrap().recent), vec![a]);
+}

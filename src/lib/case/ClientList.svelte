@@ -25,6 +25,7 @@
   import {
     DEFAULT_STATUSES,
     filterClients,
+    frequentTags,
     isSortBy,
     nextWhen,
     SORT_OPTIONS,
@@ -76,6 +77,9 @@
   }
 
   let searching = $derived(query.trim() !== '');
+  // 搜尋框（或下方的常用標籤）有焦點時，列出常用標籤供點選
+  let searchFocused = $state(false);
+  let tags = $derived(searchFocused ? frequentTags(cases ?? [], query) : []);
   let counts = $derived(statusCounts(cases ?? []));
 
   // 每位個案接下來最近的一場晤談
@@ -167,6 +171,17 @@
       : [...statuses, status];
   }
 
+  function onFinderFocusOut(event: FocusEvent) {
+    // 焦點移到常用標籤時仍算在搜尋框裡
+    const next = event.relatedTarget as Node | null;
+    if (!next || !(event.currentTarget as HTMLElement).contains(next)) searchFocused = false;
+  }
+
+  function pickTag(tag: string) {
+    query = `#${tag}`;
+    searchInput?.focus();
+  }
+
   function onSearchKeydown(event: KeyboardEvent) {
     if (event.key === 'Enter' && shown.length > 0) {
       event.preventDefault();
@@ -223,23 +238,40 @@
     </button>
   </div>
 
-  <label class="tn-search search">
-    <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" />
-    </svg>
-    <input
-      id="case-search"
-      type="search"
-      bind:this={searchInput}
-      bind:value={query}
-      onkeydown={onSearchKeydown}
-      placeholder={t('clientList.search.placeholder')}
-      aria-label={t('clientList.search.label')}
-      autocomplete="off"
-      spellcheck="false"
-    />
-    <span class="tn-kbd">Alt F</span>
-  </label>
+  <div class="cp-col finder" onfocusin={() => (searchFocused = true)} onfocusout={onFinderFocusOut}>
+    <label class="tn-search search">
+      <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" />
+      </svg>
+      <input
+        id="case-search"
+        type="search"
+        bind:this={searchInput}
+        bind:value={query}
+        onkeydown={onSearchKeydown}
+        placeholder={t('clientList.search.placeholder')}
+        aria-label={t('clientList.search.label')}
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <span class="tn-kbd">Alt F</span>
+    </label>
+    {#if tags.length > 0}
+      <div class="cp-row tag-row" role="group" aria-label={t('clientList.tags')}>
+        {#each tags as tag (tag)}
+          <!-- 按下時不搶走搜尋框的焦點，否則常用標籤會在點到之前就收起 -->
+          <button
+            type="button"
+            class="tag"
+            onmousedown={(event) => event.preventDefault()}
+            onclick={() => pickTag(tag)}
+          >
+            #{tag}
+          </button>
+        {/each}
+      </div>
+    {/if}
+  </div>
 
   <div class="cp-row chips" role="group" aria-label={t('clientList.statusGroup')}>
     {#each counts as { status, count } (status)}
@@ -332,9 +364,33 @@
   .head {
     padding: 0 8px;
   }
+  .finder {
+    gap: 8px;
+  }
   .search {
     width: auto;
     margin: 0 4px;
+  }
+  .tag-row {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 4px;
+  }
+  .tag {
+    font: inherit;
+    font-size: 13px;
+    line-height: 24px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--bg-subtle);
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .tag:hover,
+  .tag:focus-visible {
+    background: var(--surface-hover);
+    color: var(--brand-strong);
   }
   .chips {
     flex-wrap: wrap;

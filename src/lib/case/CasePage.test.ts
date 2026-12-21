@@ -83,6 +83,8 @@ beforeEach(() => {
         return { pendingDays: 14, sessionMinutes: 50 };
       case 'list_appointments_by_date_range':
         return [];
+      case 'sidebar_data':
+        return { pinned: [], groups: [], recent: [] };
       default:
         return null;
     }
@@ -213,6 +215,25 @@ describe('個案頁', () => {
         replaceState: true
       })
     );
+  });
+
+  it('更多操作可以釘選於側欄，並記入最近開啟', async () => {
+    await renderPage();
+    expect(invoke).toHaveBeenCalledWith('record_recent_case', { caseId: 1 });
+    await fireEvent.click(screen.getByRole('button', { name: '更多操作，包含刪除個案' }));
+    await fireEvent.click(screen.getByRole('menuitem', { name: '釘選於側欄' }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('set_case_pinned', { caseId: 1, pinned: true })
+    );
+    await waitFor(() => expect(toasts.map((toast) => toast.message)).toContain('已釘選於側欄'));
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('更多操作可以開啟群組的選擇視窗', async () => {
+    await renderPage();
+    await fireEvent.click(screen.getByRole('button', { name: '更多操作，包含刪除個案' }));
+    await fireEvent.click(screen.getByRole('menuitem', { name: '加入群組' }));
+    expect(await screen.findByText('選擇「測試甲」的群組')).toBeInTheDocument();
   });
 
   it('讀取失敗時說明並可重試', async () => {
