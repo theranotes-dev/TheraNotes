@@ -1,11 +1,11 @@
-<!-- 單一個案。骨架先放 1.x 的個案詳細資料，新的個案頁在 #68 取代。 -->
+<!-- 單一個案（畫布 A1 右側、A10、A11） -->
 <script lang="ts">
   import { page } from '$app/state';
-  import CaseDetail from '#lib/components/CaseDetail.svelte';
+  import CasePage from '#lib/case/CasePage.svelte';
 
   let caseId = $derived(Number(page.params.id));
 </script>
 
 {#key caseId}
-  <CaseDetail {caseId} />
+  <CasePage {caseId} />
 {/key}

@@ -67,13 +67,25 @@ export type RecordRequest = { date: string; time: string };
 
 let pendingRecord: ({ caseId: number } & RecordRequest) | null = null;
 
-/** 開啟個案並直接開始寫指定日期的紀錄 */
+/** 開啟某位個案的撰寫紀錄頁面，並帶入指定的日期與時間 */
 export function startRecord(caseId: number, request: RecordRequest) {
   pendingRecord = { caseId, ...request };
-  return openCase(caseId);
+  return newRecord(caseId);
 }
 
-/** 個案頁開啟時取走要寫的紀錄（只能取一次）；不是這位個案的就不動 */
+/** 開啟撰寫紀錄的頁面，寫一筆新的紀錄 */
+export function newRecord(caseId: number) {
+  return goto(resolve('/cases/[id=integer]/records/new', { id: caseId }));
+}
+
+/** 開啟撰寫紀錄的頁面，修改既有的紀錄 */
+export function editRecord(caseId: number, sessionId: number) {
+  return goto(
+    resolve('/cases/[id=integer]/records/[record=integer]', { id: caseId, record: sessionId })
+  );
+}
+
+/** 撰寫紀錄的頁面開啟時取走要帶入的日期與時間（只能取一次）；不是這位個案的就不動 */
 export function takeRecordRequest(caseId: number): RecordRequest | null {
   if (pendingRecord?.caseId !== caseId) return null;
   const { date, time } = pendingRecord;

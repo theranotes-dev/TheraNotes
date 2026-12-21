@@ -405,3 +405,23 @@ export function excerpt(text: string | null | undefined): string {
     .filter((line) => line && !/[：:]$/.test(line))
     .join(' ');
 }
+
+/**
+ * 一位個案接下來最近的一場晤談（還沒結束的），看本週與之後兩週；沒有則回傳 null。
+ * appointments 只需要包含這段期間的資料。
+ */
+export function nextOccurrenceFor(
+  item: Case,
+  appointments: Appointment[],
+  now: Date,
+  sessionMinutes: number = DEFAULT_DURATION
+): Occurrence | null {
+  const monday = mondayOf(now);
+  const own = appointments.filter((appointment) => appointment.case_id === item.id);
+  for (const offset of [0, 7, 14]) {
+    const { occurrences } = planWeek([item], own, addDays(monday, offset), sessionMinutes);
+    const upcoming = occurrences.find((occurrence) => !hasEnded(occurrence, now));
+    if (upcoming) return upcoming;
+  }
+  return null;
+}

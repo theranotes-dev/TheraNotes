@@ -1,0 +1,534 @@
+<!--
+  撰寫紀錄（畫布 A6）：左邊寫，右邊對照上次紀錄、個案摘要或全部紀錄。
+  sessionId 有值是修改既有紀錄，沒有則是新增。
+  輸入的內容會自動存成草稿（加密資料庫內），下次開啟同一筆時自動帶入。
+  紀錄標籤（#72）與附加檔案（#74）還沒做，畫布上的那一列先不放。
+-->
+<script lang="ts">
+  import './case.css';
+  import { onDestroy, onMount } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
+  import { resolve } from '$app/paths';
+  import { createDraft, type Draft } from '#lib/drafts.ts';
+  import { formatTime } from '#lib/i18n/format.ts';
+  import { t } from '#lib/i18n/index.svelte.ts';
+  import { notifyCasesChanged, openCase, takeRecordRequest } from '#lib/navigation.ts';
+  import { toYmd } from '#lib/today/schedule.ts';
+  import type { Case, Session } from '#lib/types.ts';
+  import Alert from '#lib/ui/Alert.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import Loader from '#lib/ui/Loader.svelte';
+  import { showToast } from '#lib/ui/toast.svelte.ts';
+  import CaseSummary from './CaseSummary.svelte';
+  import { newestFirst } from './caseView.ts';
+  import RecordList from './RecordList.svelte';
+
+  let { caseId, sessionId = null }: { caseId: number; sessionId?: number | null } = $props();
+
+  type Fields = {
+    sessionDate: string;
+    sessionTime: string;
+    title: string;
+    notes: string;
+    psychologistNotes: string;
+  };
+  type AsideTab = 'last' | 'summary' | 'all';
+  const ASIDE_TABS: AsideTab[] = ['last', 'summary', 'all'];
+
+  let item = $state<Case | null>(null);
+  let sessions = $state<Session[]>([]);
+  let visibility = $state<Record<string, boolean> | null>(null);
+  let editingSession = $state<Session | null>(null);
+  let failed = $state('');
+
+  let form = $state<Fields>({
+    sessionDate: '',
+    sessionTime: '',
+    title: '',
+    notes: '',
+    psychologistNotes: ''
+  });
+  let initial: Fields | null = null;
+  // 讀完資料與草稿後才開始自動儲存
+  let ready = $state(false);
+  let draftSavedAt = $state<Date | null>(null);
+  let dateError = $state('');
+  let saving = $state(false);
+  let asideTab = $state<AsideTab>('last');
+
+  let draft: Draft | null = null;
+  let left = false;
+
+  // 對照用的其他紀錄：修改時只看這一筆之前的
+  let others = $derived(
+    newestFirst(sessions).filter((session) => {
+      if (!editingSession) return true;
+      if (session.id === editingSession.id) return false;
+      return session.session_date <= editingSession.session_date;
+    })
+  );
+  let risk = $derived(
+    item && (item.risk_level === '中' || item.risk_level === '高') ? item.risk_level : null
+  );
+  let crumbTitle = $derived(form.title.trim() || t('record.new'));
+
+  function changed(a: Fields, b: Fields): boolean {
+    return (Object.keys(a) as (keyof Fields)[]).some((key) => a[key] !== b[key]);
+  }
+
+  async function restoreDraft(start: Fields) {
+    const own = draft;
+    if (!own) return;
+    // 舊版的新增紀錄草稿不分個案，升級時移入後放在共用的位置，被取用後即刪除
+    const shared = sessionId === null ? createDraft({ kind: 'new_session' }) : null;
+    let source = own;
+    let saved = await own.load();
+    if (saved === null && shared) {
+      saved = await shared.load();
+      source = shared;
+    }
+    if (saved === null) return;
+    let parsed: Partial<Fields>;
+    try {
+      parsed = JSON.parse(saved);
+    } catch {
+      await source.discard();
+      return;
+    }
+    const restored: Fields = {
+      sessionDate: parsed.sessionDate || start.sessionDate,
+      sessionTime: parsed.sessionTime ?? start.sessionTime,
+      title: parsed.title ?? start.title,
+      notes: parsed.notes ?? start.notes,
+      psychologistNotes: parsed.psychologistNotes ?? start.psychologistNotes
+    };
+    if (!changed(restored, start)) {
+      await source.discard();
+      return;
+    }
+    form = restored;
+    if (source !== own) {
+      // 取自共用草稿時，改存成這位個案自己的草稿
+      await source.discard();
+      own.save(JSON.stringify(restored));
+    }
+    showToast(t('record.draftRestored'), {
+      action: {
+        label: t('record.draftDiscard'),
+        run: () => {
+          void own.discard();
+          form = { ...start };
+          draftSavedAt = null;
+        }
+      }
+    });
+  }
+
+  async function load() {
+    try {
+      const [details, list] = await Promise.all([
+        invoke<Case>('get_case_details', { id: caseId }),
+        invoke<Session[]>('list_sessions', { caseId })
+      ]);
+      const existing = sessionId === null ? null : list.find((entry) => entry.id === sessionId);
+      if (sessionId !== null && !existing) {
+        failed = t('record.loadFailed');
+        return;
+      }
+      item = details;
+      sessions = list;
+      editingSession = existing ?? null;
+
+      let start: Fields;
+      if (existing) {
+        start = {
+          sessionDate: existing.session_date,
+          sessionTime: existing.session_time ?? '',
+          title: existing.title ?? '',
+          notes: existing.notes ?? '',
+          psychologistNotes: existing.psychologist_notes ?? ''
+        };
+        draft = createDraft({ kind: 'edit_session', caseId, sessionId: existing.id });
+      } else {
+        // 從今日頁按「寫紀錄」過來時帶入那一場的日期與時間；否則是今天與固定時段
+        const request = takeRecordRequest(caseId);
+        const fixedTime =
+          !details.is_flexible_time && details.recurr_start_time
+            ? details.recurr_start_time.slice(0, 5)
+            : '';
+        start = {
+          sessionDate: request?.date || toYmd(new Date()),
+          sessionTime: request?.time || fixedTime,
+          title: t('today.slot.number', { number: list.length + 1 }),
+          notes: t('record.template.notes'),
+          psychologistNotes: t('record.template.psychologist')
+        };
+        draft = createDraft({ kind: 'new_session', caseId });
+      }
+      initial = start;
+      form = { ...start };
+      try {
+        await restoreDraft(start);
+      } catch (error) {
+        console.error('讀取草稿失敗:', error);
+      }
+      ready = true;
+    } catch (error) {
+      console.error('讀取紀錄失敗:', error);
+      failed = String(error);
+    }
+  }
+
+  async function loadVisibility() {
+    try {
+      const settings = await invoke<Record<string, boolean>>('get_field_visibility_settings');
+      visibility = Object.fromEntries(
+        Object.entries(settings).map(([key, value]) => [key.replace(/^show_/, ''), value])
+      );
+    } catch {
+      visibility = null;
+    }
+  }
+
+  onMount(() => {
+    void loadVisibility();
+    void load();
+    // Ctrl S
+    const onSave = () => void save();
+    window.addEventListener('app-save-trigger', onSave);
+    return () => window.removeEventListener('app-save-trigger', onSave);
+  });
+
+  // 離開時把還沒寫入的草稿寫進資料庫（已儲存或已捨棄的不再寫）
+  onDestroy(() => {
+    if (!left) void draft?.flush();
+  });
+
+  // 自動儲存草稿
+  $effect(() => {
+    const snapshot: Fields = { ...form };
+    if (!ready || !initial || !draft || left) return;
+    if (changed(snapshot, initial)) {
+      draft.save(JSON.stringify(snapshot));
+      draftSavedAt = new Date();
+    }
+  });
+
+  async function save() {
+    if (!ready || saving || !item) return;
+    if (!form.sessionDate) {
+      dateError = t('record.dateRequired');
+      return;
+    }
+    dateError = '';
+    saving = true;
+    try {
+      if (editingSession) {
+        const updated: Session = {
+          ...editingSession,
+          session_date: form.sessionDate,
+          session_time: form.sessionTime || null,
+          title: form.title || null,
+          notes: form.notes || null,
+          psychologist_notes: form.psychologistNotes || null
+        };
+        await invoke('update_session', { sessionData: updated });
+      } else {
+        await invoke('add_session', {
+          caseId,
+          sessionDate: form.sessionDate,
+          sessionTime: form.sessionTime || '',
+          title: form.title || '',
+          notes: form.notes || '',
+          psychologistNotes: form.psychologistNotes || ''
+        });
+      }
+      left = true;
+      await draft?.discard();
+      showToast(t('record.saved'));
+      notifyCasesChanged();
+      void openCase(caseId);
+    } catch (error) {
+      console.error('儲存紀錄失敗:', error);
+      showToast(`${t('record.failed')}：${error}`);
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function keepDraft() {
+    if (!ready || !initial || !draft) return;
+    if (changed({ ...form }, initial)) {
+      draft.save(JSON.stringify(form));
+      await draft.flush();
+      showToast(t('record.draftKept'));
+    }
+    left = true;
+    void openCase(caseId);
+  }
+
+  function onTabKey(event: KeyboardEvent) {
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const index = (ASIDE_TABS.indexOf(asideTab) + step + ASIDE_TABS.length) % ASIDE_TABS.length;
+    asideTab = ASIDE_TABS[index];
+    document.getElementById(`record-tab-${asideTab}`)?.focus();
+  }
+  function asideLabel(id: AsideTab): string {
+    if (id === 'last') return t('record.aside.last');
+    if (id === 'summary') return t('record.aside.summary');
+    return t('record.aside.all', { count: others.length });
+  }
+</script>
+
+<main class="cp-col page">
+  {#if failed}
+    <div class="pad">
+      <Alert tone="danger" title={t('record.loadFailed')}>
+        {failed}
+        {#snippet actions()}
+          <Button onclick={() => void openCase(caseId)}>{t('nav.cases')}</Button>
+        {/snippet}
+      </Alert>
+    </div>
+  {:else if !item || !ready}
+    <div class="waiting"><Loader label={t('record.loading')} /></div>
+  {:else}
+    <div class="cp-row bar">
+      <nav class="cp-crumb" aria-label={t('case.crumb')}>
+        <a href={resolve('/cases')}>{t('nav.cases')}</a>
+        <span>/</span>
+        <a href={resolve('/cases/[id=integer]', { id: caseId })}>{item.name}</a>
+        <span>/</span>
+        <b>{crumbTitle}</b>
+      </nav>
+      {#if risk}
+        <span
+          class="tn-tag"
+          class:tn-tag-danger={risk === '高'}
+          class:tn-tag-warning={risk === '中'}
+        >
+          {t('today.risk', { level: risk })}
+        </span>
+      {/if}
+      <span class="cp-sp"></span>
+      {#if draftSavedAt}
+        <span class="cp-row cp-cap saved" role="status">
+          <span class="dot"></span>{t('record.draftSaved', { time: formatTime(draftSavedAt) })}
+        </span>
+      {/if}
+      <Button onclick={() => void keepDraft()} disabled={saving}>{t('record.saveDraft')}</Button>
+      <Button variant="primary" onclick={() => void save()} disabled={saving}>
+        {t('record.save')}
+      </Button>
+    </div>
+
+    <div class="split">
+      <section class="cp-col writing" aria-label={t('record.writing')}>
+        <input
+          class="tn-input heading"
+          aria-label={t('record.title')}
+          placeholder={t('record.title.placeholder')}
+          bind:value={form.title}
+        />
+        <div class="cp-row when">
+          <label class="tn-field date" class:tn-field-error={dateError}>
+            <span>{t('record.date')}</span>
+            <input
+              class="tn-input"
+              type="date"
+              bind:value={form.sessionDate}
+              aria-invalid={dateError ? 'true' : undefined}
+            />
+            {#if dateError}<span class="tn-hint" role="alert">{dateError}</span>{/if}
+          </label>
+          <label class="tn-field time">
+            <span>{t('record.time')}</span>
+            <input class="tn-input" type="time" bind:value={form.sessionTime} />
+          </label>
+          {#if !editingSession && !item.is_flexible_time && item.recurr_start_time}
+            <span class="cp-cap time-hint">{t('record.timeHint')}</span>
+          {/if}
+        </div>
+        <label class="tn-field grow">
+          <span>{t('record.notes')}</span>
+          <textarea
+            class="tn-input notes"
+            placeholder={t('record.notes.placeholder')}
+            bind:value={form.notes}></textarea>
+        </label>
+        <label class="tn-field">
+          <span>{t('record.psychologist')}</span>
+          <textarea
+            class="tn-input psychologist"
+            placeholder={t('record.psychologist.placeholder')}
+            bind:value={form.psychologistNotes}></textarea>
+        </label>
+      </section>
+
+      <aside class="cp-col aside" aria-label={t('record.aside')}>
+        <div class="tn-tabs" role="tablist">
+          {#each ASIDE_TABS as id (id)}
+            <button
+              type="button"
+              class="tn-tab"
+              role="tab"
+              id="record-tab-{id}"
+              aria-selected={asideTab === id ? 'true' : 'false'}
+              aria-controls="record-panel"
+              tabindex={asideTab === id ? 0 : -1}
+              onclick={() => (asideTab = id)}
+              onkeydown={onTabKey}
+            >
+              {asideLabel(id)}
+            </button>
+          {/each}
+        </div>
+        <div
+          class="cp-col aside-panel"
+          role="tabpanel"
+          id="record-panel"
+          aria-labelledby="record-tab-{asideTab}"
+        >
+          {#if asideTab === 'summary'}
+            <CaseSummary {item} {visibility} bare />
+          {:else if others.length === 0}
+            <p class="cp-cap">{t('record.aside.none')}</p>
+          {:else if asideTab === 'last'}
+            {#key asideTab}
+              <RecordList sessions={others.slice(0, 2)} compact />
+            {/key}
+          {:else}
+            {#key asideTab}
+              <RecordList sessions={others} initialOpen={null} compact />
+            {/key}
+          {/if}
+        </div>
+        <span class="cp-sp"></span>
+        <div class="tn-alert">
+          <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" />
+          </svg>
+          <div>{t('record.draftNote')}</div>
+        </div>
+      </aside>
+    </div>
+  {/if}
+</main>
+
+<style>
+  .page {
+    min-height: 100%;
+    min-width: 0;
+  }
+  .pad {
+    padding: 24px 32px;
+  }
+  .waiting {
+    display: grid;
+    place-content: center;
+    min-height: 320px;
+  }
+  .bar {
+    min-height: 60px;
+    padding: 8px 32px;
+    border-bottom: 1px solid var(--line);
+    flex: none;
+    flex-wrap: wrap;
+  }
+  .saved {
+    gap: 6px;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--success);
+    flex: none;
+  }
+  .split {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    flex: 1;
+    min-height: 0;
+  }
+  .writing {
+    flex: 999 1 480px;
+    padding: 24px 40px;
+    gap: 16px;
+  }
+  .writing .tn-field {
+    width: auto;
+    min-width: 0;
+  }
+  .writing .tn-field .tn-input {
+    width: 100%;
+    min-width: 0;
+  }
+  .heading {
+    height: 44px;
+    font-size: 24px;
+    font-weight: 700;
+    border-color: transparent;
+    padding: 0;
+    background: transparent;
+  }
+  .heading:focus-visible {
+    padding: 0 8px;
+  }
+  .when {
+    gap: 16px;
+    align-items: flex-end;
+    flex-wrap: wrap;
+  }
+  .writing .date {
+    width: 170px;
+  }
+  .writing .time {
+    width: 120px;
+  }
+  .time-hint {
+    padding-bottom: 10px;
+  }
+  .grow {
+    flex: 1;
+  }
+  textarea {
+    resize: vertical;
+    font-family: inherit;
+  }
+  .notes {
+    flex: 1;
+    min-height: 260px;
+    font-size: 16px;
+    line-height: 1.8;
+    padding: 14px 16px;
+  }
+  .psychologist {
+    min-height: 120px;
+    line-height: 1.7;
+    padding: 10px 12px;
+  }
+  .aside {
+    flex: 1 1 380px;
+    max-width: 100%;
+    padding: 20px 24px;
+    gap: 14px;
+    background: var(--bg-subtle);
+    border-left: 1px solid var(--line);
+  }
+  @media (min-width: 1180px) {
+    .aside {
+      flex: none;
+      width: 380px;
+    }
+  }
+  .aside-panel {
+    gap: 14px;
+  }
+  .aside .tn-alert {
+    max-width: none;
+  }
+</style>
