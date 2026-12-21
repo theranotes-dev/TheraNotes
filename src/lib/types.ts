@@ -96,38 +96,6 @@ export interface Appointment {
   updated_at: string;
 }
 
-// --- 行事曆相關介面 ---
-
-export interface CalendarAdjustment {
-  type: 'reschedule' | 'leave';
-  originalDay: number;
-  originalTime: string;
-  newDay?: number;
-  newTime?: string;
-  duration: number;
-}
-
-export interface WeekAdjustments {
-  [caseId: string]: CalendarAdjustment;
-}
-
-export interface CalendarAdjustmentsData {
-  adjustments: {
-    [weekKey: string]: WeekAdjustments;
-  };
-}
-
-export interface WeekInfo {
-  weekKey: string;
-  weekNumber: number;
-  year: number;
-  startDate: Date;
-  endDate: Date;
-  isCurrentWeek: boolean;
-  isAdjustable: boolean;
-  isPast: boolean;
-}
-
 // --- 使用導覽系統相關介面 ---
 
 /**
