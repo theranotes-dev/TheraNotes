@@ -101,8 +101,7 @@ describe('登入', () => {
     render(AuthScreen);
 
     expect(await screen.findByText('/data/TheraNotes.tndb')).toBeInTheDocument();
-    expect(screen.queryByText('忘記密碼')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '使用還原碼' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '忘記密碼' })).not.toBeInTheDocument();
   });
 
   it('還沒有還原碼的資料庫，登入後先發放並要求保存，勾選後才能進入', async () => {
@@ -156,7 +155,7 @@ describe('找不到資料庫', () => {
 describe('以還原碼重設密碼', () => {
   async function openRecovery() {
     render(AuthScreen);
-    await fireEvent.click(await screen.findByRole('button', { name: '使用還原碼' }));
+    await fireEvent.click(await screen.findByRole('button', { name: '忘記密碼' }));
     expect(screen.getByText('步驟 1 / 2')).toBeInTheDocument();
   }
 

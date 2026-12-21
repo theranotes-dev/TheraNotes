@@ -39,7 +39,6 @@
   "auth.login.submit": "解鎖資料庫",
   "auth.login.unlocking": "正在解鎖資料庫",
   "auth.login.forgot": "忘記密碼",
-  "auth.login.useRecoveryCode": "使用還原碼",
   "auth.login.wrongPassword": "密碼不正確，請再輸入一次。",
   "auth.login.failed": "無法開啟資料庫：{detail}",
   "auth.location": "資料庫位置",
