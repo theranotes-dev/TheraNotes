@@ -2,6 +2,13 @@
 
 本檔案記錄 TheraNotes 各版本的變更。1.6.6 之後的版本由 [release-please](https://github.com/googleapis/release-please) 依 commit 訊息自動產生。
 
+## [2.0.0-alpha.2](https://github.com/theranotes-dev/TheraNotes/compare/v2.0.0-alpha.1...v2.0.0-alpha.2) (2026-12-21)
+
+
+### 🐛 錯誤修正 Bug Fixes
+
+* 依 alpha 實測調整登入頁、匯出提示與檔案選擇器起始位置 ([#124](https://github.com/theranotes-dev/TheraNotes/issues/124)) ([fe31ec5](https://github.com/theranotes-dev/TheraNotes/commit/fe31ec5ae7b906051fc304f36fd2f72effe3d17f))
+
 ## [2.0.0-alpha.1](https://github.com/theranotes-dev/TheraNotes/compare/v1.6.7...v2.0.0-alpha.1) (2026-12-21)
 
 

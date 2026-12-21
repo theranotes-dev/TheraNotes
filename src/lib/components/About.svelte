@@ -4,7 +4,7 @@
 
   // 版本號由 release-please 更新（靠這一行結尾的標記找到它），請不要手動修改，
   // 也不要把標記移到別行。
-  const APP_VERSION = '2.0.0-alpha.1'; // x-release-please-version
+  const APP_VERSION = '2.0.0-alpha.2'; // x-release-please-version
 
   interface Props {
     isOpen: boolean;
