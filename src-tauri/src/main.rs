@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
+use theranotes_lib::attachments;
 use theranotes_lib::tndb::convert as dbfile;
 use theranotes_lib::tndb::recovery;
 use zeroize::Zeroizing;
@@ -961,7 +962,7 @@ fn add_case(
     attachment_3: Option<String>,
     // State
     db_conn: State<DbConnection>,
-) -> Result<(), String> {
+) -> Result<i64, String> {
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
 
@@ -999,7 +1000,8 @@ fn add_case(
     ).map_err(|e| e.to_string())?;
 
     println!("成功新增個案");
-    Ok(())
+    // 回傳新個案的編號，前端接著把附件掛到這個個案
+    Ok(conn.last_insert_rowid())
 }
 
 #[tauri::command]
@@ -1009,6 +1011,7 @@ fn delete_case(id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
 
     // 先刪除這個個案與其紀錄留下的草稿（要在刪除紀錄之前）
     theranotes_lib::drafts::discard_for_case(conn, id).map_err(|e| e.to_string())?;
+    theranotes_lib::attachments::delete_for_case(conn, id).map_err(|e| e.to_string())?;
 
     // 先刪除關聯的諮商紀錄
     conn.execute(
@@ -1142,6 +1145,7 @@ fn delete_session(id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
     let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
 
     theranotes_lib::drafts::discard_for_session(conn, id).map_err(|e| e.to_string())?;
+    theranotes_lib::attachments::detach_session(conn, id).map_err(|e| e.to_string())?;
 
     let rows_affected = conn
         .execute("DELETE FROM sessions WHERE id = ?1", rusqlite::params![id])
@@ -1731,7 +1735,10 @@ fn generate_text_export(
             field_settings,
             show_family_genogram,
             "家庭圖",
-            case.family_genogram.as_ref()
+            case.family_genogram
+                .as_deref()
+                .map(theranotes_lib::attachments::display_name)
+                .as_ref()
         );
 
         // 服務資訊
@@ -1800,19 +1807,28 @@ fn generate_text_export(
             field_settings,
             show_attachment_1,
             "附件1",
-            case.attachment_1.as_ref()
+            case.attachment_1
+                .as_deref()
+                .map(theranotes_lib::attachments::display_name)
+                .as_ref()
         );
         add_field!(
             field_settings,
             show_attachment_2,
             "附件2",
-            case.attachment_2.as_ref()
+            case.attachment_2
+                .as_deref()
+                .map(theranotes_lib::attachments::display_name)
+                .as_ref()
         );
         add_field!(
             field_settings,
             show_attachment_3,
             "附件3",
-            case.attachment_3.as_ref()
+            case.attachment_3
+                .as_deref()
+                .map(theranotes_lib::attachments::display_name)
+                .as_ref()
         );
 
         content.push('\n');
@@ -2224,7 +2240,10 @@ fn export_case_fields(
     if field_settings.is_none_or(|s| s.show_family_genogram) {
         if let Some(val) = &case.family_genogram {
             if !val.is_empty() {
-                fields.push(format!("家庭圖：{}", val));
+                fields.push(format!(
+                    "家庭圖：{}",
+                    theranotes_lib::attachments::display_name(val)
+                ));
             }
         }
     }
@@ -2309,21 +2328,30 @@ fn export_case_fields(
     if field_settings.is_none_or(|s| s.show_attachment_1) {
         if let Some(val) = &case.attachment_1 {
             if !val.is_empty() {
-                fields.push(format!("附件1：{}", val));
+                fields.push(format!(
+                    "附件1：{}",
+                    theranotes_lib::attachments::display_name(val)
+                ));
             }
         }
     }
     if field_settings.is_none_or(|s| s.show_attachment_2) {
         if let Some(val) = &case.attachment_2 {
             if !val.is_empty() {
-                fields.push(format!("附件2：{}", val));
+                fields.push(format!(
+                    "附件2：{}",
+                    theranotes_lib::attachments::display_name(val)
+                ));
             }
         }
     }
     if field_settings.is_none_or(|s| s.show_attachment_3) {
         if let Some(val) = &case.attachment_3 {
             if !val.is_empty() {
-                fields.push(format!("附件3：{}", val));
+                fields.push(format!(
+                    "附件3：{}",
+                    theranotes_lib::attachments::display_name(val)
+                ));
             }
         }
     }
@@ -3278,202 +3306,392 @@ fn reset_password_with_recovery_code(
 
 // --- 附件管理相關指令 ---
 
-/// 上傳附件：將檔案複製到 attachments/{個案姓名}/ 目錄
-#[tauri::command]
-fn upload_attachment(
-    file_path: String,
-    case_name: String,
-    db_path: State<DbPath>,
-) -> Result<String, String> {
-    let source_path = PathBuf::from(&file_path);
+// --- 附件 ---
+// 附件存在加密資料庫的 attachments 資料表，規則見 theranotes_lib::attachments。
+// 個案的附件欄位存參照（attachment:<編號>/<檔名>）；尚未移入的舊版附件仍是相對路徑。
 
-    // 驗證檔案是否存在
-    if !source_path.exists() {
-        return Err("檔案不存在".to_string());
-    }
+/// 使用者可新增的附件類型，沿用 1.6.x
+const UPLOAD_EXTENSIONS: [&str; 6] = ["jpg", "jpeg", "png", "pdf", "txt", "docx"];
+const PASTE_EXTENSIONS: [&str; 9] = [
+    "jpg", "jpeg", "png", "gif", "bmp", "pdf", "txt", "doc", "docx",
+];
 
-    // 驗證檔案類型
-    let allowed_extensions = ["jpg", "jpeg", "png", "pdf", "txt", "docx"];
-    let extension = source_path
+fn check_extension(file_name: &str, allowed: &[&str]) -> Result<(), String> {
+    let extension = Path::new(file_name)
         .extension()
         .and_then(|e| e.to_str())
         .map(|e| e.to_lowercase())
         .ok_or("無法判斷檔案類型")?;
-
-    if !allowed_extensions.contains(&extension.as_str()) {
-        return Err(format!("不支援的檔案類型：{}", extension));
+    if allowed.contains(&extension.as_str()) {
+        Ok(())
+    } else {
+        Err(format!("不支援的檔案類型：{}", extension))
     }
+}
 
-    // 驗證檔案大小（10MB 限制）
-    let metadata = fs::metadata(&source_path).map_err(|e| e.to_string())?;
-    if metadata.len() > 10 * 1024 * 1024 {
-        return Err("檔案大小超過 10MB 限制".to_string());
+/// 存入附件；有指定欄位時同時把參照寫進個案的該欄位（新增個案時使用）
+fn store_case_attachment(
+    conn: &Connection,
+    case_id: i64,
+    slot: Option<&str>,
+    store: impl FnOnce(&Connection) -> attachments::Result<i64>,
+) -> Result<String, String> {
+    if let Some(slot) = slot {
+        if !attachments::CASE_SLOTS.contains(&slot) {
+            return Err("未知的附件欄位".to_string());
+        }
     }
+    let transaction = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let id = store(&transaction).map_err(|e| e.to_string())?;
+    let info = attachments::info(&transaction, id)
+        .map_err(|e| e.to_string())?
+        .ok_or("附件存入失敗")?;
+    let reference = attachments::make_ref(id, &info.file_name);
+    if let Some(slot) = slot {
+        let changed = transaction
+            .execute(
+                &format!("UPDATE cases SET {slot} = ?1 WHERE id = ?2"),
+                rusqlite::params![reference, case_id],
+            )
+            .map_err(|e| e.to_string())?;
+        if changed == 0 {
+            return Err("找不到指定的個案".to_string());
+        }
+    }
+    transaction.commit().map_err(|e| e.to_string())?;
+    Ok(reference)
+}
 
-    // 取得資料庫目錄
-    let db_file_path = db_path.0.lock().unwrap().clone();
-    let db_dir = db_file_path.parent().ok_or("無法取得資料庫目錄")?;
-
-    // 建立 attachments/{個案姓名}/ 目錄
-    let attachments_dir = db_dir.join("attachments").join(&case_name);
-    fs::create_dir_all(&attachments_dir).map_err(|e| format!("無法建立附件目錄: {}", e))?;
-
-    // 取得原始檔案名稱
+/// 上傳附件：把選取的檔案存進資料庫，回傳參照
+#[tauri::command]
+fn upload_attachment(
+    file_path: String,
+    case_id: i64,
+    slot: Option<String>,
+    db_conn: State<DbConnection>,
+) -> Result<String, String> {
+    let source_path = PathBuf::from(&file_path);
+    if !source_path.is_file() {
+        return Err("檔案不存在".to_string());
+    }
     let file_name = source_path
         .file_name()
         .ok_or("無法取得檔案名稱")?
         .to_string_lossy()
         .to_string();
+    check_extension(&file_name, &UPLOAD_EXTENSIONS)?;
 
-    // 如果檔案已存在，加上時間戳記避免覆蓋
-    let mut dest_file_name = file_name.clone();
-    let mut dest_path = attachments_dir.join(&dest_file_name);
-
-    if dest_path.exists() {
-        let timestamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
-        let stem = source_path.file_stem().unwrap().to_string_lossy();
-        dest_file_name = format!("{}_{}.{}", stem, timestamp, extension);
-        dest_path = attachments_dir.join(&dest_file_name);
-    }
-
-    // 複製檔案
-    fs::copy(&source_path, &dest_path).map_err(|e| format!("無法複製檔案: {}", e))?;
-
-    // 回傳相對路徑（從資料庫目錄開始）
-    let relative_path = format!("attachments/{}/{}", case_name, dest_file_name);
-    Ok(relative_path)
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    store_case_attachment(conn, case_id, slot.as_deref(), |conn| {
+        attachments::add_file(
+            conn,
+            attachments::NewAttachment {
+                case_id,
+                session_id: None,
+                file_name: &file_name,
+                source: None,
+            },
+            &source_path,
+            attachments::MAX_UPLOAD_BYTES,
+        )
+    })
 }
 
-/// 開啟附件：用系統預設程式開啟
-#[tauri::command]
-fn open_attachment(relative_path: String, db_path: State<DbPath>) -> Result<(), String> {
-    // 取得資料庫目錄
-    let db_file_path = db_path.0.lock().unwrap().clone();
-    let db_dir = db_file_path.parent().ok_or("無法取得資料庫目錄")?;
-
-    // 組合完整路徑
-    let full_path = db_dir.join(&relative_path);
-
-    // 驗證檔案是否存在
-    if !full_path.exists() {
-        return Err("附件檔案不存在".to_string());
-    }
-
-    // 使用系統預設程式開啟
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", &full_path.to_string_lossy()])
-            .spawn()
-            .map_err(|e| format!("無法開啟檔案: {}", e))?;
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(&full_path)
-            .spawn()
-            .map_err(|e| format!("無法開啟檔案: {}", e))?;
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        std::process::Command::new("xdg-open")
-            .arg(&full_path)
-            .spawn()
-            .map_err(|e| format!("無法開啟檔案: {}", e))?;
-    }
-
-    Ok(())
-}
-
-/// 刪除附件檔案
-#[tauri::command]
-fn delete_attachment_file(relative_path: String, db_path: State<DbPath>) -> Result<(), String> {
-    // 取得資料庫目錄
-    let db_file_path = db_path.0.lock().unwrap().clone();
-    let db_dir = db_file_path.parent().ok_or("無法取得資料庫目錄")?;
-
-    // 組合完整路徑
-    let full_path = db_dir.join(&relative_path);
-
-    // 驗證檔案是否存在
-    if !full_path.exists() {
-        return Err("附件檔案不存在".to_string());
-    }
-
-    // 刪除檔案
-    fs::remove_file(&full_path).map_err(|e| format!("無法刪除檔案: {}", e))?;
-
-    Ok(())
-}
-
-/// 檢查附件是否存在
-#[tauri::command]
-fn check_attachment_exists(relative_path: String, db_path: State<DbPath>) -> Result<bool, String> {
-    // 取得資料庫目錄
-    let db_file_path = db_path.0.lock().unwrap().clone();
-    let db_dir = db_file_path.parent().ok_or("無法取得資料庫目錄")?;
-
-    // 組合完整路徑
-    let full_path = db_dir.join(&relative_path);
-
-    // 檢查檔案是否存在
-    Ok(full_path.exists())
-}
-
-/// 上傳貼上的檔案（直接接收檔案數據，支援圖片、PDF、TXT、DOC 等）
+/// 上傳貼上的檔案（直接接收檔案數據，支援圖片、PDF、TXT、DOC 等），回傳參照
 #[tauri::command]
 fn upload_pasted_image(
     image_data: Vec<u8>,
     file_name: String,
-    case_name: String,
-    db_path: State<DbPath>,
+    case_id: i64,
+    slot: Option<String>,
+    db_conn: State<DbConnection>,
 ) -> Result<String, String> {
-    // 驗證檔案類型（擴展支援更多類型）
-    let allowed_extensions = [
-        "jpg", "jpeg", "png", "gif", "bmp", "pdf", "txt", "doc", "docx",
-    ];
-    let extension = file_name
-        .split('.')
-        .next_back()
-        .map(|e| e.to_lowercase())
-        .ok_or("無法判斷檔案類型")?;
-
-    if !allowed_extensions.contains(&extension.as_str()) {
-        return Err(format!("不支援的檔案類型：{}", extension));
-    }
-
-    // 驗證檔案大小（10MB 限制）
-    if image_data.len() > 10 * 1024 * 1024 {
+    check_extension(&file_name, &PASTE_EXTENSIONS)?;
+    if image_data.len() as u64 > attachments::MAX_UPLOAD_BYTES {
         return Err("檔案大小超過 10MB 限制".to_string());
     }
 
-    // 取得資料庫目錄
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    store_case_attachment(conn, case_id, slot.as_deref(), |conn| {
+        attachments::add_bytes(
+            conn,
+            attachments::NewAttachment {
+                case_id,
+                session_id: None,
+                file_name: &file_name,
+                source: None,
+            },
+            &image_data,
+        )
+    })
+}
+
+/// 開啟附件時暫時解出的檔案放在這裡；程式啟動與結束時清空
+fn opened_attachments_dir(app_handle: &AppHandle) -> Option<PathBuf> {
+    app_handle
+        .path()
+        .app_cache_dir()
+        .ok()
+        .map(|dir| dir.join("opened-attachments"))
+}
+
+fn clear_opened_attachments(app_handle: &AppHandle) {
+    if let Some(dir) = opened_attachments_dir(app_handle) {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+/// 把資料庫裡的附件解到暫存資料夾，回傳檔案位置
+fn extract_attachment(
+    conn: &Connection,
+    id: i64,
+    app_handle: &AppHandle,
+) -> Result<PathBuf, String> {
+    let info = attachments::info(conn, id)
+        .map_err(|e| e.to_string())?
+        .ok_or("附件不存在")?;
+    let mut random = [0u8; 8];
+    getrandom::fill(&mut random).map_err(|e| e.to_string())?;
+    let folder: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let dir = opened_attachments_dir(app_handle)
+        .ok_or("無法取得暫存資料夾")?
+        .join(folder);
+    fs::create_dir_all(&dir).map_err(|e| format!("無法建立暫存資料夾: {}", e))?;
+    let path = dir.join(attachments::safe_file_name(&info.file_name));
+
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(&path)
+        .map_err(|e| format!("無法建立暫存檔: {}", e))?;
+    if let Err(error) = attachments::write_to(conn, id, &mut file) {
+        drop(file);
+        let _ = fs::remove_file(&path);
+        return Err(error.to_string());
+    }
+    file.sync_all().map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// 舊版附件的實際位置；路徑不在附件資料夾內時拒絕
+fn legacy_attachment_path(relative_path: &str, db_path: &State<DbPath>) -> Result<PathBuf, String> {
     let db_file_path = db_path.0.lock().unwrap().clone();
     let db_dir = db_file_path.parent().ok_or("無法取得資料庫目錄")?;
+    attachments::resolve_legacy_path(db_dir, relative_path).ok_or("附件路徑不正確".to_string())
+}
 
-    // 建立 attachments/{個案姓名}/ 目錄
-    let attachments_dir = db_dir.join("attachments").join(&case_name);
-    fs::create_dir_all(&attachments_dir).map_err(|e| format!("無法建立附件目錄: {}", e))?;
+/// 開啟附件：解到暫存資料夾後用系統預設程式開啟
+#[tauri::command]
+fn open_attachment(
+    relative_path: String,
+    app_handle: AppHandle,
+    db_conn: State<DbConnection>,
+    db_path: State<DbPath>,
+) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
 
-    // 如果檔案已存在，加上時間戳記避免覆蓋
-    let mut dest_file_name = file_name.clone();
-    let mut dest_path = attachments_dir.join(&dest_file_name);
+    let full_path = if attachments::is_ref(&relative_path) {
+        let id = attachments::parse_ref(&relative_path).ok_or("附件資料不正確")?;
+        let conn_lock = db_conn.0.lock().unwrap();
+        let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+        extract_attachment(conn, id, &app_handle)?
+    } else {
+        let path = legacy_attachment_path(&relative_path, &db_path)?;
+        if !path.is_file() {
+            return Err("附件檔案不存在".to_string());
+        }
+        path
+    };
 
-    if dest_path.exists() {
-        let timestamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
-        let stem = file_name.split('.').next().unwrap_or("image");
-        dest_file_name = format!("{}_{}.{}", stem, timestamp, extension);
-        dest_path = attachments_dir.join(&dest_file_name);
+    app_handle
+        .opener()
+        .open_path(full_path.to_string_lossy(), None::<&str>)
+        .map_err(|e| format!("無法開啟檔案: {}", e))
+}
+
+/// 刪除附件
+#[tauri::command]
+fn delete_attachment_file(
+    relative_path: String,
+    db_conn: State<DbConnection>,
+    db_path: State<DbPath>,
+) -> Result<(), String> {
+    if attachments::is_ref(&relative_path) {
+        let id = attachments::parse_ref(&relative_path).ok_or("附件資料不正確")?;
+        let conn_lock = db_conn.0.lock().unwrap();
+        let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+        if !attachments::delete(conn, id).map_err(|e| e.to_string())? {
+            return Err("附件不存在".to_string());
+        }
+        return Ok(());
     }
 
-    // 寫入檔案數據
-    fs::write(&dest_path, &image_data).map_err(|e| format!("無法儲存檔案: {}", e))?;
+    let full_path = legacy_attachment_path(&relative_path, &db_path)?;
+    if !full_path.is_file() {
+        return Err("附件檔案不存在".to_string());
+    }
+    fs::remove_file(&full_path).map_err(|e| format!("無法刪除檔案: {}", e))
+}
 
-    // 回傳相對路徑（從資料庫目錄開始）
-    let relative_path = format!("attachments/{}/{}", case_name, dest_file_name);
-    Ok(relative_path)
+/// 檢查附件是否存在
+#[tauri::command]
+fn check_attachment_exists(
+    relative_path: String,
+    db_conn: State<DbConnection>,
+    db_path: State<DbPath>,
+) -> Result<bool, String> {
+    if attachments::is_ref(&relative_path) {
+        let Some(id) = attachments::parse_ref(&relative_path) else {
+            return Ok(false);
+        };
+        let conn_lock = db_conn.0.lock().unwrap();
+        let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+        return Ok(attachments::info(conn, id)
+            .map_err(|e| e.to_string())?
+            .is_some());
+    }
+    Ok(legacy_attachment_path(&relative_path, &db_path)
+        .map(|path| path.is_file())
+        .unwrap_or(false))
+}
+
+/// 舊版附件移入的結果
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct LegacyAttachmentReport {
+    imported: usize,
+    missing: usize,
+    failed: usize,
+    /// 已移入、原檔仍在磁碟上的數量
+    originals: usize,
+    /// 是否要詢問使用者刪除原檔
+    ask_to_delete: bool,
+}
+
+#[derive(Debug, Serialize, Clone)]
+struct LegacyAttachmentProgress {
+    done: usize,
+    total: usize,
+}
+
+fn current_db_dir(app_handle: &AppHandle) -> Result<PathBuf, String> {
+    let db_file_path = app_handle.state::<DbPath>().0.lock().unwrap().clone();
+    db_file_path
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or("無法取得資料庫目錄".to_string())
+}
+
+fn with_connection<T>(
+    app_handle: &AppHandle,
+    action: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    let state = app_handle.state::<DbConnection>();
+    let conn_lock = state.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    action(conn)
+}
+
+/// 把舊版放在資料庫旁的附件逐一移入資料庫。登入後由前端呼叫，
+/// 期間以 legacy-attachments-progress 事件回報進度。每移入一個就釋放資料庫，
+/// 其他動作不會被整批卡住。原檔不刪除，另由使用者決定。
+#[tauri::command]
+async fn import_legacy_attachments(
+    app_handle: AppHandle,
+) -> Result<LegacyAttachmentReport, String> {
+    tauri::async_runtime::spawn_blocking(move || import_legacy_attachments_now(&app_handle))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn import_legacy_attachments_now(app_handle: &AppHandle) -> Result<LegacyAttachmentReport, String> {
+    let db_dir = current_db_dir(app_handle)?;
+    let pending = with_connection(app_handle, |conn| {
+        attachments::pending_legacy(conn).map_err(|e| e.to_string())
+    })?;
+
+    let total = pending.len();
+    let mut report = LegacyAttachmentReport {
+        imported: 0,
+        missing: 0,
+        failed: 0,
+        originals: 0,
+        ask_to_delete: false,
+    };
+    let progress = |done: usize| {
+        if total > 0 {
+            let _ = app_handle.emit(
+                "legacy-attachments-progress",
+                LegacyAttachmentProgress { done, total },
+            );
+        }
+    };
+    progress(0);
+
+    for (index, slot) in pending.iter().enumerate() {
+        let outcome = with_connection(app_handle, |conn| {
+            attachments::import_legacy_slot(conn, &db_dir, slot).map_err(|e| e.to_string())
+        });
+        match outcome {
+            Ok(attachments::SlotOutcome::Imported(_)) => report.imported += 1,
+            Ok(attachments::SlotOutcome::Missing) => report.missing += 1,
+            Ok(_) => report.failed += 1,
+            Err(error) => {
+                // 只記下錯誤種類，不記檔名（檔名可能含個案姓名）
+                eprintln!("移入舊版附件失敗（個案 {}）：{}", slot.case_id, error);
+                report.failed += 1;
+            }
+        }
+        progress(index + 1);
+    }
+
+    with_connection(app_handle, |conn| {
+        report.originals = attachments::legacy_originals(conn, &db_dir)
+            .map_err(|e| e.to_string())?
+            .len();
+        let keep = attachments::meta_get(conn, attachments::KEEP_LEGACY_ORIGINALS_KEY)
+            .map_err(|e| e.to_string())?
+            .is_some_and(|value| value == "1");
+        report.ask_to_delete = report.originals > 0 && !keep;
+        Ok(())
+    })?;
+    println!(
+        "舊版附件：移入 {}，找不到 {}，未處理 {}，原檔 {}",
+        report.imported, report.missing, report.failed, report.originals
+    );
+    Ok(report)
+}
+
+/// 刪除已移入資料庫的舊版附件原檔，回傳刪除的數量
+#[tauri::command]
+fn delete_legacy_attachment_originals(
+    app_handle: AppHandle,
+    db_conn: State<DbConnection>,
+) -> Result<usize, String> {
+    let db_dir = current_db_dir(&app_handle)?;
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let removed = attachments::delete_legacy_originals(conn, &db_dir).map_err(|e| e.to_string())?;
+    // 刪過之後若又有原檔（例如還原舊備份），仍會再詢問
+    attachments::meta_set(conn, attachments::KEEP_LEGACY_ORIGINALS_KEY, "0")
+        .map_err(|e| e.to_string())?;
+    Ok(removed)
+}
+
+/// 使用者選擇保留舊版附件原檔：之後不再詢問
+#[tauri::command]
+fn keep_legacy_attachment_originals(db_conn: State<DbConnection>) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    attachments::meta_set(conn, attachments::KEEP_LEGACY_ORIGINALS_KEY, "1")
+        .map_err(|e| e.to_string())
 }
 
 // --- 程式主入口 (保持不變) ---
@@ -3519,6 +3737,8 @@ fn main() {
             app.manage(DbConnection(Mutex::new(None)));
             app.manage(RecoveryHealth(Mutex::new("unknown")));
             spawn_background_reclaim(app.handle().clone());
+            // 上次開啟附件時解出的暫存檔
+            clear_opened_attachments(app.handle());
 
             Ok(())
         })
@@ -3582,10 +3802,19 @@ fn main() {
             open_attachment,
             delete_attachment_file,
             check_attachment_exists,
-            upload_pasted_image
+            upload_pasted_image,
+            import_legacy_attachments,
+            delete_legacy_attachment_originals,
+            keep_legacy_attachment_originals
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                // 結束時清掉開啟附件用的暫存檔
+                clear_opened_attachments(app_handle);
+            }
+        });
 }
 
 #[cfg(test)]

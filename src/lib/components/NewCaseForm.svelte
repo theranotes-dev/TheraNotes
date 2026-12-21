@@ -272,23 +272,25 @@
     }
   }
 
-  // 上傳待處理的檔案
-  async function uploadPendingFile(pending: PendingFile): Promise<string> {
+  // 上傳待處理的檔案：存進資料庫，並把參照寫入新個案的對應欄位
+  async function uploadPendingFile(
+    pending: PendingFile,
+    caseId: number,
+    slot: string
+  ): Promise<string> {
     if (pending.type === 'file' && pending.filePath) {
-      // 從檔案路徑上傳
-      const relativePath = await invoke<string>('upload_attachment', {
+      return invoke<string>('upload_attachment', {
         filePath: pending.filePath,
-        caseName: name
+        caseId,
+        slot
       });
-      return relativePath;
     } else if (pending.type === 'paste' && pending.fileData && pending.fileName) {
-      // 從貼上的數據上傳
-      const relativePath = await invoke<string>('upload_pasted_image', {
+      return invoke<string>('upload_pasted_image', {
         imageData: pending.fileData,
         fileName: pending.fileName,
-        caseName: name
+        caseId,
+        slot
       });
-      return relativePath;
     }
     throw new Error('無效的待上傳檔案資訊');
   }
@@ -307,24 +309,6 @@
     }
 
     try {
-      // 先處理待上傳的附件
-      if (pendingAttachment1) {
-        formData.attachment_1 = await uploadPendingFile(pendingAttachment1);
-        pendingAttachment1 = null;
-      }
-      if (pendingAttachment2) {
-        formData.attachment_2 = await uploadPendingFile(pendingAttachment2);
-        pendingAttachment2 = null;
-      }
-      if (pendingAttachment3) {
-        formData.attachment_3 = await uploadPendingFile(pendingAttachment3);
-        pendingAttachment3 = null;
-      }
-      if (pendingFamilyGenogram) {
-        formData.family_genogram = await uploadPendingFile(pendingFamilyGenogram);
-        pendingFamilyGenogram = null;
-      }
-
       // 準備提交資料
       const submitData: Record<string, any> = {
         clientId,
@@ -357,12 +341,36 @@
         submitData[camelName] = value;
       });
 
-      await invoke('add_case', submitData);
+      const newCaseId = await invoke<number>('add_case', submitData);
 
-      await message('成功新增個案！', {
-        title: 'TheraNotes',
-        kind: 'info'
-      });
+      // 附件要等個案建立後才能存入（附件屬於個案）
+      const pendingUploads: [PendingFile | null, string, string][] = [
+        [pendingAttachment1, 'attachment_1', '附件1'],
+        [pendingAttachment2, 'attachment_2', '附件2'],
+        [pendingAttachment3, 'attachment_3', '附件3'],
+        [pendingFamilyGenogram, 'family_genogram', '家庭圖']
+      ];
+      const failedUploads: string[] = [];
+      for (const [pending, slot, label] of pendingUploads) {
+        if (!pending) continue;
+        try {
+          await uploadPendingFile(pending, newCaseId, slot);
+        } catch (error) {
+          failedUploads.push(`${label}：${error}`);
+        }
+      }
+
+      if (failedUploads.length > 0) {
+        await message(`個案已新增，但以下附件未能儲存：\n${failedUploads.join('\n')}`, {
+          title: 'TheraNotes',
+          kind: 'warning'
+        });
+      } else {
+        await message('成功新增個案！', {
+          title: 'TheraNotes',
+          kind: 'info'
+        });
+      }
 
       // 清除自動儲存
       await draft.discard();

@@ -226,7 +226,7 @@
       // 從檔案路徑上傳
       const relativePath = await invoke<string>('upload_attachment', {
         filePath: pending.filePath,
-        caseName: name
+        caseId: caseData.id
       });
       return relativePath;
     } else if (pending.type === 'paste' && pending.fileData && pending.fileName) {
@@ -234,7 +234,7 @@
       const relativePath = await invoke<string>('upload_pasted_image', {
         imageData: pending.fileData,
         fileName: pending.fileName,
-        caseName: name
+        caseId: caseData.id
       });
       return relativePath;
     }

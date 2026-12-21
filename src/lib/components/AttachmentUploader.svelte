@@ -306,9 +306,12 @@
         <p class="text-sm font-medium text-warm-gray-900 truncate">
           {getFileName(currentPath)}
         </p>
-        <p class="text-xs text-warm-gray-500">
-          {currentPath}
-        </p>
+        {#if !currentPath.startsWith('attachment:')}
+          <!-- 尚未移入資料庫的舊版附件，顯示原本的位置 -->
+          <p class="text-xs text-warm-gray-500">
+            {currentPath}
+          </p>
+        {/if}
       </div>
       <div class="flex gap-2">
         <button
