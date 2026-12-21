@@ -3,6 +3,7 @@
   import { isAuthenticated } from '#lib/stores/authStore.ts';
   import { tabStore } from '#lib/stores/tabStore.ts';
   import Login from '#lib/components/Login.svelte';
+  import { moveLegacyDrafts } from '#lib/drafts.ts';
   import { onMount, type Snippet } from 'svelte';
   let { children }: { children: Snippet } = $props();
 
@@ -16,6 +17,13 @@
   import { invoke } from '@tauri-apps/api/core';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { exit } from '@tauri-apps/plugin-process';
+
+  // 登入後，把舊版留在 localStorage 的明文草稿移進加密資料庫並清除
+  $effect(() => {
+    if ($isAuthenticated) {
+      void moveLegacyDrafts();
+    }
+  });
 
   // 關閉時備份狀態
   let isBackingUp = $state(false);

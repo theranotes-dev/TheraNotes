@@ -1,3 +1,5 @@
+// 表單草稿存入加密資料庫
+pub mod drafts;
 // 宣告 migrations 模組供 lib 使用
 pub mod migrations;
 // .tndb 單一檔案資料庫格式（2.0）
