@@ -1,33 +1,21 @@
+<!--
+  行事曆頁目前沿用的 1.x 畫面：標題、隱藏已結案、搜尋與行事曆。新的行事曆（#70）完成後這個元件會被取代。
+  個案清單已改用 #lib/case/ClientList.svelte。
+-->
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { isAuthenticated } from '#lib/stores/authStore.ts';
   import { uiStore } from '#lib/stores/uiStore.ts';
-  import CaseCard from '#lib/components/CaseCard.svelte';
   import CalendarView from '#lib/components/CalendarView.svelte';
-  import HashTagList from '#lib/components/HashTagList.svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
-  import { startNewCase } from '#lib/navigation.ts';
-  import Button from '#lib/ui/Button.svelte';
-
-  // 新介面骨架（#45）：個案與行事曆在側欄是兩個頁面，共用這個 1.x 的畫面。
-  // 列表與行事曆的切換按鈕因此拿掉，新的個案頁與行事曆完成後這個元件會被取代。
-  let { view = 'list' }: { view?: 'list' | 'calendar' } = $props();
-
-  // --- 介面定義 ---
   import type { Case } from '#lib/types.ts';
 
-  // --- 狀態變數 ---
   let cases = $state<Case[]>([]);
   let error = $state<string | null>(null);
-  let sortBy = $state('nextSession'); // 預設排序方式
-  $inspect(sortBy); // <-- [新增！] 監視 sortBy 變數
-  let searchQuery = $state(''); // 搜尋關鍵字
-  let hideClosedCases = $state(true); // 預設隱藏已結案個案
+  let searchQuery = $state('');
+  let hideClosedCases = $state(true);
 
-  // 從 store 取得 UI 狀態
-  let viewMode = $derived(view);
-
-  // --- 資料載入邏輯 ---
   async function loadCases() {
     try {
       cases = await invoke<Case[]>('list_cases');
@@ -38,146 +26,31 @@
     }
   }
 
-  // --- Svelte 5 Effects ---
-  // Effect for initial data load on authentication
   $effect(() => {
     if ($isAuthenticated) {
       loadCases();
-      // 初始化 UI 狀態
       uiStore.init();
     }
   });
 
-  // 監聽快捷鍵事件
-  import { onMount } from 'svelte';
-
   onMount(() => {
     function handleSearch() {
-      // 聚焦到搜尋輸入框
-      const searchInput = document.getElementById('case-search');
-      if (searchInput) {
-        searchInput.focus();
-      }
+      document.getElementById('case-search')?.focus();
     }
-
-    function handleCaseDeleted() {
-      // 當個案被刪除時，重新載入個案列表
-      loadCases();
-    }
-
-    function handleCaseUpdated() {
-      // 當個案被更新時，重新載入個案列表（以確保行事曆視圖能夠顯示最新的個案資料）
-      loadCases();
-    }
+    // 個案新增、修改或刪除後重新讀取，行事曆才會顯示最新的資料
+    const reload = () => void loadCases();
 
     window.addEventListener('app-search', handleSearch);
-    window.addEventListener('case-deleted', handleCaseDeleted);
-    window.addEventListener('case-updated', handleCaseUpdated);
+    window.addEventListener('case-deleted', reload);
+    window.addEventListener('case-updated', reload);
+    window.addEventListener('cases-changed', reload);
 
     return () => {
       window.removeEventListener('app-search', handleSearch);
-      window.removeEventListener('case-deleted', handleCaseDeleted);
-      window.removeEventListener('case-updated', handleCaseUpdated);
+      window.removeEventListener('case-deleted', reload);
+      window.removeEventListener('case-updated', reload);
+      window.removeEventListener('cases-changed', reload);
     };
-  });
-
-  // 處理標籤點擊
-  function handleTagClick(tag: string) {
-    searchQuery = `#${tag}`;
-
-    // 聚焦到搜尋輸入框
-    const searchInput = document.getElementById('case-search');
-    if (searchInput) {
-      searchInput.focus();
-    }
-  }
-
-  // --- 輔助函式 ---
-  function getNextSessionTimestamp(caseItem: Case): number {
-    if (caseItem.recurr_day_of_week === null || !caseItem.recurr_start_time) {
-      return Infinity;
-    }
-    const now = new Date();
-    const nextSession = new Date(now);
-
-    // [關鍵修正！] 將我們的 1-7 系統，轉換成 JavaScript 的 0-6 系統
-    const dayOfWeek_1_to_7 = caseItem.recurr_day_of_week;
-    const dayOfWeek_0_to_6 = dayOfWeek_1_to_7 % 7; // 1->1, 2->2, ..., 6->6, 7->0
-
-    const [hours, minutes] = caseItem.recurr_start_time.split(':').map(Number);
-
-    // 後續的計算，全部使用轉換後的 dayOfWeek_0_to_6
-    let dayDifference = dayOfWeek_0_to_6 - now.getDay();
-    if (dayDifference < 0) {
-      dayDifference += 7;
-    }
-
-    nextSession.setDate(now.getDate() + dayDifference);
-    nextSession.setHours(hours, minutes, 0, 0);
-
-    return nextSession.getTime();
-  }
-
-  // --- 搜尋與排序邏輯 ---
-  let sortedCases = $state<Case[]>([]);
-  let filteredCases = $state<Case[]>([]);
-
-  $effect(() => {
-    // 明確讀取所有依賴的響應式變數以確保正確觸發
-    const currentCases = cases;
-    const shouldHide = hideClosedCases;
-    const query = searchQuery;
-    const currentSortBy = sortBy;
-
-    // 先篩選
-    let filtered = [...currentCases];
-
-    // 1. 根據「隱藏已結案」篩選
-    if (shouldHide) {
-      filtered = filtered.filter(
-        (c) => c.case_status !== '結案' && c.case_status !== '取消' && c.case_status !== '轉介'
-      );
-    }
-
-    // 2. 根據搜尋關鍵字篩選
-    if (query.trim()) {
-      const searchTerm = query.toLowerCase();
-      filtered = filtered.filter((c) => {
-        // 原有的搜尋條件
-        const matchesBasic =
-          c.name.toLowerCase().includes(searchTerm) ||
-          c.client_id.toLowerCase().includes(searchTerm) ||
-          c.case_status.toLowerCase().includes(searchTerm) ||
-          (c.identifier_no && c.identifier_no.toLowerCase().includes(searchTerm));
-
-        // 新增：標籤搜尋（支援 # 符號）
-        const matchesTags =
-          c.case_tags &&
-          (c.case_tags.toLowerCase().includes(searchTerm) ||
-            c.case_tags.toLowerCase().includes(`#${searchTerm}`));
-
-        return matchesBasic || matchesTags;
-      });
-    }
-
-    // 再排序
-    const sorted = [...filtered];
-    switch (currentSortBy) {
-      case 'nextSession':
-        sorted.sort((a, b) => getNextSessionTimestamp(a) - getNextSessionTimestamp(b));
-        break;
-      case 'name':
-        sorted.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
-        break;
-      case 'createdAt':
-        sorted.sort((a, b) => b.created_at.localeCompare(a.created_at));
-        break;
-      default:
-        break;
-    }
-
-    filteredCases = filtered;
-    sortedCases = sorted;
   });
 </script>
 
@@ -186,13 +59,10 @@
     <div class="mb-6 space-y-4">
       <div class="flex justify-between items-center">
         <h2 class="text-3xl font-bold text-warm-gray-900">
-          {view === 'calendar' ? t('nav.calendar') : t('nav.cases')}
+          {t('nav.calendar')}
         </h2>
 
         <div class="flex items-center gap-4">
-          {#if view !== 'calendar'}
-            <Button variant="primary" onclick={() => void startNewCase()}>{t('cases.new')}</Button>
-          {/if}
           <!-- 隱藏已結案核取方格 -->
           <label class="flex items-center gap-2 cursor-pointer">
             <input
@@ -202,22 +72,6 @@
             />
             <span class="text-sm font-medium text-warm-gray-700">隱藏已結案</span>
           </label>
-
-          <!-- 排序選單（僅列表模式顯示） -->
-          {#if viewMode === 'list'}
-            <div class="flex items-center gap-2">
-              <label for="sort-by" class="text-sm font-medium text-warm-gray-700">排序方式:</label>
-              <select
-                id="sort-by"
-                bind:value={sortBy}
-                class="rounded-lg border-warm-gray-300 shadow-sm text-sm py-2 px-3 bg-cream-50 text-warm-gray-900 focus:border-brand-primary focus:ring-2 focus:ring-brand-primary transition"
-              >
-                <option value="nextSession">依下次晤談</option>
-                <option value="createdAt">依建立日期</option>
-                <option value="name">依姓名</option>
-              </select>
-            </div>
-          {/if}
         </div>
       </div>
 
@@ -261,17 +115,6 @@
           </button>
         {/if}
       </div>
-
-      <!-- 新增：Hash-tag 列表 -->
-      <HashTagList {cases} onTagClick={handleTagClick} />
-
-      <!-- 搜尋結果統計 -->
-      {#if searchQuery}
-        <p class="text-sm text-warm-gray-600">
-          找到 <span class="font-semibold text-brand-primary">{filteredCases.length}</span>
-          筆符合「{searchQuery}」的個案
-        </p>
-      {/if}
     </div>
 
     {#if error}
@@ -280,20 +123,10 @@
       <p
         class="text-warm-gray-500 italic bg-cream-50 border border-warm-gray-200 rounded-lg p-6 text-center"
       >
-        目前沒有任何個案資料，請在下方新增第一筆個案。
+        目前沒有任何個案資料。
       </p>
     {:else}
-      {#if viewMode === 'list'}
-        <!-- 列表視圖 -->
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {#each sortedCases as caseItem (caseItem.id)}
-            <CaseCard case={caseItem} />
-          {/each}
-        </div>
-      {:else}
-        <!-- 行事曆視圖 -->
-        <CalendarView {cases} {hideClosedCases} {searchQuery} />
-      {/if}
+      <CalendarView {cases} {hideClosedCases} {searchQuery} />
     {/if}
   </div>
 </main>

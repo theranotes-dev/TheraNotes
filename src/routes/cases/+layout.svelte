@@ -1,0 +1,133 @@
+<!--
+  個案工作區（畫布 A1）：左邊是個案清單，右邊是選取的個案。
+  新增與編輯個案、撰寫紀錄是整頁的畫面，這時清單收起來（仍保留搜尋與篩選的狀態）。
+-->
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import { page } from '$app/state';
+  import ClientList from '#lib/case/ClientList.svelte';
+  import { t } from '#lib/i18n/index.svelte.ts';
+  import { startNewCase } from '#lib/navigation.ts';
+  import Button from '#lib/ui/Button.svelte';
+
+  let { children }: { children: Snippet } = $props();
+
+  let routeId = $derived(page.route.id);
+  let onIndex = $derived(routeId === '/cases');
+  let onCase = $derived(routeId === '/cases/[id=integer]');
+  let activeId = $derived(onCase ? Number(page.params.id) : null);
+  // 還沒讀到個案前是 null
+  let total = $state<number | null>(null);
+</script>
+
+<div class="workspace" class:index={onIndex} class:open={onCase}>
+  <div class="list" hidden={!onIndex && !onCase}>
+    <ClientList {activeId} onloaded={(count) => (total = count)} />
+  </div>
+  <div class="main">
+    {#if onIndex}
+      {#if total === 0}
+        <div class="blank">
+          <span class="blank-icon">
+            <svg
+              viewBox="0 0 24 24"
+              width="26"
+              height="26"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="9" cy="8" r="3.5" />
+              <path
+                d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"
+              />
+            </svg>
+          </span>
+          <h2>{t('clientList.empty.title')}</h2>
+          <p>{t('clientList.empty.text')}</p>
+          <div class="blank-action">
+            <Button variant="primary" onclick={() => void startNewCase()}>{t('cases.new')}</Button>
+          </div>
+        </div>
+      {:else if total !== null}
+        <p class="pick">{t('clientList.pick')}</p>
+      {/if}
+    {:else}
+      {@render children()}
+    {/if}
+  </div>
+</div>
+
+<style>
+  .workspace {
+    display: flex;
+    height: 100%;
+  }
+  .list {
+    width: 340px;
+    flex: none;
+    height: 100%;
+    border-right: 1px solid var(--line);
+  }
+  .list[hidden] {
+    display: none;
+  }
+  .main {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    overflow-y: auto;
+  }
+  .blank,
+  .pick {
+    margin: 0;
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 32px;
+    text-align: center;
+  }
+  .blank h2 {
+    margin: 0;
+    font: var(--text-h3);
+  }
+  .blank p,
+  .pick {
+    margin: 0;
+    max-width: 420px;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--ink-muted);
+  }
+  .blank-icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: var(--bg-subtle);
+    display: grid;
+    place-content: center;
+    color: var(--ink-muted);
+  }
+  .blank-action {
+    margin-top: 8px;
+  }
+  /* 視窗較窄時一次只顯示一欄：開著個案就只看個案，回到「個案」才看清單 */
+  @media (max-width: 1180px) {
+    .workspace.open .list {
+      display: none;
+    }
+    .workspace.index .list {
+      width: 100%;
+      border-right: 0;
+    }
+    .workspace.index .main {
+      display: none;
+    }
+  }
+</style>

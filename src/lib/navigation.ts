@@ -55,10 +55,14 @@ export function editCase(id: number) {
   return goto(resolve('/cases/[id=integer]/edit', { id }));
 }
 
-/** 搜尋個案清單（Alt F）：切到個案頁，再通知它聚焦搜尋框 */
+/** 搜尋個案清單（Alt F）：清單已經在畫面上就直接聚焦搜尋框，否則先切到個案頁 */
 export async function focusCaseSearch() {
-  await goToCases();
-  await tick();
+  const search = document.getElementById('case-search');
+  // offsetParent 是 null 表示清單目前收起來
+  if (!search || search.offsetParent === null) {
+    await goToCases();
+    await tick();
+  }
   window.dispatchEvent(new CustomEvent('app-search'));
 }
 

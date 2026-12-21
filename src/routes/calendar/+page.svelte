@@ -3,4 +3,4 @@
   import CaseOverview from '#lib/components/CaseOverview.svelte';
 </script>
 
-<CaseOverview view="calendar" />
+<CaseOverview />

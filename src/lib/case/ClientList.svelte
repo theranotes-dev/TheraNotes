@@ -1,0 +1,426 @@
+<!--
+  個案清單（畫布 A1 中間那一欄）：搜尋、依狀態篩選、排序，每位個案顯示下次晤談與待補紀錄。
+  篩選與排序的計算在 clientList.ts；下次晤談與待補紀錄沿用今日頁的排程推算。
+-->
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
+  import { resolve } from '$app/paths';
+  import { t } from '#lib/i18n/index.svelte.ts';
+  import { formatWeekday, toDate } from '#lib/i18n/format.ts';
+  import { openCase, startNewCase } from '#lib/navigation.ts';
+  import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
+  import {
+    buildToday,
+    isActiveCase,
+    nextOccurrenceFor,
+    todayRange,
+    toYmd,
+    type Occurrence,
+    type TodayData
+  } from '#lib/today/schedule.ts';
+  import type { Appointment, Case } from '#lib/types.ts';
+  import Alert from '#lib/ui/Alert.svelte';
+  import Loader from '#lib/ui/Loader.svelte';
+  import {
+    DEFAULT_STATUSES,
+    filterClients,
+    isSortBy,
+    nextWhen,
+    SORT_OPTIONS,
+    sortClients,
+    statusCounts,
+    type SortBy
+  } from './clientList.ts';
+  import './case.css';
+
+  type Props = {
+    /** 目前開啟的個案 */
+    activeId?: number | null;
+    /** 讀到個案後告知共有幾位（外層用來決定右側顯示什麼） */
+    onloaded?: (total: number) => void;
+  };
+
+  let { activeId = null, onloaded }: Props = $props();
+
+  const SORT_KEY = 'theranotes.clientList.sort';
+
+  let now = $state(new Date());
+  let cases = $state<Case[] | null>(null);
+  let appointments = $state<Appointment[]>([]);
+  let data = $state<TodayData | null>(null);
+  let failed = $state('');
+
+  let query = $state('');
+  let statuses = $state<string[]>([...DEFAULT_STATUSES]);
+  let sortBy = $state<SortBy>(readSort());
+  let searchInput = $state<HTMLInputElement | null>(null);
+
+  function readSort(): SortBy {
+    try {
+      const saved = localStorage.getItem(SORT_KEY);
+      return isSortBy(saved) ? saved : 'nextSession';
+    } catch {
+      return 'nextSession';
+    }
+  }
+
+  function changeSort(value: string) {
+    if (!isSortBy(value)) return;
+    sortBy = value;
+    try {
+      localStorage.setItem(SORT_KEY, value);
+    } catch {
+      // 存不了就只在這次使用期間有效
+    }
+  }
+
+  let searching = $derived(query.trim() !== '');
+  let counts = $derived(statusCounts(cases ?? []));
+
+  // 每位個案接下來最近的一場晤談
+  let next = $derived.by(() => {
+    const map = new Map<number, Occurrence | null>();
+    for (const item of cases ?? []) {
+      map.set(
+        item.id,
+        isActiveCase(item)
+          ? nextOccurrenceFor(item, appointments, now, schedulePreferences.sessionMinutes)
+          : null
+      );
+    }
+    return map;
+  });
+
+  // 有待補紀錄的個案
+  let pendingIds = $derived.by(() => {
+    if (!cases || !data) return new Set<number>();
+    const model = buildToday({
+      cases,
+      appointments,
+      data,
+      now,
+      pendingDays: schedulePreferences.pendingDays,
+      sessionMinutes: schedulePreferences.sessionMinutes
+    });
+    return new Set(model.pending.map((item) => item.caseId));
+  });
+
+  let shown = $derived(sortClients(filterClients(cases ?? [], query, statuses), sortBy, next));
+
+  async function load() {
+    try {
+      const preferences = await loadSchedulePreferences();
+      const range = todayRange(new Date(), preferences.pendingDays);
+      const [caseList, appointmentList, todayData] = await Promise.all([
+        invoke<Case[]>('list_cases'),
+        invoke<Appointment[]>('list_appointments_by_date_range', {
+          startDate: range.from,
+          endDate: range.to
+        }),
+        invoke<TodayData>('today_data', range)
+      ]);
+      cases = caseList;
+      appointments = appointmentList;
+      data = todayData;
+      now = new Date();
+      failed = '';
+      onloaded?.(caseList.length);
+    } catch (error) {
+      console.error('讀取個案清單失敗:', error);
+      failed = String(error);
+    }
+  }
+
+  onMount(() => {
+    void load();
+    // 每分鐘更新時間，讓「下次晤談」與待補紀錄跟著走；換日時重新讀取
+    const timer = setInterval(() => {
+      const current = new Date();
+      if (toYmd(current) !== toYmd(now)) void load();
+      else now = current;
+    }, 60_000);
+    const reload = () => void load();
+    const focusSearch = () => {
+      searchInput?.focus();
+      searchInput?.select();
+    };
+    const events = ['cases-changed', 'case-deleted', 'case-updated', 'focus'];
+    for (const name of events) window.addEventListener(name, reload);
+    window.addEventListener('app-search', focusSearch);
+    return () => {
+      clearInterval(timer);
+      for (const name of events) window.removeEventListener(name, reload);
+      window.removeEventListener('app-search', focusSearch);
+    };
+  });
+
+  function toggleStatus(status: string) {
+    // 搜尋時清單不看狀態；這時按狀態表示要回到依狀態瀏覽
+    if (searching) {
+      query = '';
+      statuses = [status];
+      return;
+    }
+    statuses = statuses.includes(status)
+      ? statuses.filter((own) => own !== status)
+      : [...statuses, status];
+  }
+
+  function onSearchKeydown(event: KeyboardEvent) {
+    if (event.key === 'Enter' && shown.length > 0) {
+      event.preventDefault();
+      void openCase(shown[0].id);
+    } else if (event.key === 'Escape' && query) {
+      event.preventDefault();
+      query = '';
+    }
+  }
+
+  function whenText(item: Case): string {
+    if (!isActiveCase(item)) return '';
+    const when = nextWhen(next.get(item.id), now);
+    if (!when) return item.is_flexible_time ? t('case.line.flexible') : '';
+    const { date, time } = when;
+    if (when.kind === 'today') return t('today.when.today', { time });
+    if (when.kind === 'thisWeek') {
+      return t('today.when.weekday', { weekday: formatWeekday(date), time });
+    }
+    if (when.kind === 'nextWeek') {
+      return t('clientList.when.nextWeek', { weekday: formatWeekday(date), time });
+    }
+    const day = toDate(date);
+    return day
+      ? t('today.when.date', { month: day.getMonth() + 1, day: day.getDate(), time })
+      : time;
+  }
+  let rows = $derived(shown.map((item) => ({ item, when: whenText(item) })));
+</script>
+
+<section class="cp-col list" aria-label={t('clientList.label')}>
+  <div class="cp-row head">
+    <h1 class="cp-t2">{t('nav.cases')}</h1>
+    <span class="cp-sp"></span>
+    <button
+      type="button"
+      class="tn-expand"
+      data-tour="new-case"
+      aria-label={t('cases.new')}
+      title={t('cases.new')}
+      onclick={() => void startNewCase()}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.25"
+        stroke-linecap="round"
+        aria-hidden="true"
+      >
+        <path d="M12 5v14M5 12h14" />
+      </svg>
+      <span class="tn-expand-label">{t('cases.new')}</span>
+    </button>
+  </div>
+
+  <label class="tn-search search">
+    <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" />
+    </svg>
+    <input
+      id="case-search"
+      type="search"
+      bind:this={searchInput}
+      bind:value={query}
+      onkeydown={onSearchKeydown}
+      placeholder={t('clientList.search.placeholder')}
+      aria-label={t('clientList.search.label')}
+      autocomplete="off"
+      spellcheck="false"
+    />
+    <span class="tn-kbd">Alt F</span>
+  </label>
+
+  <div class="cp-row chips" role="group" aria-label={t('clientList.statusGroup')}>
+    {#each counts as { status, count } (status)}
+      <button
+        type="button"
+        class="chip"
+        aria-pressed={!searching && statuses.includes(status)}
+        onclick={() => toggleStatus(status)}
+      >
+        {t('clientList.status', { status, count })}
+      </button>
+    {/each}
+  </div>
+
+  <div class="cp-row cp-cap meta">
+    {#if searching}
+      <span>{t('clientList.searchAll')}</span>
+    {:else}
+      <select
+        class="sort"
+        aria-label={t('clientList.sort.label')}
+        value={sortBy}
+        onchange={(event) => changeSort(event.currentTarget.value)}
+      >
+        {#each SORT_OPTIONS as option (option)}
+          <option value={option}>{t(`clientList.sort.${option}`)}</option>
+        {/each}
+      </select>
+    {/if}
+    <span>{t('clientList.count', { count: shown.length })}</span>
+  </div>
+
+  <div class="cp-col items">
+    {#if failed}
+      <Alert tone="danger" title={t('clientList.loadFailed')}>{failed}</Alert>
+    {:else if cases === null}
+      <div class="waiting"><Loader size="sm" label={t('clientList.loading')} /></div>
+    {:else if shown.length === 0}
+      <p class="cp-cap none">
+        {#if cases.length === 0}
+          {t('clientList.empty.title')}
+        {:else if searching}
+          {t('clientList.none')}
+        {:else}
+          {t('clientList.noneInStatus')}
+        {/if}
+      </p>
+    {:else}
+      {#each rows as { item, when } (item.id)}
+        <a
+          class="item"
+          href={resolve('/cases/[id=integer]', { id: item.id })}
+          aria-current={item.id === activeId ? 'true' : undefined}
+        >
+          <span class="cp-row line">
+            <b>{item.name}</b>
+            <span class="cp-mono">{item.client_id}</span>
+            <span class="cp-sp"></span>
+            {#if when}<span class="cp-cap when">{when}</span>{/if}
+          </span>
+          <span class="cp-row tags">
+            <span class="tn-tag" class:tn-tag-success={item.case_status === '晤談中'}>
+              {item.case_status}
+            </span>
+            {#if pendingIds.has(item.id)}
+              <span class="tn-tag tn-tag-warning">{t('today.pending.title')}</span>
+            {/if}
+            {#if item.risk_level === '中' || item.risk_level === '高'}
+              <span
+                class="tn-tag"
+                class:tn-tag-warning={item.risk_level === '中'}
+                class:tn-tag-danger={item.risk_level === '高'}
+              >
+                {t('today.risk', { level: item.risk_level })}
+              </span>
+            {/if}
+          </span>
+        </a>
+      {/each}
+    {/if}
+  </div>
+</section>
+
+<style>
+  .list {
+    height: 100%;
+    padding: 20px 12px 12px;
+    gap: 12px;
+  }
+  .head {
+    padding: 0 8px;
+  }
+  .search {
+    width: auto;
+    margin: 0 4px;
+  }
+  .chips {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 4px;
+  }
+  .chip {
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 26px;
+    padding: 0 12px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--ink);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .chip[aria-pressed='true'] {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--bg);
+  }
+  .meta {
+    padding: 0 8px;
+    justify-content: space-between;
+  }
+  .sort {
+    appearance: none;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+  .sort:hover {
+    color: var(--ink);
+    text-decoration: underline;
+  }
+  .items {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    gap: 2px;
+  }
+  .item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    color: inherit;
+    text-decoration: none;
+  }
+  .item:hover {
+    background: var(--surface-hover);
+  }
+  .item[aria-current='true'] {
+    background: var(--brand-soft);
+  }
+  .item b {
+    font-weight: 700;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .line {
+    gap: 8px;
+  }
+  .when {
+    flex: none;
+  }
+  .tags {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .none {
+    padding: 16px 12px;
+  }
+  .waiting {
+    display: grid;
+    place-content: center;
+    min-height: 160px;
+  }
+</style>
