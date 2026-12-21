@@ -54,6 +54,8 @@ cargo clippy --all-targets -- -D warnings      # Rust 靜態檢查
 cargo test                                     # 執行測試
 ```
 
+部分 Rust 測試（資料庫寫入中途強制結束、大附件）預設只跑較小的次數與資料量。要更徹底時，可設定 `TNDB_CRASH_ITERS`（每項次數，預設 6）與 `THERANOTES_ATTACHMENT_TEST_MB`（總量，預設 256），或在 Actions 頁面手動執行 **CI** 並勾選 **thorough-tests**，它會在三個平台以 100 次與 1024 MB 執行。發布前請執行一次。
+
 前端測試放在被測的檔案旁邊，檔名為 `*.test.ts`。`src/lib/utils/tagUtils.test.ts` 是純函式的範例，`src/lib/components/Tab.test.ts` 是元件的範例。測試請使用假資料。
 
 ESLint 會把現有畫面裡既有的一些問題列為警告，不會擋下 PR，但請不要新增。

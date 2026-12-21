@@ -21,6 +21,11 @@ on:
         required: false
         type: boolean
         default: false
+      thorough-tests:
+        description: 較徹底的資料測試：強制結束測試每項 100 次、大附件測試 1024 MB（發布前建議執行一次）
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -132,7 +137,7 @@ jobs:
           - name: macOS
             os: macos-latest
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: ${{ inputs.thorough-tests && 120 || 45 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -172,8 +177,13 @@ jobs:
         working-directory: src-tauri
         run: cargo clippy --locked --all-targets -- -D warnings
 
+      # 手動執行並勾選 thorough-tests 時，強制結束與大附件兩項加大次數與資料量；
+      # 平常留空，測試使用預設值（6 次、256 MB）
       - name: Run tests
         working-directory: src-tauri
+        env:
+          TNDB_CRASH_ITERS: ${{ inputs.thorough-tests && '100' || '' }}
+          THERANOTES_ATTACHMENT_TEST_MB: ${{ inputs.thorough-tests && '1024' || '' }}
         run: cargo test --locked
 
   # 檢查這個 PR 新增或升級的相依套件：有已知的高風險漏洞，或授權與 GPL-3.0-or-later 不相容就擋下。
