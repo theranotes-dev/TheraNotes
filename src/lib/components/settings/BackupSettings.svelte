@@ -13,22 +13,36 @@
     backup_dir: string | null;
     frequency: string;
     keep_days: number;
+    keep_count: number;
     last_backup_time: string | null;
   }>({
     enabled: false,
     backup_dir: null,
     frequency: 'weekly',
     keep_days: 7,
+    keep_count: 7,
     last_backup_time: null
   });
   let backupLoading = $state(false);
   let backupMessage = $state<{ type: 'success' | 'error'; text: string } | null>(null);
   const backupDirInputId = `backup-dir-input-${Math.random().toString(36).slice(2)}`;
   const backupFrequencySelectId = `backup-frequency-select-${Math.random().toString(36).slice(2)}`;
-  const backupKeepDaysInputId = `backup-keep-days-${Math.random().toString(36).slice(2)}`;
+  const backupKeepCountInputId = `backup-keep-count-${Math.random().toString(36).slice(2)}`;
+  let backupUsage = $state<{ count: number; totalBytes: number } | null>(null);
 
   onMount(async () => {
     await loadBackupSettings();
+  });
+
+  // 手動備份視窗關閉後更新份數與占用空間
+  let backupDialogWasOpen = false;
+  $effect(() => {
+    if (showBackupDialog) {
+      backupDialogWasOpen = true;
+    } else if (backupDialogWasOpen) {
+      backupDialogWasOpen = false;
+      loadBackupUsage();
+    }
   });
 
   async function loadBackupSettings() {
@@ -43,6 +57,37 @@
     } catch (error) {
       console.error('載入備份設定失敗:', error);
     }
+    await loadBackupUsage();
+  }
+
+  async function loadBackupUsage() {
+    if (!backupSettings.backup_dir) {
+      backupUsage = null;
+      return;
+    }
+    try {
+      backupUsage = await invoke<{ count: number; totalBytes: number }>('backup_summary', {
+        backupDir: backupSettings.backup_dir
+      });
+    } catch (error) {
+      console.error('讀取備份資料夾失敗:', error);
+      backupUsage = null;
+    }
+  }
+
+  function formatBytes(bytes: number): string {
+    if (bytes < 1024 * 1024) {
+      return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    }
+    if (bytes < 1024 * 1024 * 1024) {
+      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  function normalizeKeepCount() {
+    const value = Math.round(Number(backupSettings.keep_count));
+    backupSettings.keep_count = Number.isFinite(value) ? Math.min(100, Math.max(1, value)) : 7;
   }
 
   async function selectBackupDir() {
@@ -55,6 +100,7 @@
 
       if (selected && typeof selected === 'string') {
         backupSettings.backup_dir = selected;
+        await loadBackupUsage();
       }
     } catch (error) {
       console.error('選擇備份資料夾失敗:', error);
@@ -88,10 +134,11 @@
     try {
       const deletedCount = await invoke<number>('cleanup_old_backups', {
         backupDir: backupSettings.backup_dir,
-        keepDays: backupSettings.keep_days
+        keepCount: backupSettings.keep_count
       });
 
       showBackupMessage('success', `已清理 ${deletedCount} 個舊備份檔案`);
+      await loadBackupUsage();
     } catch (error) {
       console.error('清理舊備份失敗:', error);
       showBackupMessage('error', `清理失敗: ${error}`);
@@ -217,27 +264,38 @@
             </select>
           </div>
 
-          <!-- 保留期限 -->
+          <!-- 保留份數 -->
           <div>
             <label
               class="block text-sm font-medium text-warm-gray-700 mb-2"
-              for={backupKeepDaysInputId}
+              for={backupKeepCountInputId}
             >
-              保留期限（天）
+              保留份數
             </label>
             <input
               type="number"
-              id={backupKeepDaysInputId}
-              bind:value={backupSettings.keep_days}
-              onchange={saveBackupSettings}
+              id={backupKeepCountInputId}
+              bind:value={backupSettings.keep_count}
+              onchange={() => {
+                normalizeKeepCount();
+                saveBackupSettings();
+              }}
               min="1"
-              max="365"
+              max="100"
+              step="1"
               disabled={backupLoading}
               class="w-full px-3 py-2 border border-warm-gray-300 rounded-lg text-sm bg-white"
             />
             <p class="text-xs text-warm-gray-600 mt-1">
-              選擇要保留多少天的備份檔案，超過此期限的備份檔案將在清理時被刪除
+              每次自動備份後僅保留最新的份數，較舊的備份將被刪除。備份包含附件。
             </p>
+            {#if backupUsage}
+              <p class="text-xs text-warm-gray-600 mt-1" data-testid="backup-usage">
+                {backupUsage.count === 0
+                  ? '備份資料夾內目前沒有備份'
+                  : `目前 ${backupUsage.count} 份，共 ${formatBytes(backupUsage.totalBytes)}`}
+              </p>
+            {/if}
           </div>
 
           <!-- 上次備份時間 -->
@@ -265,10 +323,11 @@
     <div class="bg-blue-50 p-4 rounded-lg border border-blue-200 text-sm text-warm-gray-700">
       <p class="font-medium mb-2">📌 備份說明：</p>
       <ul class="space-y-1 text-xs">
-        <li>• 備份會複製資料庫檔案</li>
+        <li>• 備份會複製資料庫檔案，附件一併包含在內</li>
         <li>• 備份檔案會儲存在所選路徑下的 <strong>backups</strong> 子資料夾中</li>
         <li>• 預設備份到與資料庫相同的位置，建議選擇安全位置（外接硬碟、雲端硬碟等）</li>
         <li>• 還原會覆蓋當前資料，請謹慎操作</li>
+        <li>• 還原後的登入密碼為備份當時的密碼</li>
       </ul>
     </div>
   </div>
