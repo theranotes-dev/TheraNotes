@@ -40,11 +40,11 @@
 
 ## 設計稿
 
-2.0 的每個畫面都畫在[介面設計畫布](https://claude.ai/artifact/K4KxTypHCLBHMf3AfXv916)上，每個畫面有編號（例如 A0 側欄、A8 登入）。Issue 與 [docs/UI.md](https://github.com/theranotes-dev/TheraNotes/blob/next/docs/UI.md) 用這些編號指出對應的畫面。
+2.0 的每個畫面都畫在維護者的設計畫布上，每個畫面有編號（例如 A0 側欄、A8 登入）。Issue 與 [docs/UI.md](https://github.com/theranotes-dev/TheraNotes/blob/next/docs/UI.md) 用這些編號指出對應的畫面。設計畫布沒有公開，被指派之後，需要哪些畫面的設計稿請在 Issue 裡向維護者索取。
 
-- **畫布上的畫面與文字是維護者核對過的定稿，照著做，不要自行改寫文字。** 覺得哪裡可以更好，在 Issue 提出，確認後再改。
+- **設計稿上的畫面與文字是維護者核對過的定稿，照著做，不要自行改寫文字。** 覺得哪裡可以更好，在 Issue 提出，確認後再改。
 - **現有功能一律保留。** 新介面換的是樣子與操作方式，1.x 能做的事 2.0 都要能做。
-- **畫布沒畫到的狀態**（例如錯誤、極端的資料量），沿用現有 1.x 程式的行為，並在 PR 說明裡寫出你的做法。
+- **設計稿沒畫到的狀態**（例如錯誤、極端的資料量），沿用現有 1.x 程式的行為，並在 PR 說明裡寫出你的做法。
 - 新畫面與現有程式行為不同的地方，寫在各 Issue 的「要做的事」裡。不確定時在 Issue 問。
 
 ## 動手前要讀的
@@ -66,7 +66,7 @@
 
 - [ ] PR 開到 `next`，標題符合 Conventional Commits，每個 commit 都有 `Signed-off-by`。
 - [ ] 跑過 `npm run check`、`npm run lint`、`npm test`；動到 Rust 的話也跑 `cargo clippy` 與 `cargo test`。
-- [ ] 畫面與設計畫布一致，文字照畫布。
+- [ ] 畫面與設計稿一致，文字照設計稿。
 - [ ] 沒有寫死的介面文字。
 - [ ] PR 說明附上畫面截圖，只用虛構資料。
 - [ ] 寫出你實際測過的情境，以及沒測到的部分。

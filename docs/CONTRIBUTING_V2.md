@@ -40,11 +40,11 @@ If you have a question, ask in the issue or in [GitHub Discussions](https://gith
 
 ## Designs
 
-Every 2.0 screen is drawn on the [interface design canvas](https://claude.ai/artifact/K4KxTypHCLBHMf3AfXv916), and each screen has a number (for example A0 for the sidebar and A8 for sign-in). Issues and [docs/UI.md](https://github.com/theranotes-dev/TheraNotes/blob/next/docs/UI.md) use these numbers to point to the screen.
+Every 2.0 screen is drawn on the maintainer's design canvas, and each screen has a number (for example A0 for the sidebar and A8 for sign-in). Issues and [docs/UI.md](https://github.com/theranotes-dev/TheraNotes/blob/next/docs/UI.md) use these numbers to point to the screen. The canvas is not public: once you are assigned, ask the maintainer in the issue for the designs you need.
 
-- **The screens and wording on the canvas have been reviewed by the maintainer. Build them as drawn and do not rewrite the text.** If you think something could be better, raise it in the issue and change it once agreed.
+- **The screens and wording in the designs have been reviewed by the maintainer. Build them as drawn and do not rewrite the text.** If you think something could be better, raise it in the issue and change it once agreed.
 - **Keep every existing feature.** The new interface changes how things look and work, but everything 1.x can do, 2.0 must still do.
-- **For states the canvas does not show** (errors, very large amounts of data), keep the current 1.x behaviour and describe what you did in the pull request.
+- **For states the designs do not show** (errors, very large amounts of data), keep the current 1.x behaviour and describe what you did in the pull request.
 - Where a screen behaves differently from the current app, the issue says so under "要做的事" (what to do). Ask in the issue if you are unsure.
 
 ## Read before you start
@@ -66,7 +66,7 @@ A few rules that come up often:
 
 - [ ] The pull request targets `next`, its title follows Conventional Commits, and every commit has a `Signed-off-by` line.
 - [ ] `npm run check`, `npm run lint` and `npm test` pass; if you changed Rust code, so do `cargo clippy` and `cargo test`.
-- [ ] The screen matches the design canvas, and its wording matches the canvas.
+- [ ] The screen and its wording match the design.
 - [ ] No interface text is hard-coded.
 - [ ] The description includes screenshots made with made-up data only.
 - [ ] The description lists what you tested and what you did not.
