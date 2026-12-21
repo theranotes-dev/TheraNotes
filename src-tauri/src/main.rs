@@ -156,8 +156,21 @@ struct BackupSettings {
     enabled: bool,
     backup_dir: Option<String>,
     frequency: String, // "daily", "weekly", "on_startup", "on_exit"
-    keep_days: u32,    // 保留天數
+    /// v1.6.x 的「保留天數」，2.0 起不再使用，只為了讀得懂舊設定檔而保留
+    #[serde(default = "default_keep_days")]
+    keep_days: u32,
+    /// 自動備份保留的份數。舊設定檔沒有這一項，讀入時套用預設值
+    #[serde(default = "default_keep_count")]
+    keep_count: u32,
     last_backup_time: Option<String>,
+}
+
+fn default_keep_days() -> u32 {
+    7
+}
+
+fn default_keep_count() -> u32 {
+    theranotes_lib::backups::DEFAULT_KEEP_COUNT
 }
 
 // --- 欄位可見性設定結構 (v1.6.0) ---
@@ -353,6 +366,7 @@ fn load_backup_settings(app_handle: &AppHandle) -> BackupSettings {
             backup_dir: None,
             frequency: "weekly".to_string(),
             keep_days: 7,
+            keep_count: default_keep_count(),
             last_backup_time: None,
         })
     } else {
@@ -361,6 +375,7 @@ fn load_backup_settings(app_handle: &AppHandle) -> BackupSettings {
             backup_dir: None,
             frequency: "weekly".to_string(),
             keep_days: 7,
+            keep_count: default_keep_count(),
             last_backup_time: None,
         }
     }
@@ -2828,50 +2843,27 @@ fn save_ui_state_cmd(app_handle: AppHandle, state: UiState) -> Result<(), String
 
 // --- 備份與還原相關 Commands ---
 
-#[tauri::command]
-fn backup_database(
-    backup_dir: String,
-    _app_handle: AppHandle,
-    db_path: State<DbPath>,
-) -> Result<Vec<String>, String> {
-    let base_dir = PathBuf::from(&backup_dir);
-
-    // 在選擇的路徑下建立 backups 子資料夾
-    let backup_dir_path = base_dir.join("backups");
-
-    // 確保備份資料夾存在
-    if !backup_dir_path.exists() {
-        fs::create_dir_all(&backup_dir_path).map_err(|e| format!("無法建立備份資料夾: {}", e))?;
-    }
-
-    // 生成時間戳記
-    let timestamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
-    let mut backed_up_files = Vec::new();
-
-    // 1. 備份資料庫檔案
-    let current_db_path = db_path.0.lock().unwrap().clone();
-    if current_db_path.exists() {
-        // 備份檔沿用目前資料庫的格式：.tndb，或尚未升級的 .db
-        let extension = if dbfile::has_tndb_extension(&current_db_path) {
-            "tndb"
-        } else {
-            "db"
-        };
-        let backup_db_name = format!("TheraNotes_backup_{}.{}", timestamp, extension);
-        let backup_db_path = backup_dir_path.join(&backup_db_name);
-
-        fs::copy(&current_db_path, &backup_db_path)
-            .map_err(|e| format!("備份資料庫檔案失敗: {}", e))?;
-
-        backed_up_files.push(backup_db_path.to_string_lossy().to_string());
-        println!("已備份資料庫: {}", backup_db_path.display());
-    }
-
-    if backed_up_files.is_empty() {
+/// 建一份備份，放在 `backup_dir/backups/`。複製期間持有資料庫連線的鎖，
+/// 程式不會同時寫入資料庫。
+fn create_backup(app_handle: &AppHandle, backup_dir: &str) -> Result<PathBuf, String> {
+    let backups_dir = PathBuf::from(backup_dir).join(theranotes_lib::backups::SUBDIR);
+    let current_db_path = app_handle.state::<DbPath>().0.lock().unwrap().clone();
+    if !current_db_path.exists() {
         return Err("找不到可備份的檔案".to_string());
     }
+    let state = app_handle.state::<DbConnection>();
+    let _no_writes = state.0.lock().unwrap();
+    let path =
+        theranotes_lib::backups::create(&current_db_path, &backups_dir, Local::now().naive_local())
+            .map_err(|e| format!("備份資料庫檔案失敗: {}", e))?;
+    println!("已備份資料庫: {}", path.display());
+    Ok(path)
+}
 
-    Ok(backed_up_files)
+#[tauri::command]
+fn backup_database(backup_dir: String, app_handle: AppHandle) -> Result<Vec<String>, String> {
+    let path = create_backup(&app_handle, &backup_dir)?;
+    Ok(vec![path.to_string_lossy().to_string()])
 }
 
 /// 把備份檔放到 `target`（.tndb）。v1.6.x 的 .db 備份會先加上檔頭。
@@ -3000,80 +2992,39 @@ fn reset_field_visibility_to_defaults(
     Ok(default_settings)
 }
 
+/// 只留最新的 `keep_count` 份備份，回傳刪除的份數
 #[tauri::command]
-fn cleanup_old_backups(backup_dir: String, keep_days: u32) -> Result<u32, String> {
-    let base_dir = PathBuf::from(&backup_dir);
-    let backup_dir_path = base_dir.join("backups");
-
-    if !backup_dir_path.exists() {
-        return Ok(0);
+fn cleanup_old_backups(backup_dir: String, keep_count: u32) -> Result<u32, String> {
+    let backups_dir = PathBuf::from(&backup_dir).join(theranotes_lib::backups::SUBDIR);
+    let removed = theranotes_lib::backups::prune(&backups_dir, keep_count)
+        .map_err(|e| format!("清理舊備份失敗: {}", e))?;
+    for path in &removed {
+        println!("已刪除舊備份: {}", path.display());
     }
+    Ok(removed.len() as u32)
+}
 
-    let now = Local::now().date_naive();
-    let mut deleted_count = 0;
-
-    let entries =
-        fs::read_dir(&backup_dir_path).map_err(|e| format!("無法讀取備份資料夾: {}", e))?;
-
-    for entry in entries.flatten() {
-        let path = entry.path();
-
-        // 只處理備份檔案
-        if let Some(filename) = path.file_name().and_then(|n| n.to_str()) {
-            if filename.starts_with("TheraNotes_backup_")
-                && (filename.ends_with(".db") || filename.ends_with(".tndb"))
-            {
-                // 從檔名中提取日期時間戳記
-                // 格式: TheraNotes_backup_YYYYMMDD_HHMMSS.tndb（v1.6.x 的備份是 .db）
-                let date_str = filename
-                    .strip_prefix("TheraNotes_backup_")
-                    .and_then(|s| s.strip_suffix(".tndb").or_else(|| s.strip_suffix(".db")));
-
-                if let Some(date_time_str) = date_str {
-                    // 分割 "YYYYMMDD_HHMMSS" 取得日期部分
-                    if let Some(date_part) = date_time_str.split('_').next() {
-                        // 解析 YYYYMMDD 格式
-                        if date_part.len() == 8 {
-                            if let Ok(year) = date_part[0..4].parse::<i32>() {
-                                if let Ok(month) = date_part[4..6].parse::<u32>() {
-                                    if let Ok(day) = date_part[6..8].parse::<u32>() {
-                                        // 建立日期物件
-                                        if let Some(backup_date) =
-                                            chrono::NaiveDate::from_ymd_opt(year, month, day)
-                                        {
-                                            // 計算日期差異
-                                            let age_days =
-                                                now.signed_duration_since(backup_date).num_days();
-
-                                            if age_days > keep_days as i64
-                                                && fs::remove_file(&path).is_ok()
-                                            {
-                                                deleted_count += 1;
-                                                println!(
-                                                    "已刪除舊備份 ({}天前): {}",
-                                                    age_days,
-                                                    path.display()
-                                                );
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    Ok(deleted_count)
+/// 備份資料夾的份數與占用空間
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BackupSummary {
+    count: usize,
+    total_bytes: u64,
 }
 
 #[tauri::command]
-fn check_and_auto_backup(
-    app_handle: AppHandle,
-    db_path: State<DbPath>,
-) -> Result<Option<Vec<String>>, String> {
+fn backup_summary(backup_dir: String) -> Result<BackupSummary, String> {
+    let backups_dir = PathBuf::from(&backup_dir).join(theranotes_lib::backups::SUBDIR);
+    let summary = theranotes_lib::backups::summary(&backups_dir)
+        .map_err(|e| format!("無法讀取備份資料夾: {}", e))?;
+    Ok(BackupSummary {
+        count: summary.count,
+        total_bytes: summary.total_bytes,
+    })
+}
+
+#[tauri::command]
+fn check_and_auto_backup(app_handle: AppHandle) -> Result<Option<Vec<String>>, String> {
     let mut settings = load_backup_settings(&app_handle);
 
     // 如果未啟用自動備份，直接返回
@@ -3113,23 +3064,22 @@ fn check_and_auto_backup(
     }
 
     // 執行備份
-    let backed_up_files = backup_database(backup_dir.clone(), app_handle.clone(), db_path)?;
+    let backed_up_files = vec![create_backup(&app_handle, &backup_dir)?
+        .to_string_lossy()
+        .to_string()];
 
     // 更新最後備份時間
     settings.last_backup_time = Some(chrono::Local::now().to_rfc3339());
     save_backup_settings_file(&app_handle, &settings)?;
 
-    // 清理舊備份
-    let _ = cleanup_old_backups(backup_dir, settings.keep_days);
+    // 這次備份成功後才清理，最多只留設定的份數
+    let _ = cleanup_old_backups(backup_dir, settings.keep_count);
 
     Ok(Some(backed_up_files))
 }
 
 #[tauri::command]
-fn check_and_auto_backup_on_exit(
-    app_handle: AppHandle,
-    db_path: State<DbPath>,
-) -> Result<Option<Vec<String>>, String> {
+fn check_and_auto_backup_on_exit(app_handle: AppHandle) -> Result<Option<Vec<String>>, String> {
     let mut settings = load_backup_settings(&app_handle);
 
     // 如果未啟用自動備份，直接返回
@@ -3149,14 +3099,16 @@ fn check_and_auto_backup_on_exit(
     };
 
     // 執行備份
-    let backed_up_files = backup_database(backup_dir.clone(), app_handle.clone(), db_path)?;
+    let backed_up_files = vec![create_backup(&app_handle, &backup_dir)?
+        .to_string_lossy()
+        .to_string()];
 
     // 更新最後備份時間
     settings.last_backup_time = Some(chrono::Local::now().to_rfc3339());
     save_backup_settings_file(&app_handle, &settings)?;
 
-    // 清理舊備份
-    let _ = cleanup_old_backups(backup_dir, settings.keep_days);
+    // 這次備份成功後才清理，最多只留設定的份數
+    let _ = cleanup_old_backups(backup_dir, settings.keep_count);
 
     println!("應用程式關閉時備份完成");
     Ok(Some(backed_up_files))
@@ -3820,6 +3772,7 @@ fn main() {
             import_legacy_attachments,
             delete_legacy_attachment_originals,
             keep_legacy_attachment_originals,
+            backup_summary,
             count_legacy_attachment_originals
         ])
         .build(tauri::generate_context!())

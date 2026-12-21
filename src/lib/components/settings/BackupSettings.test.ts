@@ -25,6 +25,7 @@ beforeEach(() => {
           backup_dir: '/backups',
           frequency: 'weekly',
           keep_days: 7,
+          keep_count: 7,
           last_backup_time: null
         };
       case 'count_legacy_attachment_originals':
