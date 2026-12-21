@@ -4,6 +4,7 @@
   import { tabStore } from '#lib/stores/tabStore.ts';
   import Login from '#lib/components/Login.svelte';
   import { moveLegacyDrafts } from '#lib/drafts.ts';
+  import { moveLegacyAttachments, type LegacyAttachmentProgress } from '#lib/legacyAttachments.ts';
   import { onMount, type Snippet } from 'svelte';
   let { children }: { children: Snippet } = $props();
 
@@ -19,9 +20,13 @@
   import { exit } from '@tauri-apps/plugin-process';
 
   // 登入後，把舊版留在 localStorage 的明文草稿移進加密資料庫並清除
+  // 舊版放在資料庫旁的明文附件移入資料庫時的進度
+  let attachmentMoveProgress = $state<LegacyAttachmentProgress | null>(null);
+
   $effect(() => {
     if ($isAuthenticated) {
       void moveLegacyDrafts();
+      void moveLegacyAttachments((progress) => (attachmentMoveProgress = progress));
     }
   });
 
@@ -262,6 +267,29 @@
 {/if}
 
 <!-- 關閉時備份進度 -->
+{#if attachmentMoveProgress && attachmentMoveProgress.total > 0}
+  <div
+    class="fixed inset-0 bg-black bg-opacity-70 z-50 flex items-center justify-center"
+    role="status"
+    aria-live="polite"
+  >
+    <div class="bg-cream-50 rounded-xl shadow-2xl p-8 border border-warm-gray-300 text-center w-80">
+      <p class="text-lg font-semibold text-warm-gray-900 mb-2">正在將附件移入資料庫</p>
+      <p class="text-sm text-warm-gray-600 mb-4">
+        {attachmentMoveProgress.done}／{attachmentMoveProgress.total}
+      </p>
+      <div class="h-2 bg-warm-gray-200 rounded-full overflow-hidden">
+        <div
+          class="h-full bg-brand-primary transition-all"
+          style="width: {Math.round(
+            (attachmentMoveProgress.done / attachmentMoveProgress.total) * 100
+          )}%"
+        ></div>
+      </div>
+    </div>
+  </div>
+{/if}
+
 {#if isBackingUp}
   <div class="fixed inset-0 bg-black bg-opacity-70 z-50 flex items-center justify-center">
     <div class="bg-cream-50 rounded-xl shadow-2xl p-8 border border-warm-gray-300 text-center">
