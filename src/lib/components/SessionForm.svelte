@@ -1,8 +1,9 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { ask } from '@tauri-apps/plugin-dialog';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import type { Session, Case } from '#lib/types.ts';
+  import { createDraft } from '#lib/drafts.ts';
 
   let {
     caseId,
@@ -24,9 +25,13 @@
   // 判斷是新增還是編輯模式
   const isEditMode = !!sessionData;
 
-  // 自動儲存常數 (編輯模式使用獨立的 key)
-  const AUTOSAVE_KEY =
-    isEditMode && sessionData ? `sessionForm_autosave_${sessionData.id}` : 'sessionForm_autosave';
+  // 自動儲存的草稿存在加密資料庫：編輯時一筆紀錄一份，新增時一位個案一份
+  const draft =
+    isEditMode && sessionData
+      ? createDraft({ kind: 'edit_session', caseId, sessionId: sessionData.id })
+      : createDraft({ kind: 'new_session', caseId });
+  // 舊版的新增紀錄草稿不分個案，升級時移入後放在這裡，被取用或捨棄後即刪除
+  const sharedDraft = isEditMode ? null : createDraft({ kind: 'new_session' });
 
   // 預設模板
   const defaultNotesTemplate = `晤談內容：
@@ -76,56 +81,69 @@
 
   // 監聽 Ctrl+S 存檔事件
   onMount(() => {
-    // 載入自動儲存的資料
-    const savedData = localStorage.getItem(AUTOSAVE_KEY);
-    if (savedData) {
-      (async () => {
-        try {
-          const parsed = JSON.parse(savedData);
-
-          // 檢查自動儲存的資料是否與當前初始值不同
-          const hasChanges =
-            parsed.sessionDate !== initialValues.sessionDate ||
-            parsed.sessionTime !== initialValues.sessionTime ||
-            parsed.title !== initialValues.title ||
-            parsed.notes !== initialValues.notes ||
-            parsed.psychologistNotes !== initialValues.psychologistNotes;
-
-          if (hasChanges) {
-            const shouldRestore = await ask('發現此紀錄有未儲存的編輯，是否要恢復？', {
-              title: '恢復資料',
-              kind: 'info'
-            });
-
-            if (shouldRestore) {
-              // 恢復表單欄位
-              if (parsed.sessionDate) sessionDate = parsed.sessionDate;
-              if (parsed.sessionTime) sessionTime = parsed.sessionTime;
-              if (parsed.title) title = parsed.title;
-              if (parsed.notes) notes = parsed.notes;
-              if (parsed.psychologistNotes) psychologistNotes = parsed.psychologistNotes;
-            } else {
-              // 使用者選擇不恢復，清除 localStorage 並重置為初始值
-              localStorage.removeItem(AUTOSAVE_KEY);
-              sessionDate = initialValues.sessionDate;
-              sessionTime = initialValues.sessionTime;
-              title = initialValues.title;
-              notes = initialValues.notes;
-              psychologistNotes = initialValues.psychologistNotes;
-            }
-          } else {
-            // 如果自動儲存的資料與初始值相同，直接清除
-            localStorage.removeItem(AUTOSAVE_KEY);
-          }
-        } catch (error) {
-          console.error('載入自動儲存失敗：', error);
-          localStorage.removeItem(AUTOSAVE_KEY);
+    // 載入自動儲存的資料；詢問結束後才開始自動儲存
+    (async () => {
+      try {
+        let source = draft;
+        let savedData = await draft.load();
+        if (savedData === null && sharedDraft) {
+          savedData = await sharedDraft.load();
+          source = sharedDraft;
         }
-      })();
-    }
+        if (savedData === null) return;
 
-    // 初始化完成，開始啟用自動儲存
-    isInitialized = true;
+        let parsed;
+        try {
+          parsed = JSON.parse(savedData);
+        } catch {
+          await source.discard();
+          return;
+        }
+
+        // 檢查自動儲存的資料是否與當前初始值不同
+        const hasChanges =
+          parsed.sessionDate !== initialValues.sessionDate ||
+          parsed.sessionTime !== initialValues.sessionTime ||
+          parsed.title !== initialValues.title ||
+          parsed.notes !== initialValues.notes ||
+          parsed.psychologistNotes !== initialValues.psychologistNotes;
+
+        if (!hasChanges) {
+          // 如果自動儲存的資料與初始值相同，直接清除
+          await source.discard();
+          return;
+        }
+
+        const shouldRestore = await ask('發現此紀錄有未儲存的編輯，是否要恢復？', {
+          title: '恢復資料',
+          kind: 'info'
+        });
+
+        if (shouldRestore) {
+          // 恢復表單欄位
+          if (parsed.sessionDate) sessionDate = parsed.sessionDate;
+          if (parsed.sessionTime) sessionTime = parsed.sessionTime;
+          if (parsed.title) title = parsed.title;
+          if (parsed.notes) notes = parsed.notes;
+          if (parsed.psychologistNotes) psychologistNotes = parsed.psychologistNotes;
+          // 取自共用草稿時，內容之後會存成這位個案自己的草稿
+          if (source !== draft) await source.discard();
+        } else {
+          // 使用者選擇不恢復，清除草稿並重置為初始值
+          await source.discard();
+          sessionDate = initialValues.sessionDate;
+          sessionTime = initialValues.sessionTime;
+          title = initialValues.title;
+          notes = initialValues.notes;
+          psychologistNotes = initialValues.psychologistNotes;
+        }
+      } catch {
+        console.error('載入自動儲存失敗');
+      } finally {
+        // 初始化完成，開始啟用自動儲存
+        isInitialized = true;
+      }
+    })();
 
     function handleSaveEvent() {
       // 只有當前表單的父容器可見時才提交
@@ -139,6 +157,11 @@
     return () => {
       window.removeEventListener('app-save-trigger', handleSaveEvent);
     };
+  });
+
+  // 離開表單時，把還沒寫入的草稿寫入資料庫
+  onDestroy(() => {
+    void draft.flush();
   });
 
   // 自動儲存表單變更
@@ -162,7 +185,7 @@
         notes,
         psychologistNotes
       };
-      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(formData));
+      draft.save(JSON.stringify(formData));
     }
   });
 
@@ -203,7 +226,7 @@
       }
 
       // 清除自動儲存
-      localStorage.removeItem(AUTOSAVE_KEY);
+      await draft.discard();
 
       onSaved();
     } catch (error) {

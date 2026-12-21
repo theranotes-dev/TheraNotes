@@ -1,7 +1,8 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { ask } from '@tauri-apps/plugin-dialog';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
+  import { createDraft } from '#lib/drafts.ts';
   import type { Case } from '#lib/types.ts';
   import {
     FIELD_CONFIGS,
@@ -95,8 +96,18 @@
   // 表單元素引用
   let formElement: HTMLFormElement;
 
-  // 自動儲存（針對編輯中的個案）
-  const AUTOSAVE_KEY = `editCaseForm_autosave_${caseData.id}`;
+  // 自動儲存的草稿存在加密資料庫（一位個案一份）
+  const draft = createDraft({ kind: 'edit_case', caseId: caseData.id });
+  // 草稿讀取與詢問結束後才開始自動儲存
+  let isDraftReady = $state(false);
+  // 表單尚未修改時的內容，用來判斷有沒有需要暫存的變更
+  let pristineContent = '';
+  // 資料庫裡目前是否有這份表單的草稿
+  let hasStoredDraft = false;
+
+  function draftContent(): string {
+    return JSON.stringify({ clientId, name, ...formData });
+  }
 
   // 載入欄位可見性設定
   async function loadFieldVisibilitySettings() {
@@ -133,35 +144,47 @@
     // 先載入欄位可見性設定
     loadFieldVisibilitySettings();
 
-    // 載入自動儲存
-    const saved = localStorage.getItem(AUTOSAVE_KEY);
-    if (saved) {
-      (async () => {
-        try {
-          const data = JSON.parse(saved);
-          const shouldRestore = await ask('偵測到此個案有未儲存的編輯，是否要恢復？', {
-            title: '恢復資料',
-            kind: 'info'
-          });
+    pristineContent = draftContent();
 
-          if (shouldRestore) {
-            clientId = data.clientId || caseData.client_id;
-            name = data.name || caseData.name;
-            Object.keys(formData).forEach((key) => {
-              if (data[key] !== undefined) {
-                formData[key] = data[key];
-              }
-            });
-          } else {
-            // 使用者選擇不恢復，清除 localStorage 並重置為原始個案資料
-            localStorage.removeItem(AUTOSAVE_KEY);
-            initializeFormData();
-          }
-        } catch (e) {
-          console.error('恢復自動儲存失敗:', e);
+    // 載入自動儲存
+    (async () => {
+      try {
+        const saved = await draft.load();
+        if (saved === null) return;
+
+        let data;
+        try {
+          data = JSON.parse(saved);
+        } catch {
+          await draft.discard();
+          return;
         }
-      })();
-    }
+
+        const shouldRestore = await ask('偵測到此個案有未儲存的編輯，是否要恢復？', {
+          title: '恢復資料',
+          kind: 'info'
+        });
+
+        if (shouldRestore) {
+          hasStoredDraft = true;
+          clientId = data.clientId || caseData.client_id;
+          name = data.name || caseData.name;
+          Object.keys(formData).forEach((key) => {
+            if (data[key] !== undefined) {
+              formData[key] = data[key];
+            }
+          });
+        } else {
+          // 使用者選擇不恢復，清除草稿並重置為原始個案資料
+          await draft.discard();
+          initializeFormData();
+        }
+      } catch {
+        console.error('恢復自動儲存失敗');
+      } finally {
+        isDraftReady = true;
+      }
+    })();
 
     function handleSaveEvent() {
       // 只有當前表單的父容器可見時才提交
@@ -177,14 +200,24 @@
     };
   });
 
+  // 離開表單時，把還沒寫入的草稿寫入資料庫
+  onDestroy(() => {
+    void draft.flush();
+  });
+
   // 自動儲存表單變更
   $effect(() => {
-    const saveData = {
-      clientId,
-      name,
-      ...formData
-    };
-    localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(saveData));
+    const content = draftContent();
+    if (!isDraftReady) return;
+
+    if (content !== pristineContent) {
+      hasStoredDraft = true;
+      draft.save(content);
+    } else if (hasStoredDraft) {
+      // 改回原本的內容：沒有需要保留的草稿
+      hasStoredDraft = false;
+      void draft.discard();
+    }
   });
 
   // 上傳待處理的檔案
@@ -291,7 +324,7 @@
       alert('成功更新個案！');
 
       // 清除自動儲存
-      localStorage.removeItem(AUTOSAVE_KEY);
+      await draft.discard();
 
       onCaseUpdated();
     } catch (error) {

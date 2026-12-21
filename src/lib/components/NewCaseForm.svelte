@@ -1,7 +1,8 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { ask, message } from '@tauri-apps/plugin-dialog';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
+  import { createDraft } from '#lib/drafts.ts';
   import {
     FIELD_CONFIGS,
     CATEGORY_ORDER,
@@ -78,8 +79,10 @@
   // 表單元素引用
   let formElement: HTMLFormElement;
 
-  // 自動儲存到 localStorage
-  const AUTOSAVE_KEY = 'newCaseForm_autosave';
+  // 自動儲存的草稿存在加密資料庫
+  const draft = createDraft({ kind: 'new_case' });
+  // 草稿讀取與詢問結束後才開始自動儲存
+  let isDraftReady = $state(false);
 
   // 載入欄位可見性設定
   async function loadFieldVisibilitySettings() {
@@ -117,34 +120,43 @@
     loadFieldVisibilitySettings();
 
     // 載入自動儲存
-    const saved = localStorage.getItem(AUTOSAVE_KEY);
-    if (saved) {
-      (async () => {
-        try {
-          const data = JSON.parse(saved);
-          const shouldRestore = await ask('偵測到未完成的個案資料，是否要恢復？', {
-            title: '恢復資料',
-            kind: 'info'
-          });
+    (async () => {
+      try {
+        const saved = await draft.load();
+        if (saved === null) return;
 
-          if (shouldRestore) {
-            clientId = data.clientId || '';
-            name = data.name || '';
-            Object.keys(formData).forEach((key) => {
-              if (data[key] !== undefined) {
-                formData[key] = data[key];
-              }
-            });
-          } else {
-            // 使用者選擇不恢復，清除 localStorage 並重置表單
-            localStorage.removeItem(AUTOSAVE_KEY);
-            resetForm();
-          }
-        } catch (e) {
-          console.error('恢復自動儲存失敗:', e);
+        let data;
+        try {
+          data = JSON.parse(saved);
+        } catch {
+          await draft.discard();
+          return;
         }
-      })();
-    }
+
+        const shouldRestore = await ask('偵測到未完成的個案資料，是否要恢復？', {
+          title: '恢復資料',
+          kind: 'info'
+        });
+
+        if (shouldRestore) {
+          clientId = data.clientId || '';
+          name = data.name || '';
+          Object.keys(formData).forEach((key) => {
+            if (data[key] !== undefined) {
+              formData[key] = data[key];
+            }
+          });
+        } else {
+          // 使用者選擇不恢復，清除草稿並重置表單
+          await draft.discard();
+          resetForm();
+        }
+      } catch {
+        console.error('恢復自動儲存失敗');
+      } finally {
+        isDraftReady = true;
+      }
+    })();
 
     // 監聽 Ctrl+S 存檔事件
     function handleSaveEvent(event: Event) {
@@ -161,8 +173,14 @@
     };
   });
 
+  // 離開表單時，把還沒寫入的草稿寫入資料庫
+  onDestroy(() => {
+    void draft.flush();
+  });
+
   // 監聽表單變更，自動儲存
   $effect(() => {
+    if (!isDraftReady) return;
     // 只有當有內容時才儲存
     if (clientId || name) {
       const saveData = {
@@ -170,7 +188,7 @@
         name,
         ...formData
       };
-      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(saveData));
+      draft.save(JSON.stringify(saveData));
     }
   });
 
@@ -347,7 +365,7 @@
       });
 
       // 清除自動儲存
-      localStorage.removeItem(AUTOSAVE_KEY);
+      await draft.discard();
 
       // 重置表單
       resetForm();

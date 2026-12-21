@@ -1007,6 +1007,9 @@ fn delete_case(id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
 
+    // 先刪除這個個案與其紀錄留下的草稿（要在刪除紀錄之前）
+    theranotes_lib::drafts::discard_for_case(conn, id).map_err(|e| e.to_string())?;
+
     // 先刪除關聯的諮商紀錄
     conn.execute(
         "DELETE FROM sessions WHERE case_id = ?1",
@@ -1138,6 +1141,8 @@ fn delete_session(id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
 
+    theranotes_lib::drafts::discard_for_session(conn, id).map_err(|e| e.to_string())?;
+
     let rows_affected = conn
         .execute("DELETE FROM sessions WHERE id = ?1", rusqlite::params![id])
         .map_err(|e| e.to_string())?;
@@ -1148,6 +1153,61 @@ fn delete_session(id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
 
     println!("成功刪除諮商紀錄 ID: {}", id);
     Ok(())
+}
+
+// --- 表單草稿 Commands ---
+// 草稿存在加密資料庫的 drafts 資料表，規則見 theranotes_lib::drafts
+
+#[tauri::command]
+fn load_draft(
+    kind: String,
+    case_id: Option<i64>,
+    session_id: Option<i64>,
+    db_conn: State<DbConnection>,
+) -> Result<Option<String>, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let target = theranotes_lib::drafts::Target::new(&kind, case_id, session_id);
+    theranotes_lib::drafts::load(conn, target).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_draft(
+    kind: String,
+    case_id: Option<i64>,
+    session_id: Option<i64>,
+    content: String,
+    db_conn: State<DbConnection>,
+) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let target = theranotes_lib::drafts::Target::new(&kind, case_id, session_id);
+    theranotes_lib::drafts::save(conn, target, &content).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn discard_draft(
+    kind: String,
+    case_id: Option<i64>,
+    session_id: Option<i64>,
+    db_conn: State<DbConnection>,
+) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let target = theranotes_lib::drafts::Target::new(&kind, case_id, session_id);
+    theranotes_lib::drafts::discard(conn, target).map_err(|e| e.to_string())
+}
+
+/// 把舊版留在 localStorage 的草稿（鍵名與內容）移進資料庫，回傳移入的份數。
+/// 成功後前端才會清除 localStorage 裡的草稿。
+#[tauri::command]
+fn import_legacy_drafts(
+    entries: Vec<(String, String)>,
+    db_conn: State<DbConnection>,
+) -> Result<usize, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::drafts::import_legacy(conn, &entries).map_err(|e| e.to_string())
 }
 
 // --- 預約管理 CRUD Commands ---
@@ -3477,6 +3537,10 @@ fn main() {
             get_session_details,
             update_session,
             delete_session,
+            load_draft,
+            save_draft,
+            discard_draft,
+            import_legacy_drafts,
             add_appointment,
             list_appointments_by_date_range,
             get_case_appointments,
