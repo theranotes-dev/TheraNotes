@@ -60,12 +60,15 @@ describe('日期', () => {
     expect(toYmd(mondayOf(new Date(2026, 11, 14)))).toBe('2026-12-14');
   });
 
-  it('讀取範圍是上週一到兩週後的週日', () => {
+  it('讀取範圍從待補範圍最早那天所在的週一，到兩週後的週日', () => {
+    // 預設往回 14 天：12-05（週六）所在的週一是 11-30
     expect(todayRange(at(10))).toEqual({
-      from: '2026-12-07',
+      from: '2026-11-30',
       to: '2027-01-03',
       today: '2026-12-19'
     });
+    expect(todayRange(at(10), 7).from).toBe('2026-12-07');
+    expect(todayRange(at(10), 0).from).toBe('2026-12-14');
   });
 });
 
@@ -171,7 +174,7 @@ describe('buildToday', () => {
     expect(after.slots[3].state).toBe('next');
   });
 
-  it('待補紀錄包含上週與本週已結束的晤談，新的在前，已有紀錄的不列', () => {
+  it('待補紀錄包含今天與過去 14 天已結束的晤談，新的在前，已有紀錄的不列', () => {
     const data: TodayData = {
       sessions: [{ id: 1, case_id: 1, session_date: '2026-12-19', session_time: null }],
       counts_before_today: [],
@@ -187,9 +190,56 @@ describe('buildToday', () => {
       [2, '2026-12-12', '11:00'],
       [1, '2026-12-12', '09:10'],
       [5, '2026-12-10', '19:00'],
-      [6, '2026-12-07', '09:10']
+      [6, '2026-12-07', '09:10'],
+      // 12-05 是往回第 14 天，仍在範圍內；再早的 12-03、11-30 不列
+      [4, '2026-12-05', '17:00'],
+      [3, '2026-12-05', '14:00'],
+      [2, '2026-12-05', '11:00'],
+      [1, '2026-12-05', '09:10']
     ]);
     expect(model.pending[1].risk).toBe('高');
+  });
+
+  it('待補紀錄的範圍可以調整，0 表示只看今天', () => {
+    const week = buildToday({
+      cases,
+      appointments: [],
+      data: EMPTY,
+      now: at(13, 15),
+      pendingDays: 7
+    });
+    expect(week.pending.map((p) => p.date).at(-1)).toBe('2026-12-12');
+    const todayOnly = buildToday({
+      cases,
+      appointments: [],
+      data: EMPTY,
+      now: at(13, 15),
+      pendingDays: 0
+    });
+    expect(todayOnly.pending.map((p) => [p.caseId, p.date])).toEqual([
+      [2, '2026-12-19'],
+      [1, '2026-12-19']
+    ]);
+  });
+
+  it('晤談長度可以調整：固定時段依設定的長度判斷何時結束', () => {
+    // 14:00 開始，設定 90 分鐘：15:00 還在進行，15:30 才結束
+    const during = buildToday({
+      cases,
+      appointments: [],
+      data: EMPTY,
+      now: at(15, 0),
+      sessionMinutes: 90
+    });
+    expect(during.slots[2].state).toBe('next');
+    const after = buildToday({
+      cases,
+      appointments: [],
+      data: EMPTY,
+      now: at(15, 30),
+      sessionMinutes: 90
+    });
+    expect(after.slots[2].state).toBe('pending');
   });
 
   it('被隱藏的待補紀錄在期限內不列出，過期後再出現；開案日之前的不算', () => {

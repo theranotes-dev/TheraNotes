@@ -7,6 +7,7 @@ import type {
   Appointment
 } from '#lib/types.ts';
 import { invoke } from '@tauri-apps/api/core';
+import { schedulePreferences } from '#lib/preferences.svelte.ts';
 
 const ADJUSTABLE_WEEKS_AHEAD = 4; // 未來可調整週數
 const CLEANUP_MONTHS = 2; // 清理 2 個月前的資料
@@ -120,7 +121,10 @@ export function getDateOfWeekDay(mondayDate: Date, dayOfWeek: number): string {
 /**
  * 計算結束時間
  */
-export function getEndTime(startTime: string, durationMinutes: number = 50): string {
+export function getEndTime(
+  startTime: string,
+  durationMinutes: number = schedulePreferences.sessionMinutes
+): string {
   const [hours, minutes] = startTime.split(':').map(Number);
   const totalMinutes = hours * 60 + minutes + durationMinutes;
   const endHours = Math.floor(totalMinutes / 60) % 24;
@@ -265,7 +269,7 @@ export async function addAppointment(
   caseId: number,
   appointmentDate: string,
   appointmentTime: string,
-  duration: number = 50,
+  duration: number = schedulePreferences.sessionMinutes,
   status: 'scheduled' | 'cancelled' | 'completed' = 'scheduled',
   isFromRecurring: boolean = false,
   notes: string | null = null

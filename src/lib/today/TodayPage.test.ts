@@ -33,6 +33,8 @@ function makeCase(id: number, name: string, fields: Partial<Case> = {}): Case {
 let cases: Case[];
 let data: TodayData;
 let lastBackup: string | null;
+let failOnce = false;
+let preferences: { pendingDays: number; sessionMinutes: number };
 
 beforeEach(() => {
   // 2026-12-19（週六）13:15
@@ -54,6 +56,7 @@ beforeEach(() => {
     dismissals: []
   };
   lastBackup = new Date(2026, 11, 19, 8, 2).toISOString();
+  preferences = { pendingDays: 14, sessionMinutes: 50 };
   invoke.mockReset();
   goto.mockReset();
   invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {
@@ -63,7 +66,13 @@ beforeEach(() => {
       case 'list_appointments_by_date_range':
         return [];
       case 'today_data':
+        if (failOnce) {
+          failOnce = false;
+          throw '資料庫未連接或未解鎖';
+        }
         return data;
+      case 'get_schedule_preferences':
+        return preferences;
       case 'get_backup_settings':
         return { last_backup_time: lastBackup };
       case 'list_sessions':
@@ -122,7 +131,7 @@ describe('今日頁', () => {
 
     expect(screen.getByText('已備份，今天 08:02')).toBeInTheDocument();
     expect(invoke).toHaveBeenCalledWith('today_data', {
-      from: '2026-12-07',
+      from: '2026-11-30',
       to: '2027-01-03',
       today: '2026-12-19'
     });
@@ -132,8 +141,8 @@ describe('今日頁', () => {
     render(TodayPage);
 
     const first = await screen.findByRole('button', { name: '測試乙，今天 11:00，寫紀錄' });
-    // 上週六的四場也都沒有紀錄
-    expect(screen.getByText('5 筆')).toBeInTheDocument();
+    // 過去 14 天內，12-12 與 12-05 兩個週六各四場也都沒有紀錄
+    expect(screen.getByText('9 筆')).toBeInTheDocument();
     await fireEvent.click(first);
 
     expect(goto).toHaveBeenCalled();
@@ -157,7 +166,19 @@ describe('今日頁', () => {
     await waitFor(() =>
       expect(screen.queryByText(plain('已結束　·　紀錄待補'))).not.toBeInTheDocument()
     );
-    expect(screen.getByText('4 筆')).toBeInTheDocument();
+    expect(screen.getByText('8 筆')).toBeInTheDocument();
+  });
+
+  it('依設定的待補範圍讀取與列出', async () => {
+    preferences = { pendingDays: 0, sessionMinutes: 50 };
+    render(TodayPage);
+
+    expect(await screen.findByText('1 筆')).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith('today_data', {
+      from: '2026-12-14',
+      to: '2027-01-03',
+      today: '2026-12-19'
+    });
   });
 
   it('本週的摘要與每日場數', async () => {
@@ -184,9 +205,7 @@ describe('今日頁', () => {
   });
 
   it('讀取失敗時說明並可重新讀取', async () => {
-    invoke.mockImplementationOnce(async () => {
-      throw '資料庫未連接或未解鎖';
-    });
+    failOnce = true;
     render(TodayPage);
 
     expect(await screen.findByText('無法讀取今天的晤談')).toBeInTheDocument();

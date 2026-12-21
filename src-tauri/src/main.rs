@@ -1311,6 +1311,35 @@ fn dismiss_pending_record(
         .map_err(|e| e.to_string())
 }
 
+/// 待補紀錄的範圍與每次晤談預設的長度
+#[tauri::command]
+fn get_schedule_preferences(
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::preferences::SchedulePreferences, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    Ok(theranotes_lib::preferences::load(conn))
+}
+
+/// 儲存後回傳實際存入的值（超出範圍的會收回範圍內）
+#[tauri::command]
+fn save_schedule_preferences(
+    pending_days: u32,
+    session_minutes: u32,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::preferences::SchedulePreferences, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::preferences::save(
+        conn,
+        theranotes_lib::preferences::SchedulePreferences {
+            pending_days,
+            session_minutes,
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
 // --- 預約管理 CRUD Commands ---
 
 #[tauri::command]
@@ -3955,6 +3984,8 @@ fn main() {
             import_legacy_drafts,
             today_data,
             dismiss_pending_record,
+            get_schedule_preferences,
+            save_schedule_preferences,
             add_appointment,
             list_appointments_by_date_range,
             get_case_appointments,

@@ -8,6 +8,7 @@
   import { resolve } from '$app/paths';
   import { SETTINGS_SECTIONS, type SettingsSection } from '#lib/navigation.ts';
   import GeneralSettings from '#lib/components/settings/GeneralSettings.svelte';
+  import ScheduleSettings from '#lib/components/settings/ScheduleSettings.svelte';
   import FormSettings from '#lib/components/settings/FormSettings.svelte';
   import BackupSettings from '#lib/components/settings/BackupSettings.svelte';
   import PasswordSection from '#lib/components/settings/PasswordSection.svelte';
@@ -45,6 +46,7 @@
     </nav>
     <div class="panel settings-panel settings-panel-{section}">
       {#if section === 'general'}
+        <ScheduleSettings />
         <GeneralSettings />
       {:else if section === 'form'}
         <FormSettings />

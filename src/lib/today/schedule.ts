@@ -8,8 +8,10 @@
 
 import type { Appointment, Case } from '#lib/types.ts';
 
-/** 晤談預設的長度（分鐘），與 1.x 行事曆一致 */
+/** 晤談預設的長度（分鐘）。使用者可以在設定調整，這是還沒設定時的值 */
 export const DEFAULT_DURATION = 50;
+/** 待補紀錄預設看今天與過去幾天。使用者可以在設定調整 */
+export const DEFAULT_PENDING_DAYS = 14;
 /** 「隱藏」待補紀錄的時間（小時） */
 export const HIDE_HOURS = 12;
 
@@ -87,7 +89,7 @@ export type TodayModel = {
   slots: Slot[];
   /** 今天已結束（或已有紀錄）的場數 */
   doneCount: number;
-  /** 上週與本週已結束、還沒有紀錄的晤談，新的在前 */
+  /** 今天與過去幾天（依設定）已結束、還沒有紀錄的晤談，新的在前 */
   pending: PendingItem[];
   week: {
     /** 週一到週日各有幾場 */
@@ -164,8 +166,14 @@ function hasFixedSlot(item: Case): boolean {
 /**
  * 算出某一週（由週一指定）實際會進行的晤談。
  * appointments 可以包含其他週的資料，這裡只取這一週的。
+ * sessionMinutes 是固定時段的晤談長度（設定裡的預設長度）；改期與排定的晤談用它自己記錄的長度。
  */
-export function planWeek(cases: Case[], appointments: Appointment[], monday: Date): WeekPlan {
+export function planWeek(
+  cases: Case[],
+  appointments: Appointment[],
+  monday: Date,
+  sessionMinutes: number = DEFAULT_DURATION
+): WeekPlan {
   const first = toYmd(monday);
   const last = toYmd(addDays(monday, 6));
 
@@ -203,7 +211,7 @@ export function planWeek(cases: Case[], appointments: Appointment[], monday: Dat
         caseId: item.id,
         date: adjustment.appointment_date,
         time,
-        duration: adjustment.duration > 0 ? adjustment.duration : DEFAULT_DURATION,
+        duration: adjustment.duration > 0 ? adjustment.duration : sessionMinutes,
         moved:
           originalDate !== null &&
           (originalDate !== adjustment.appointment_date || originalTime !== time)
@@ -215,7 +223,7 @@ export function planWeek(cases: Case[], appointments: Appointment[], monday: Dat
         caseId: item.id,
         date: toYmd(addDays(monday, (item.recurr_day_of_week ?? 1) - 1)),
         time: normalizeTime(item.recurr_start_time ?? ''),
-        duration: DEFAULT_DURATION,
+        duration: sessionMinutes,
         moved: false
       });
     }
@@ -241,10 +249,20 @@ function hasEnded(occurrence: Occurrence, now: Date): boolean {
   return now.getTime() >= end.getTime();
 }
 
-/** 今日頁要讀取的日期範圍：上週一到兩週後的週日 */
-export function todayRange(now: Date): { from: string; to: string; today: string } {
+/**
+ * 今日頁要讀取的日期範圍：從待補紀錄範圍最早那一天所在的週一，到兩週後的週日。
+ * pendingDays 是待補紀錄往回看的天數（0 表示只看今天）。
+ */
+export function todayRange(
+  now: Date,
+  pendingDays: number = DEFAULT_PENDING_DAYS
+): { from: string; to: string; today: string } {
   const monday = mondayOf(now);
-  return { from: toYmd(addDays(monday, -7)), to: toYmd(addDays(monday, 20)), today: toYmd(now) };
+  return {
+    from: toYmd(mondayOf(addDays(now, -pendingDays))),
+    to: toYmd(addDays(monday, 20)),
+    today: toYmd(now)
+  };
 }
 
 export function buildToday(input: {
@@ -252,8 +270,15 @@ export function buildToday(input: {
   appointments: Appointment[];
   data: TodayData;
   now: Date;
+  /** 待補紀錄往回看的天數，預設 14 */
+  pendingDays?: number;
+  /** 固定時段的晤談長度（分鐘），預設 50 */
+  sessionMinutes?: number;
 }): TodayModel {
   const { cases, appointments, data, now } = input;
+  const pendingDays = input.pendingDays ?? DEFAULT_PENDING_DAYS;
+  const sessionMinutes = input.sessionMinutes ?? DEFAULT_DURATION;
+  const plan = (monday: Date) => planWeek(cases, appointments, monday, sessionMinutes);
   const today = toYmd(now);
   const nowStamp = toLocalStamp(now);
   const monday = mondayOf(now);
@@ -267,13 +292,22 @@ export function buildToday(input: {
   );
   const countsBefore = new Map(data.counts_before_today.map((c) => [c.case_id, c.count]));
 
-  const lastWeek = planWeek(cases, appointments, addDays(monday, -7));
-  const thisWeek = planWeek(cases, appointments, monday);
+  const thisWeek = plan(monday);
   const upcoming = [
     ...thisWeek.occurrences,
-    ...planWeek(cases, appointments, addDays(monday, 7)).occurrences,
-    ...planWeek(cases, appointments, addDays(monday, 14)).occurrences
+    ...plan(addDays(monday, 7)).occurrences,
+    ...plan(addDays(monday, 14)).occurrences
   ];
+  // 待補紀錄範圍內的每一週（最早那一天所在的週到本週）
+  const earliest = toYmd(addDays(now, -pendingDays));
+  const past: Occurrence[] = [];
+  for (
+    let week = mondayOf(addDays(now, -pendingDays));
+    week.getTime() < monday.getTime();
+    week = addDays(week, 7)
+  ) {
+    past.push(...plan(week).occurrences);
+  }
 
   // 今天的場次
   let nextTaken = false;
@@ -307,11 +341,11 @@ export function buildToday(input: {
     });
   }
 
-  // 待補紀錄：上週與本週已結束、沒有紀錄、沒有被隱藏的場次
+  // 待補紀錄：今天與過去幾天內已結束、沒有紀錄、沒有被隱藏的場次
   const pending: PendingItem[] = [];
-  for (const occurrence of [...lastWeek.occurrences, ...thisWeek.occurrences]) {
+  for (const occurrence of [...past, ...thisWeek.occurrences]) {
     const item = byId.get(occurrence.caseId);
-    if (!item || !hasEnded(occurrence, now)) continue;
+    if (!item || occurrence.date < earliest || !hasEnded(occurrence, now)) continue;
     const key = `${occurrence.caseId}|${occurrence.date}`;
     if (recorded.has(key) || hidden.has(key)) continue;
     // 開案日之前的時段不算

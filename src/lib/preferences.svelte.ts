@@ -1,0 +1,46 @@
+// 跟著資料庫走的設定：待補紀錄的範圍與每次晤談預設的長度。
+// 登入後讀取一次，之後各畫面直接讀 schedulePreferences；在設定頁修改後會立即反映。
+
+import { invoke } from '@tauri-apps/api/core';
+
+import { DEFAULT_DURATION, DEFAULT_PENDING_DAYS } from '#lib/today/schedule.ts';
+
+export type SchedulePreferences = {
+  /** 待補紀錄往回看幾天（0 表示只看今天） */
+  pendingDays: number;
+  /** 每次晤談預設的長度（分鐘） */
+  sessionMinutes: number;
+};
+
+/** 可以設定的範圍，與後端 preferences.rs 相同 */
+export const PENDING_DAYS_RANGE = { min: 0, max: 90 } as const;
+export const SESSION_MINUTES_RANGE = { min: 10, max: 240 } as const;
+
+export const schedulePreferences = $state<SchedulePreferences>({
+  pendingDays: DEFAULT_PENDING_DAYS,
+  sessionMinutes: DEFAULT_DURATION
+});
+
+/** 讀取設定；失敗時保留目前的值（預設值） */
+export async function loadSchedulePreferences(): Promise<SchedulePreferences> {
+  try {
+    Object.assign(
+      schedulePreferences,
+      await invoke<SchedulePreferences>('get_schedule_preferences')
+    );
+  } catch (error) {
+    console.error('讀取晤談設定失敗:', error);
+  }
+  return schedulePreferences;
+}
+
+/** 儲存設定。後端會把超出範圍的值收回範圍內，回傳的是實際存入的值 */
+export async function saveSchedulePreferences(
+  next: SchedulePreferences
+): Promise<SchedulePreferences> {
+  Object.assign(
+    schedulePreferences,
+    await invoke<SchedulePreferences>('save_schedule_preferences', next)
+  );
+  return schedulePreferences;
+}

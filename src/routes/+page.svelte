@@ -9,6 +9,7 @@
   import { t } from '#lib/i18n/index.svelte.ts';
   import { formatDayHeading, formatTime, formatWeekday, toDate } from '#lib/i18n/format.ts';
   import { goToCalendar, openCase, startNewCase, startRecord } from '#lib/navigation.ts';
+  import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
   import {
     addDays,
     buildToday,
@@ -36,14 +37,26 @@
   // 下一場的個案的上次晤談（給心理師在開始前回顧）
   let lastSession = $state<{ caseId: number; session: Session | null } | null>(null);
 
-  let model = $derived(data ? buildToday({ cases, appointments, data, now }) : null);
+  let model = $derived(
+    data
+      ? buildToday({
+          cases,
+          appointments,
+          data,
+          now,
+          pendingDays: schedulePreferences.pendingDays,
+          sessionMinutes: schedulePreferences.sessionMinutes
+        })
+      : null
+  );
   let nextSlot = $derived(model?.slots.find((slot) => slot.state === 'next') ?? null);
   let weekDays = $derived(Array.from({ length: 7 }, (_, i) => addDays(mondayOf(now), i)));
   let busiestDay = $derived(Math.max(1, ...(model?.week.perDay ?? [])));
 
   async function load() {
-    const range = todayRange(new Date());
     try {
+      const preferences = await loadSchedulePreferences();
+      const range = todayRange(new Date(), preferences.pendingDays);
       const [caseList, appointmentList, todayData] = await Promise.all([
         invoke<Case[]>('list_cases'),
         invoke<Appointment[]>('list_appointments_by_date_range', {
