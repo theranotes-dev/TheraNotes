@@ -2,7 +2,14 @@
   import { invoke } from '@tauri-apps/api/core';
   import type { Session } from '#lib/types.ts';
 
-  let { caseId, caseName, clientId, onAddSession, onEditSession, onExport }: {
+  let {
+    caseId,
+    caseName,
+    clientId,
+    onAddSession,
+    onEditSession,
+    onExport
+  }: {
     caseId: number;
     caseName: string;
     clientId: string;
@@ -38,10 +45,13 @@
   // 刪除諮商紀錄
   async function handleDelete(session: Session) {
     const { ask } = await import('@tauri-apps/plugin-dialog');
-    const confirmed = await ask(`確定要刪除「${session.title || '未命名'}」的諮商紀錄嗎？\n\n此操作無法復原！`, {
-      title: '確認刪除',
-      kind: 'warning'
-    });
+    const confirmed = await ask(
+      `確定要刪除「${session.title || '未命名'}」的諮商紀錄嗎？\n\n此操作無法復原！`,
+      {
+        title: '確認刪除',
+        kind: 'warning'
+      }
+    );
 
     if (!confirmed) return;
 
@@ -95,7 +105,9 @@
     <div class="space-y-3">
       {#each sessions as session (session.id)}
         {@const isExpanded = expandedSessionId === session.id}
-        <div class="bg-cream-50 border border-warm-gray-200 rounded-lg overflow-hidden transition-shadow hover:shadow-md">
+        <div
+          class="bg-cream-50 border border-warm-gray-200 rounded-lg overflow-hidden transition-shadow hover:shadow-md"
+        >
           <!-- 標題列 (可點擊) -->
           <div
             class="p-4 cursor-pointer hover:bg-cream-100 transition-colors"
@@ -105,10 +117,15 @@
               <div class="flex-1">
                 <div class="flex items-center gap-3">
                   <!-- 展開/收合圖示 -->
-                  <span class="text-warm-gray-400 text-sm transition-transform duration-200" class:rotate-90={isExpanded}>
+                  <span
+                    class="text-warm-gray-400 text-sm transition-transform duration-200"
+                    class:rotate-90={isExpanded}
+                  >
                     ▶
                   </span>
-                  <h4 class="text-base font-semibold text-warm-gray-900">{session.title || '未命名'}</h4>
+                  <h4 class="text-base font-semibold text-warm-gray-900">
+                    {session.title || '未命名'}
+                  </h4>
                   <span class="text-sm text-warm-gray-500">
                     {session.session_date}
                     {#if session.session_time}
@@ -146,7 +163,9 @@
               {#if session.notes}
                 <div>
                   <h5 class="text-sm font-semibold text-warm-gray-700 mb-2">諮商紀錄</h5>
-                  <div class="text-sm text-warm-gray-700 whitespace-pre-wrap bg-cream-50 p-3 rounded-lg border border-warm-gray-200 shadow-md">
+                  <div
+                    class="text-sm text-warm-gray-700 whitespace-pre-wrap bg-cream-50 p-3 rounded-lg border border-warm-gray-200 shadow-md"
+                  >
                     {session.notes}
                   </div>
                 </div>
@@ -155,7 +174,9 @@
               {#if session.psychologist_notes}
                 <div>
                   <h5 class="text-sm font-semibold text-warm-gray-700 mb-2">心理師札記</h5>
-                  <div class="text-sm text-warm-gray-700 whitespace-pre-wrap bg-cream-50 p-3 rounded-lg border border-warm-gray-200 shadow-md">
+                  <div
+                    class="text-sm text-warm-gray-700 whitespace-pre-wrap bg-cream-50 p-3 rounded-lg border border-warm-gray-200 shadow-md"
+                  >
                     {session.psychologist_notes}
                   </div>
                 </div>

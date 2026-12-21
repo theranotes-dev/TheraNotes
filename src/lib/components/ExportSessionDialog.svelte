@@ -3,7 +3,13 @@
   import { save } from '@tauri-apps/plugin-dialog';
   import type { Session } from '#lib/types.ts';
 
-  let { caseId, caseName, clientId, sessions, onClose }: {
+  let {
+    caseId,
+    caseName,
+    clientId,
+    sessions,
+    onClose
+  }: {
     caseId: number;
     caseName: string;
     clientId: string;
@@ -40,7 +46,9 @@
 
   // 快速選擇：前 N 次（第二次點擊取消選取）
   function selectFirst(n: number) {
-    const targetIds = new Set<number>(sessions.slice(0, Math.min(n, sessions.length)).map((s: Session) => s.id));
+    const targetIds = new Set<number>(
+      sessions.slice(0, Math.min(n, sessions.length)).map((s: Session) => s.id)
+    );
 
     // 檢查是否所有目標都已選中（代表第二次點擊）
     const allSelected = Array.from(targetIds).every((id: number) => selectedSessionIds.has(id));
@@ -56,7 +64,9 @@
 
   // 快速選擇：最近 N 次（第二次點擊取消選取）
   function selectLast(n: number) {
-    const targetIds = new Set<number>(sessions.slice(-Math.min(n, sessions.length)).map((s: Session) => s.id));
+    const targetIds = new Set<number>(
+      sessions.slice(-Math.min(n, sessions.length)).map((s: Session) => s.id)
+    );
 
     // 檢查是否所有目標都已選中（代表第二次點擊）
     const allSelected = Array.from(targetIds).every((id: number) => selectedSessionIds.has(id));
@@ -73,18 +83,24 @@
   // 獲取檔案副檔名
   function getFileExtension() {
     switch (exportFormat) {
-      case 'txt': return '.txt';
-      case 'pdf': return '.pdf';
-      case 'docx': return '.docx';
+      case 'txt':
+        return '.txt';
+      case 'pdf':
+        return '.pdf';
+      case 'docx':
+        return '.docx';
     }
   }
 
   // 獲取檔案類型過濾器
   function getFileFilter() {
     switch (exportFormat) {
-      case 'txt': return [{ name: '純文字檔案', extensions: ['txt'] }];
-      case 'pdf': return [{ name: 'PDF 文件', extensions: ['pdf'] }];
-      case 'docx': return [{ name: 'Word 文件', extensions: ['docx'] }];
+      case 'txt':
+        return [{ name: '純文字檔案', extensions: ['txt'] }];
+      case 'pdf':
+        return [{ name: 'PDF 文件', extensions: ['pdf'] }];
+      case 'docx':
+        return [{ name: 'Word 文件', extensions: ['docx'] }];
     }
   }
 
@@ -100,7 +116,8 @@
       error = null;
 
       // 取得選中的紀錄並按日期排序
-      const selectedSessions = sessions.filter((s: Session) => selectedSessionIds.has(s.id))
+      const selectedSessions = sessions
+        .filter((s: Session) => selectedSessionIds.has(s.id))
         .sort((a: Session, b: Session) => a.session_date.localeCompare(b.session_date));
 
       // 建立檔案名稱：個案代號_姓名_最早標題-最晚標題_日期
@@ -121,7 +138,8 @@
       filenameParts.push(today);
 
       // 清理檔名中的非法字元
-      const defaultFilename = filenameParts.join('_').replace(/[<>:"/\\|?*]/g, '_') + getFileExtension();
+      const defaultFilename =
+        filenameParts.join('_').replace(/[<>:"/\\|?*]/g, '_') + getFileExtension();
 
       // 選擇儲存位置
       const savePath = await save({
@@ -213,12 +231,16 @@
           </div>
         </div>
 
-        <div class="space-y-2 max-h-64 overflow-y-auto bg-cream-100 rounded-lg p-3 border border-warm-gray-200">
+        <div
+          class="space-y-2 max-h-64 overflow-y-auto bg-cream-100 rounded-lg p-3 border border-warm-gray-200"
+        >
           {#if sessions.length === 0}
             <p class="text-sm text-warm-gray-500 italic">沒有諮商紀錄</p>
           {:else}
             {#each sessions as session, index (session.id)}
-              <label class="flex items-center gap-3 p-2 rounded hover:bg-cream-200 cursor-pointer transition">
+              <label
+                class="flex items-center gap-3 p-2 rounded hover:bg-cream-200 cursor-pointer transition"
+              >
                 <input
                   type="checkbox"
                   checked={selectedSessionIds.has(session.id)}
@@ -321,7 +343,9 @@
         class="px-4 py-2 rounded-lg bg-brand-primary text-white hover:bg-brand-coral-light transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
       >
         {#if isExporting}
-          <span class="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+          <span
+            class="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"
+          ></span>
           匯出中...
         {:else}
           開始匯出

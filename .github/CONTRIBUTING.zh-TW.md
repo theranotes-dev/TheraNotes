@@ -45,11 +45,18 @@ npm run check        # 型別檢查
 
 ```bash
 npm run check                                  # 型別檢查
+npm run lint                                   # 前端靜態檢查（ESLint）
+npm run format                                 # 格式化前端程式碼（Prettier）
+npm test                                       # 執行前端測試（Vitest）
 cd src-tauri
 cargo fmt                                      # 格式化 Rust 程式碼
 cargo clippy --all-targets -- -D warnings      # Rust 靜態檢查
 cargo test                                     # 執行測試
 ```
+
+前端測試放在被測的檔案旁邊，檔名為 `*.test.ts`。`src/lib/utils/tagUtils.test.ts` 是純函式的範例，`src/lib/components/Tab.test.ts` 是元件的範例。測試請使用假資料。
+
+ESLint 會把現有畫面裡既有的一些問題列為警告，不會擋下 PR，但請不要新增。
 
 版本號由 release-please 更新，請不要手動修改。
 

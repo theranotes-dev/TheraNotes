@@ -1,6 +1,11 @@
 // 檔案路徑: src/lib/utils/calendarHelpers.ts
 
-import type { CalendarAdjustmentsData, WeekInfo, CalendarAdjustment, Appointment } from '#lib/types.ts';
+import type {
+  CalendarAdjustmentsData,
+  WeekInfo,
+  CalendarAdjustment,
+  Appointment
+} from '#lib/types.ts';
 import { invoke } from '@tauri-apps/api/core';
 
 const ADJUSTABLE_WEEKS_AHEAD = 4; // 未來可調整週數
@@ -22,7 +27,7 @@ export function getWeekKey(date: Date): string {
   d.setDate(d.getDate() + diff + 3); // 先到週一，再加3天到週四
 
   const yearStart = new Date(d.getFullYear(), 0, 1);
-  const weekNumber = Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
+  const weekNumber = Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
   return `${d.getFullYear()}-W${weekNumber.toString().padStart(2, '0')}`;
 }
 
@@ -105,8 +110,10 @@ export function getDateOfWeekDay(mondayDate: Date, dayOfWeek: number): string {
   const targetMonth = (targetDate.getMonth() + 1).toString().padStart(2, '0');
   const targetDay = targetDate.getDate().toString().padStart(2, '0');
 
-  console.log(`[getDateOfWeekDay] mondayDate: ${mondayDate.toISOString()}, dayOfWeek: ${dayOfWeek}, result: ${targetYear}-${targetMonth}-${targetDay}`);
-  
+  console.log(
+    `[getDateOfWeekDay] mondayDate: ${mondayDate.toISOString()}, dayOfWeek: ${dayOfWeek}, result: ${targetYear}-${targetMonth}-${targetDay}`
+  );
+
   return `${targetYear}-${targetMonth}-${targetDay}`;
 }
 
@@ -121,11 +128,12 @@ export function getEndTime(startTime: string, durationMinutes: number = 50): str
   return `${endHours.toString().padStart(2, '0')}:${endMinutes.toString().padStart(2, '0')}`;
 }
 
-
 /**
  * 取得特定週次的調整（從資料庫載入）
  */
-export async function getWeekAdjustments(weekKey: string): Promise<{ [caseId: string]: CalendarAdjustment }> {
+export async function getWeekAdjustments(
+  weekKey: string
+): Promise<{ [caseId: string]: CalendarAdjustment }> {
   try {
     // 從週次 key 解析日期範圍
     const weekInfo = getWeekInfoFromKey(weekKey);
@@ -230,7 +238,6 @@ function getWeekInfoFromKey(weekKey: string): WeekInfo {
   };
 }
 
-
 /**
  * 切換到上週
  */
@@ -248,7 +255,6 @@ export function getNextWeek(currentDate: Date): Date {
   newDate.setDate(newDate.getDate() + 7);
   return newDate;
 }
-
 
 // --- 資料庫預約管理函數 ---
 

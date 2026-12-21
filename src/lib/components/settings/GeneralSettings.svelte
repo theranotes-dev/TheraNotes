@@ -10,7 +10,7 @@
   let selectedPath = $state('');
   let moveExisting = $state(true);
   let loading = $state(false);
-  let message = $state<{type: 'success' | 'error', text: string} | null>(null);
+  let message = $state<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // 修改密碼相關狀態
   let showPasswordChange = $state(false);
@@ -18,7 +18,7 @@
   let newPassword = $state('');
   let confirmPassword = $state('');
   let passwordLoading = $state(false);
-  let passwordMessage = $state<{type: 'success' | 'error', text: string} | null>(null);
+  let passwordMessage = $state<{ type: 'success' | 'error'; text: string } | null>(null);
 
   onMount(async () => {
     await loadPaths();
@@ -68,7 +68,10 @@
         moveExisting: moveExisting
       });
 
-      showMessage('success', isFirstRun ? '設定完成！' : '路徑已更新，請重新啟動應用程式以套用變更');
+      showMessage(
+        'success',
+        isFirstRun ? '設定完成！' : '路徑已更新，請重新啟動應用程式以套用變更'
+      );
 
       await loadPaths();
     } catch (error) {
@@ -166,7 +169,11 @@
 <div class="space-y-6">
   <!-- 訊息提示 -->
   {#if message}
-    <div class="p-4 rounded-lg {message.type === 'success' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
+    <div
+      class="p-4 rounded-lg {message.type === 'success'
+        ? 'bg-green-100 text-green-800'
+        : 'bg-red-100 text-red-800'}"
+    >
       {message.text}
     </div>
   {/if}
@@ -178,7 +185,9 @@
     <!-- 當前路徑 -->
     <div class="mb-4">
       <label class="block text-sm font-medium text-warm-gray-700 mb-2">目前使用的資料夾</label>
-      <div class="p-3 bg-cream-50 rounded border border-warm-gray-300 text-sm text-warm-gray-800 break-all">
+      <div
+        class="p-3 bg-cream-50 rounded border border-warm-gray-300 text-sm text-warm-gray-800 break-all"
+      >
         {currentDbPath}
       </div>
     </div>
@@ -188,14 +197,10 @@
       <label class="block text-sm font-medium text-warm-gray-700 mb-2">選擇資料夾</label>
       <div class="space-y-2">
         {#each defaultDbPaths as path}
-          <label class="flex items-center p-3 bg-cream-50 rounded border border-warm-gray-300 hover:bg-cream-100 cursor-pointer transition-colors">
-            <input
-              type="radio"
-              name="dbPath"
-              value={path}
-              bind:group={selectedPath}
-              class="mr-3"
-            />
+          <label
+            class="flex items-center p-3 bg-cream-50 rounded border border-warm-gray-300 hover:bg-cream-100 cursor-pointer transition-colors"
+          >
+            <input type="radio" name="dbPath" value={path} bind:group={selectedPath} class="mr-3" />
             <span class="text-sm text-warm-gray-800 break-all flex-1">{path}</span>
             {#if path.includes('P:\\')}
               <span class="ml-2 px-2 py-1 bg-blue-100 text-blue-800 text-xs rounded">P槽</span>
@@ -225,11 +230,7 @@
 
     <!-- 遷移選項 -->
     <label class="flex items-center mb-4 p-3 bg-yellow-50 rounded border border-yellow-200">
-      <input
-        type="checkbox"
-        bind:checked={moveExisting}
-        class="mr-3"
-      />
+      <input type="checkbox" bind:checked={moveExisting} class="mr-3" />
       <div class="flex-1">
         <span class="text-sm font-medium text-warm-gray-800">複製現有資料庫到新位置</span>
         <p class="text-xs text-warm-gray-600 mt-1">建議勾選，以保留現有資料</p>
@@ -287,7 +288,7 @@
         <h3 class="text-lg font-semibold text-warm-gray-900">資料庫密碼</h3>
         {#if !showPasswordChange}
           <button
-            onclick={() => showPasswordChange = true}
+            onclick={() => (showPasswordChange = true)}
             class="px-4 py-2 bg-brand-primary hover:bg-brand-primary-dark text-white text-sm font-medium rounded-lg transition-colors"
           >
             修改密碼
@@ -298,13 +299,19 @@
       {#if showPasswordChange}
         <div class="space-y-4">
           {#if passwordMessage}
-            <div class="p-4 rounded-lg {passwordMessage.type === 'success' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
+            <div
+              class="p-4 rounded-lg {passwordMessage.type === 'success'
+                ? 'bg-green-100 text-green-800'
+                : 'bg-red-100 text-red-800'}"
+            >
               {passwordMessage.text}
             </div>
           {/if}
 
           <div>
-            <label for="old-password" class="block text-sm font-medium text-warm-gray-700 mb-2">舊密碼</label>
+            <label for="old-password" class="block text-sm font-medium text-warm-gray-700 mb-2">
+              舊密碼
+            </label>
             <input
               id="old-password"
               type="password"
@@ -316,7 +323,9 @@
           </div>
 
           <div>
-            <label for="new-password" class="block text-sm font-medium text-warm-gray-700 mb-2">新密碼</label>
+            <label for="new-password" class="block text-sm font-medium text-warm-gray-700 mb-2">
+              新密碼
+            </label>
             <input
               id="new-password"
               type="password"
@@ -328,7 +337,9 @@
           </div>
 
           <div>
-            <label for="confirm-password" class="block text-sm font-medium text-warm-gray-700 mb-2">確認新密碼</label>
+            <label for="confirm-password" class="block text-sm font-medium text-warm-gray-700 mb-2">
+              確認新密碼
+            </label>
             <input
               id="confirm-password"
               type="password"
@@ -370,9 +381,7 @@
           </div>
         </div>
       {:else}
-        <p class="text-sm text-warm-gray-600">
-          定期修改密碼可以提高資料庫的安全性。
-        </p>
+        <p class="text-sm text-warm-gray-600">定期修改密碼可以提高資料庫的安全性。</p>
       {/if}
     </div>
   {/if}

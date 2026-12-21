@@ -90,7 +90,7 @@
         { key: 'show_gender', label: '性別', required: false },
         { key: 'show_birth_date', label: '出生日期', required: false },
         { key: 'show_identifier_no', label: '身分證字號', required: false },
-        { key: 'show_department', label: '系級', required: false },
+        { key: 'show_department', label: '系級', required: false }
       ]
     },
     {
@@ -98,7 +98,7 @@
       fields: [
         { key: 'show_phone', label: '電話', required: false },
         { key: 'show_email', label: 'Email', required: false },
-        { key: 'show_address', label: '地址', required: false },
+        { key: 'show_address', label: '地址', required: false }
       ]
     },
     {
@@ -112,7 +112,12 @@
         { key: 'show_case_close_date', label: '結案日期', required: false },
         { key: 'show_case_close_reason', label: '結案原因', required: false },
         { key: 'show_case_source', label: '個案來源', required: false },
-        { key: 'show_leave_count', label: '請假次數', required: false, description: '顯示該個案被標記請假的統計次數' },
+        {
+          key: 'show_leave_count',
+          label: '請假次數',
+          required: false,
+          description: '顯示該個案被標記請假的統計次數'
+        }
       ]
     },
     {
@@ -122,7 +127,7 @@
         { key: 'show_recurr_day_of_week', label: '固定星期幾', required: false },
         { key: 'show_recurr_start_time', label: '固定開始時間', required: false },
         { key: 'show_is_flexible_time', label: '彈性時間', required: false },
-        { key: 'show_counseling_location', label: '晤談地點', required: false },
+        { key: 'show_counseling_location', label: '晤談地點', required: false }
       ]
     },
     {
@@ -130,28 +135,26 @@
       fields: [
         { key: 'show_emergency_contact_name', label: '姓名', required: false },
         { key: 'show_emergency_contact_relation', label: '關係', required: false },
-        { key: 'show_emergency_contact_phone', label: '電話', required: false },
+        { key: 'show_emergency_contact_phone', label: '電話', required: false }
       ]
     },
     {
       category: '專業背景',
       fields: [
         { key: 'show_occupation', label: '職業', required: false },
-        { key: 'show_education_level', label: '教育程度', required: false },
+        { key: 'show_education_level', label: '教育程度', required: false }
       ]
     },
     {
       category: '家庭背景',
       fields: [
         { key: 'show_family_situation', label: '家庭現況', required: false },
-        { key: 'show_family_genogram', label: '家庭圖', required: false },
+        { key: 'show_family_genogram', label: '家庭圖', required: false }
       ]
     },
     {
       category: '服務資訊',
-      fields: [
-        { key: 'show_service_plan', label: '使用方案', required: false },
-      ]
+      fields: [{ key: 'show_service_plan', label: '使用方案', required: false }]
     },
     {
       category: '臨床資訊',
@@ -159,7 +162,7 @@
         { key: 'show_case_conceptualization', label: '個案概念化', required: false },
         { key: 'show_psychiatric_diagnosis', label: '精神科診斷', required: false },
         { key: 'show_medication', label: '用藥情況', required: false },
-        { key: 'show_medical_history', label: '病史', required: false },
+        { key: 'show_medical_history', label: '病史', required: false }
       ]
     },
     {
@@ -167,7 +170,7 @@
       fields: [
         { key: 'show_related_person_name', label: '相關人員姓名', required: false },
         { key: 'show_related_person_role', label: '相關人員角色', required: false },
-        { key: 'show_professional_contact', label: '專業聯絡人', required: false },
+        { key: 'show_professional_contact', label: '專業聯絡人', required: false }
       ]
     },
     {
@@ -177,14 +180,14 @@
         { key: 'show_remarks', label: '備註', required: false },
         { key: 'show_attachment_1', label: '附件 1', required: false },
         { key: 'show_attachment_2', label: '附件 2', required: false },
-        { key: 'show_attachment_3', label: '附件 3', required: false },
+        { key: 'show_attachment_3', label: '附件 3', required: false }
       ]
     }
   ];
 
   let settings = $state<FieldVisibilitySettings | null>(null);
   let loading = $state(false);
-  let message = $state<{type: 'success' | 'error' | 'info', text: string} | null>(null);
+  let message = $state<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
   onMount(async () => {
     await loadSettings();
@@ -271,8 +274,6 @@
   <div class="bg-cream-100 p-6 rounded-lg pb-20">
     <h3 class="text-lg font-semibold text-warm-gray-900 mb-4">表單欄位配置</h3>
 
-    
-
     <!-- 操作按鈕 -->
     <div class="flex gap-2 mb-6">
       <button
@@ -296,10 +297,7 @@
       >
         {loading ? '處理中...' : '恢復預設'}
       </button>
-      
     </div>
-
-
 
     <!-- 欄位選項 -->
     {#if settings}
@@ -309,7 +307,11 @@
             <h4 class="font-semibold text-warm-gray-900 mb-3">{category}</h4>
             <div class="space-y-2">
               {#each fields as field}
-                <label class="flex items-center gap-3 p-2 rounded hover:bg-cream-100 cursor-pointer transition-colors {field.required ? 'opacity-50' : ''}">
+                <label
+                  class="flex items-center gap-3 p-2 rounded hover:bg-cream-100 cursor-pointer transition-colors {field.required
+                    ? 'opacity-50'
+                    : ''}"
+                >
                   <input
                     type="checkbox"
                     bind:checked={settings[field.key]}
@@ -348,7 +350,9 @@
         <li>• 設定後請重新進入新增或編輯個案的表單</li>
       </ul>
     </div>
-    <div class="sticky bottom-0 left-0 right-0 flex justify-end mt-6 pt-4  from-cream-100 via-cream-100 to-transparent">
+    <div
+      class="sticky bottom-0 left-0 right-0 flex justify-end mt-6 pt-4 from-cream-100 via-cream-100 to-transparent"
+    >
       <button
         onclick={saveSettings}
         disabled={loading || !settings}
@@ -359,7 +363,14 @@
     </div>
   </div>
   {#if message}
-    <div class="fixed top-48 left-1/2 -translate-x-1/2 z-50 px-6 py-4 rounded-lg shadow-lg {message.type === 'success' ? 'bg-green-100 text-green-800' : message.type === 'error' ? 'bg-red-100 text-red-800' : 'bg-blue-100 text-blue-800'}">
+    <div
+      class="fixed top-48 left-1/2 -translate-x-1/2 z-50 px-6 py-4 rounded-lg shadow-lg {message.type ===
+      'success'
+        ? 'bg-green-100 text-green-800'
+        : message.type === 'error'
+          ? 'bg-red-100 text-red-800'
+          : 'bg-blue-100 text-blue-800'}"
+    >
       {message.text}
     </div>
   {/if}

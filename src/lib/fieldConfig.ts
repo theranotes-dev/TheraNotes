@@ -7,15 +7,15 @@ export interface FieldMetadata {
   type: 'text' | 'select' | 'date' | 'textarea' | 'number' | 'time' | 'file';
   category: string;
   required: boolean;
-  options?: string[];  // 用於 select
+  options?: string[]; // 用於 select
   placeholder?: string;
   min?: number;
   max?: number;
-  rows?: number;  // 用於 textarea
+  rows?: number; // 用於 textarea
   disabled?: boolean;
-  hint?: string;  // 欄位提示文字
-  readonly?: boolean;  // 唯讀欄位
-  displayOnly?: boolean;  // 只在詳細資訊頁面顯示，不在表單中顯示
+  hint?: string; // 欄位提示文字
+  readonly?: boolean; // 唯讀欄位
+  displayOnly?: boolean; // 只在詳細資訊頁面顯示，不在表單中顯示
 }
 
 // 欄位配置陣列（39 個可配置欄位，不包含 id 和 created_at）
@@ -140,7 +140,7 @@ export const FIELD_CONFIGS: FieldMetadata[] = [
     category: '個案管理',
     required: false,
     readonly: true,
-    displayOnly: true  // 只在詳細資訊頁面顯示，不在表單中顯示
+    displayOnly: true // 只在詳細資訊頁面顯示，不在表單中顯示
   },
 
   // === 晤談資訊 ===
@@ -375,18 +375,18 @@ export const FIELD_CONFIGS: FieldMetadata[] = [
 
 // 取得所有欄位分類
 export function getFieldCategories(): string[] {
-  const categories = new Set(FIELD_CONFIGS.map(field => field.category));
+  const categories = new Set(FIELD_CONFIGS.map((field) => field.category));
   return Array.from(categories);
 }
 
 // 根據分類取得欄位
 export function getFieldsByCategory(category: string): FieldMetadata[] {
-  return FIELD_CONFIGS.filter(field => field.category === category);
+  return FIELD_CONFIGS.filter((field) => field.category === category);
 }
 
 // 根據欄位名稱取得欄位元數據
 export function getFieldMetadata(fieldName: string): FieldMetadata | undefined {
-  return FIELD_CONFIGS.find(field => field.name === fieldName);
+  return FIELD_CONFIGS.find((field) => field.name === fieldName);
 }
 
 // 將 snake_case 轉換為 camelCase（用於前端狀態變數）
@@ -396,7 +396,7 @@ export function snakeToCamel(str: string): string {
 
 // 將 camelCase 轉換為 snake_case（用於後端 API）
 export function camelToSnake(str: string): string {
-  return str.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`);
+  return str.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 }
 
 // 欄位分類順序（用於表單渲染）

@@ -95,12 +95,7 @@
 </script>
 
 {#if visible && caseData}
-  <div
-    bind:this={menuElement}
-    class="context-menu"
-    role="menu"
-    tabindex="-1"
-  >
+  <div bind:this={menuElement} class="context-menu" role="menu" tabindex="-1">
     {#if !isOnLeave}
       <button
         class="menu-item"

@@ -17,7 +17,7 @@
   let defaultDbPaths = $state<string[]>([]);
   let selectedPath = $state('');
   let loading = $state(false);
-  let message = $state<{type: 'success' | 'error', text: string} | null>(null);
+  let message = $state<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // 密碼設定
   let password = $state('');
@@ -46,10 +46,12 @@
           directory: false,
           multiple: false,
           defaultPath: currentDbPath,
-          filters: [{
-            name: 'Database',
-            extensions: ['tndb', 'db']
-          }]
+          filters: [
+            {
+              name: 'Database',
+              extensions: ['tndb', 'db']
+            }
+          ]
         });
 
         if (selected && typeof selected === 'string') {
@@ -132,10 +134,13 @@
       // 使用設定的密碼解鎖資料庫（首次會建立資料庫）
       await invoke('unlock_database', {
         password: password,
-        createIfNotExists: !hasExistingDb  // 只有新建資料庫時才允許創建
+        createIfNotExists: !hasExistingDb // 只有新建資料庫時才允許創建
       });
 
-      showMessage('success', hasExistingDb ? '解鎖成功！正在進入系統...' : '設定完成！正在進入系統...');
+      showMessage(
+        'success',
+        hasExistingDb ? '解鎖成功！正在進入系統...' : '設定完成！正在進入系統...'
+      );
 
       setTimeout(() => {
         onComplete();
@@ -175,15 +180,25 @@
   }
 </script>
 
-<div class="fixed inset-0 bg-gradient-to-br from-brand-secondary via-cream-100 to-brand-coral-light z-50 flex items-center justify-center p-4">
-  <div class="bg-cream-50 rounded-xl shadow-2xl max-w-2xl w-full border border-warm-gray-300 overflow-hidden">
+<div
+  class="fixed inset-0 bg-gradient-to-br from-brand-secondary via-cream-100 to-brand-coral-light z-50 flex items-center justify-center p-4"
+>
+  <div
+    class="bg-cream-50 rounded-xl shadow-2xl max-w-2xl w-full border border-warm-gray-300 overflow-hidden"
+  >
     <!-- 進度指示器 -->
     <div class="bg-warm-gray-100 px-8 py-4 border-b border-warm-gray-200">
       <div class="flex items-center justify-between mb-2">
         {#each Array(totalSteps) as _, i}
           <div class="flex items-center {i < totalSteps - 1 ? 'flex-1' : ''}">
-            <div class="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold transition-all
-              {currentStep > i + 1 ? 'bg-green-500 text-white' : currentStep === i + 1 ? 'bg-brand-primary text-white' : 'bg-warm-gray-300 text-warm-gray-600'}">
+            <div
+              class="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold transition-all
+              {currentStep > i + 1
+                ? 'bg-green-500 text-white'
+                : currentStep === i + 1
+                  ? 'bg-brand-primary text-white'
+                  : 'bg-warm-gray-300 text-warm-gray-600'}"
+            >
               {#if currentStep > i + 1}
                 ✓
               {:else}
@@ -191,15 +206,19 @@
               {/if}
             </div>
             {#if i < totalSteps - 1}
-              <div class="flex-1 h-1 mx-2 rounded {currentStep > i + 1 ? 'bg-green-500' : 'bg-warm-gray-300'}"></div>
+              <div
+                class="flex-1 h-1 mx-2 rounded {currentStep > i + 1
+                  ? 'bg-green-500'
+                  : 'bg-warm-gray-300'}"
+              ></div>
             {/if}
           </div>
         {/each}
       </div>
       <div class="flex justify-between text-xs text-warm-gray-600">
-        <span class="{currentStep === 1 ? 'font-bold text-brand-primary' : ''}">歡迎</span>
-        <span class="{currentStep === 2 ? 'font-bold text-brand-primary' : ''}">路徑設定</span>
-        <span class="{currentStep === 3 ? 'font-bold text-brand-primary' : ''}">密碼設定</span>
+        <span class={currentStep === 1 ? 'font-bold text-brand-primary' : ''}>歡迎</span>
+        <span class={currentStep === 2 ? 'font-bold text-brand-primary' : ''}>路徑設定</span>
+        <span class={currentStep === 3 ? 'font-bold text-brand-primary' : ''}>密碼設定</span>
       </div>
     </div>
 
@@ -207,7 +226,11 @@
       <!-- 步驟 1: 歡迎頁面 -->
       {#if currentStep === 1}
         <div class="text-center space-y-6">
-          <img src="/logo.png" alt="TheraNotes" class="w-24 h-24 mx-auto drop-shadow-lg animate-bounce" />
+          <img
+            src="/logo.png"
+            alt="TheraNotes"
+            class="w-24 h-24 mx-auto drop-shadow-lg animate-bounce"
+          />
           <div>
             <h1 class="text-4xl font-bold text-warm-gray-900 mb-3">歡迎使用 TheraNotes</h1>
             <p class="text-lg text-warm-gray-700 mb-2">心理諮商個案管理系統</p>
@@ -215,14 +238,20 @@
           </div>
 
           <div class="bg-cream-100 p-6 rounded-lg text-left space-y-4">
-            <h3 class="text-lg font-semibold text-warm-gray-900 mb-3">請問您是否已有 TheraNotes 資料庫檔案?</h3>
+            <h3 class="text-lg font-semibold text-warm-gray-900 mb-3">
+              請問您是否已有 TheraNotes 資料庫檔案?
+            </h3>
             <div class="space-y-3">
               <button
                 onclick={() => selectDbMode(true)}
                 class="w-full p-4 bg-cream-50 hover:bg-brand-secondary border-2 border-warm-gray-300 hover:border-brand-primary rounded-lg transition-all text-left"
               >
                 <div class="flex items-start gap-3">
-                  <div class="w-8 h-8 rounded-full bg-green-500 text-white flex items-center justify-center flex-shrink-0 font-bold">✓</div>
+                  <div
+                    class="w-8 h-8 rounded-full bg-green-500 text-white flex items-center justify-center flex-shrink-0 font-bold"
+                  >
+                    ✓
+                  </div>
                   <div>
                     <p class="font-medium text-warm-gray-900">是，我有現有的資料庫檔案</p>
                     <p class="text-sm text-warm-gray-600">我將選擇現有的 TheraNotes 資料庫檔案</p>
@@ -235,7 +264,11 @@
                 class="w-full p-4 bg-cream-50 hover:bg-brand-secondary border-2 border-warm-gray-300 hover:border-brand-primary rounded-lg transition-all text-left"
               >
                 <div class="flex items-start gap-3">
-                  <div class="w-8 h-8 rounded-full bg-brand-primary text-white flex items-center justify-center flex-shrink-0 font-bold">+</div>
+                  <div
+                    class="w-8 h-8 rounded-full bg-brand-primary text-white flex items-center justify-center flex-shrink-0 font-bold"
+                  >
+                    +
+                  </div>
                   <div>
                     <p class="font-medium text-warm-gray-900">否，這是全新安裝</p>
                     <p class="text-sm text-warm-gray-600">我將選擇一個資料夾來存放新的資料庫</p>
@@ -257,7 +290,7 @@
           </div>
         </div>
 
-      <!-- 步驟 2: 路徑設定 -->
+        <!-- 步驟 2: 路徑設定 -->
       {:else if currentStep === 2}
         <div class="space-y-6">
           <div class="text-center">
@@ -265,12 +298,18 @@
               {hasExistingDb ? '選擇現有的資料庫檔案' : '選擇資料庫儲存資料夾'}
             </h2>
             <p class="text-sm text-warm-gray-600">
-              {hasExistingDb ? '請選擇您現有的 TheraNotes 資料庫檔案' : '請選擇您希望將資料庫儲存在哪個資料夾'}
+              {hasExistingDb
+                ? '請選擇您現有的 TheraNotes 資料庫檔案'
+                : '請選擇您希望將資料庫儲存在哪個資料夾'}
             </p>
           </div>
 
           {#if message}
-            <div class="p-4 rounded-lg {message.type === 'success' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
+            <div
+              class="p-4 rounded-lg {message.type === 'success'
+                ? 'bg-green-100 text-green-800'
+                : 'bg-red-100 text-red-800'}"
+            >
               {message.text}
             </div>
           {/if}
@@ -279,7 +318,9 @@
             {#if hasExistingDb}
               <!-- 選擇現有資料庫檔案 -->
               <div class="p-4 bg-cream-100 rounded-lg border-2 border-warm-gray-300">
-                <p class="text-sm font-medium text-warm-gray-800 mb-2">請選擇您的 TheraNotes 資料庫檔案（.tndb 或舊版的 .db）：</p>
+                <p class="text-sm font-medium text-warm-gray-800 mb-2">
+                  請選擇您的 TheraNotes 資料庫檔案（.tndb 或舊版的 .db）：
+                </p>
                 <div class="flex gap-2">
                   <input
                     type="text"
@@ -300,7 +341,9 @@
               <div class="bg-blue-50 p-4 rounded-lg border border-blue-200">
                 <p class="text-sm text-warm-gray-700 font-medium mb-2">💡 說明：</p>
                 <ul class="text-xs text-warm-gray-600 space-y-1">
-                  <li>• 請選擇您之前使用的資料庫檔案；舊版的 .db 會在登入時升級為 .tndb，原檔保留</li>
+                  <li>
+                    • 請選擇您之前使用的資料庫檔案；舊版的 .db 會在登入時升級為 .tndb，原檔保留
+                  </li>
                   <li>• 檔案可能位於其他電腦、外接硬碟或雲端同步資料夾中</li>
                   <li>• 選擇後，系統會記住此檔案所在位置</li>
                   <li>• 下一步需要輸入該資料庫的密碼</li>
@@ -311,8 +354,12 @@
               <label class="block text-sm font-medium text-warm-gray-700 mb-2">選擇資料夾</label>
               <div class="space-y-2">
                 {#each defaultDbPaths as path}
-                  <label class="flex items-center p-4 bg-cream-100 rounded-lg border-2 transition-all cursor-pointer
-                    {selectedPath === path ? 'border-brand-primary bg-brand-secondary' : 'border-warm-gray-300 hover:border-brand-primary hover:bg-cream-100'}">
+                  <label
+                    class="flex items-center p-4 bg-cream-100 rounded-lg border-2 transition-all cursor-pointer
+                    {selectedPath === path
+                      ? 'border-brand-primary bg-brand-secondary'
+                      : 'border-warm-gray-300 hover:border-brand-primary hover:bg-cream-100'}"
+                  >
                     <input
                       type="radio"
                       name="dbPath"
@@ -324,9 +371,13 @@
                       <span class="text-sm font-medium text-warm-gray-800 break-all">{path}</span>
                       <div class="flex gap-2 mt-1">
                         {#if path.includes('P:\\')}
-                          <span class="px-2 py-1 bg-blue-100 text-blue-800 text-xs rounded">P槽 (雲端同步)</span>
+                          <span class="px-2 py-1 bg-blue-100 text-blue-800 text-xs rounded">
+                            P槽 (雲端同步)
+                          </span>
                         {:else if path.includes('AppData')}
-                          <span class="px-2 py-1 bg-green-100 text-green-800 text-xs rounded">本機 (建議)</span>
+                          <span class="px-2 py-1 bg-green-100 text-green-800 text-xs rounded">
+                            本機 (建議)
+                          </span>
                         {/if}
                       </div>
                     </div>
@@ -383,7 +434,7 @@
           </div>
         </div>
 
-      <!-- 步驟 3: 密碼設定 -->
+        <!-- 步驟 3: 密碼設定 -->
       {:else if currentStep === 3}
         <div class="space-y-6">
           <div class="text-center">
@@ -391,19 +442,33 @@
               {hasExistingDb ? '輸入資料庫密碼' : '設定資料庫密碼'}
             </h2>
             <p class="text-sm text-warm-gray-600">
-              {hasExistingDb ? '請輸入您的資料庫密碼以解鎖' : '請設定一個安全的密碼來保護您的個案資料'}
+              {hasExistingDb
+                ? '請輸入您的資料庫密碼以解鎖'
+                : '請設定一個安全的密碼來保護您的個案資料'}
             </p>
           </div>
 
           {#if message}
-            <div class="p-4 rounded-lg {message.type === 'success' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
+            <div
+              class="p-4 rounded-lg {message.type === 'success'
+                ? 'bg-green-100 text-green-800'
+                : 'bg-red-100 text-red-800'}"
+            >
               {message.text}
             </div>
           {/if}
 
-          <form class="space-y-4" onsubmit={(e) => { e.preventDefault(); handlePasswordSubmit(); }}>
+          <form
+            class="space-y-4"
+            onsubmit={(e) => {
+              e.preventDefault();
+              handlePasswordSubmit();
+            }}
+          >
             <div>
-              <label for="password" class="block text-sm font-medium text-warm-gray-700 mb-2">密碼</label>
+              <label for="password" class="block text-sm font-medium text-warm-gray-700 mb-2">
+                密碼
+              </label>
               <input
                 id="password"
                 type="password"
@@ -416,7 +481,12 @@
 
             {#if !hasExistingDb}
               <div>
-                <label for="confirm-password" class="block text-sm font-medium text-warm-gray-700 mb-2">確認密碼</label>
+                <label
+                  for="confirm-password"
+                  class="block text-sm font-medium text-warm-gray-700 mb-2"
+                >
+                  確認密碼
+                </label>
                 <input
                   id="confirm-password"
                   type="password"
@@ -483,7 +553,8 @@
 
 <style>
   @keyframes bounce {
-    0%, 100% {
+    0%,
+    100% {
       transform: translateY(0);
     }
     50% {

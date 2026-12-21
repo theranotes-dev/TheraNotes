@@ -1,0 +1,11 @@
+# 只格式化前端原始碼與根目錄的設定檔
+build/
+.svelte-kit/
+node_modules/
+src-tauri/
+packaging/
+static/
+docs/
+.github/
+package-lock.json
+*.md

@@ -212,7 +212,7 @@
       if (currentStep.action && onAction) {
         onAction(currentStep.action);
       }
-      
+
       // 使用 setTimeout 確保 DOM 已更新
       setTimeout(updatePosition, 100);
     }
@@ -285,15 +285,11 @@
 
       <!-- 按鈕區 -->
       <div class="tour-actions">
-        <button class="tour-btn tour-btn-skip" onclick={skipTour}>
-          跳過導覽
-        </button>
+        <button class="tour-btn tour-btn-skip" onclick={skipTour}> 跳過導覽 </button>
 
         <div class="tour-nav-buttons">
           {#if !isFirstStep}
-            <button class="tour-btn tour-btn-secondary" onclick={prevStep}>
-              上一步
-            </button>
+            <button class="tour-btn tour-btn-secondary" onclick={prevStep}> 上一步 </button>
           {/if}
 
           <button class="tour-btn tour-btn-primary" onclick={nextStep}>
@@ -303,9 +299,7 @@
       </div>
 
       <!-- 鍵盤提示 -->
-      <div class="tour-keyboard-hint">
-        使用 ← → 方向鍵導航 | Esc 跳過
-      </div>
+      <div class="tour-keyboard-hint">使用 ← → 方向鍵導航 | Esc 跳過</div>
     </div>
   </div>
 {/if}
@@ -322,25 +316,29 @@
   .tour-spotlight {
     position: fixed;
     background-color: transparent;
-    border: 3px solid #D4A574;
+    border: 3px solid #d4a574;
     border-radius: 8px;
-    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.6),
-                0 0 20px rgba(212, 165, 116, 0.5);
+    box-shadow:
+      0 0 0 9999px rgba(0, 0, 0, 0.6),
+      0 0 20px rgba(212, 165, 116, 0.5);
     pointer-events: none;
     z-index: 10000;
     animation: pulse 2s ease-in-out infinite;
   }
 
   @keyframes pulse {
-    0%, 100% {
-      border-color: #D4A574;
-      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.6),
-                  0 0 20px rgba(212, 165, 116, 0.5);
+    0%,
+    100% {
+      border-color: #d4a574;
+      box-shadow:
+        0 0 0 9999px rgba(0, 0, 0, 0.6),
+        0 0 20px rgba(212, 165, 116, 0.5);
     }
     50% {
-      border-color: #E5C29F;
-      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.6),
-                  0 0 30px rgba(212, 165, 116, 0.8);
+      border-color: #e5c29f;
+      box-shadow:
+        0 0 0 9999px rgba(0, 0, 0, 0.6),
+        0 0 30px rgba(212, 165, 116, 0.8);
     }
   }
 
@@ -348,8 +346,8 @@
     position: fixed;
     width: 400px;
     max-width: 90vw;
-    background: linear-gradient(135deg, #F9F5F0 0%, #FAF7F2 100%);
-    border: 2px solid #E5D5C5;
+    background: linear-gradient(135deg, #f9f5f0 0%, #faf7f2 100%);
+    border: 2px solid #e5d5c5;
     border-radius: 12px;
     padding: 24px;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
@@ -387,35 +385,35 @@
   .tour-progress-bar {
     flex: 1;
     height: 6px;
-    background-color: #E5D5C5;
+    background-color: #e5d5c5;
     border-radius: 3px;
     overflow: hidden;
   }
 
   .tour-progress-fill {
     height: 100%;
-    background: linear-gradient(90deg, #D4A574 0%, #E5C29F 100%);
+    background: linear-gradient(90deg, #d4a574 0%, #e5c29f 100%);
     transition: width 0.3s ease-out;
   }
 
   .tour-step-counter {
     font-size: 0.875rem;
     font-weight: 600;
-    color: #6B5D52;
+    color: #6b5d52;
     white-space: nowrap;
   }
 
   .tour-title {
     font-size: 1.5rem;
     font-weight: 700;
-    color: #3D3229;
+    color: #3d3229;
     margin-bottom: 12px;
     line-height: 1.3;
   }
 
   .tour-description {
     font-size: 1rem;
-    color: #6B5D52;
+    color: #6b5d52;
     line-height: 1.6;
     margin-bottom: 20px;
   }
@@ -445,46 +443,46 @@
   }
 
   .tour-btn:focus {
-    outline: 2px solid #D4A574;
+    outline: 2px solid #d4a574;
     outline-offset: 2px;
   }
 
   .tour-btn-primary {
-    background: linear-gradient(135deg, #D4A574 0%, #E5C29F 100%);
-    color: #FFF;
+    background: linear-gradient(135deg, #d4a574 0%, #e5c29f 100%);
+    color: #fff;
     box-shadow: 0 2px 8px rgba(212, 165, 116, 0.3);
   }
 
   .tour-btn-primary:hover {
-    background: linear-gradient(135deg, #C39563 0%, #D4B18E 100%);
+    background: linear-gradient(135deg, #c39563 0%, #d4b18e 100%);
     box-shadow: 0 4px 12px rgba(212, 165, 116, 0.4);
     transform: translateY(-1px);
   }
 
   .tour-btn-secondary {
-    background-color: #E5D5C5;
-    color: #6B5D52;
+    background-color: #e5d5c5;
+    color: #6b5d52;
   }
 
   .tour-btn-secondary:hover {
-    background-color: #D4C4B4;
+    background-color: #d4c4b4;
   }
 
   .tour-btn-skip {
     background-color: transparent;
-    color: #8B7D72;
+    color: #8b7d72;
     padding: 10px 16px;
   }
 
   .tour-btn-skip:hover {
     background-color: rgba(0, 0, 0, 0.05);
-    color: #6B5D52;
+    color: #6b5d52;
   }
 
   .tour-keyboard-hint {
     text-align: center;
     font-size: 0.75rem;
-    color: #8B7D72;
+    color: #8b7d72;
     font-style: italic;
   }
 
@@ -493,8 +491,10 @@
     outline: 3px solid rgba(212, 165, 116, 0.8);
     outline-offset: 6px;
     border-radius: 10px;
-    transition: outline 0.2s ease, color 0.2s ease;
-    color: #C07A35 !important;
+    transition:
+      outline 0.2s ease,
+      color 0.2s ease;
+    color: #c07a35 !important;
   }
 
   @media (max-width: 640px) {

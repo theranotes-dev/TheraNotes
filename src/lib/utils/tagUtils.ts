@@ -7,10 +7,10 @@ import type { Case } from '#lib/types.ts';
  */
 export function parseHashTags(tagString: string): string[] {
   if (!tagString) return [];
-  
+
   // 提取所有 #tag 格式的標籤（支援中文、英文、數字、底線）
   const matches = tagString.match(/#[\u4e00-\u9fa5a-zA-Z0-9_]+/g);
-  return matches ? matches.map(tag => tag.substring(1)) : []; // 移除 # 符號
+  return matches ? matches.map((tag) => tag.substring(1)) : []; // 移除 # 符號
 }
 
 /**
@@ -19,7 +19,7 @@ export function parseHashTags(tagString: string): string[] {
  * @returns hash-tag 字串，例如："#大學生 #高風險"
  */
 export function formatHashTags(tags: string[]): string {
-  return tags.map(tag => `#${tag}`).join(' ');
+  return tags.map((tag) => `#${tag}`).join(' ');
 }
 
 /**
@@ -29,14 +29,14 @@ export function formatHashTags(tags: string[]): string {
  */
 export function extractAllTags(cases: Case[]): string[] {
   const allTags = new Set<string>();
-  
-  cases.forEach(caseItem => {
+
+  cases.forEach((caseItem) => {
     if (caseItem.case_tags) {
       const tags = parseHashTags(caseItem.case_tags);
-      tags.forEach(tag => allTags.add(tag));
+      tags.forEach((tag) => allTags.add(tag));
     }
   });
-  
+
   return Array.from(allTags).sort();
 }
 
@@ -47,16 +47,16 @@ export function extractAllTags(cases: Case[]): string[] {
  */
 export function extractTagsWithCount(cases: Case[]): Array<{ tag: string; count: number }> {
   const tagMap = new Map<string, number>();
-  
-  cases.forEach(caseItem => {
+
+  cases.forEach((caseItem) => {
     if (caseItem.case_tags) {
       const tags = parseHashTags(caseItem.case_tags);
-      tags.forEach(tag => {
+      tags.forEach((tag) => {
         tagMap.set(tag, (tagMap.get(tag) || 0) + 1);
       });
     }
   });
-  
+
   // 轉換為陣列並按數量排序（降序）
   return Array.from(tagMap.entries())
     .map(([tag, count]) => ({ tag, count }))
@@ -71,7 +71,7 @@ export function extractTagsWithCount(cases: Case[]): Array<{ tag: string; count:
  */
 export function caseHasTag(caseItem: Case, searchTag: string): boolean {
   if (!caseItem.case_tags) return false;
-  
+
   const tags = parseHashTags(caseItem.case_tags);
-  return tags.some(tag => tag.toLowerCase() === searchTag.toLowerCase());
+  return tags.some((tag) => tag.toLowerCase() === searchTag.toLowerCase());
 }
