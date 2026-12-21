@@ -2,15 +2,13 @@
 //!
 //! - 釘選：`cases.pin_order`，`NULL` 表示未釘選，數字小的排前面。
 //! - 自訂群組：`case_groups` 與 `case_group_members`。一位個案可以在多個群組裡。
-//! - 最近開啟：`app_meta` 的 `sidebar.recent`，內容是個案編號的 JSON 陣列，最近的在前。
-//!   跟著加密的資料庫走，不會以明文留在電腦上。
+//! - 最近開啟：`cases.last_opened_at`（UTC，精確到毫秒，只用來排先後），`NULL` 表示不在清單上。
 //!
 //! 資料庫沒有開啟外鍵，刪除群組或個案時由這裡自行清掉相關的資料列。
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
-pub const RECENT_KEY: &str = "sidebar.recent";
 /// 最近開啟最多記幾位（設定裡可選的顯示筆數最大是 8）
 pub const RECENT_MAX: usize = 8;
 /// 群組名稱最多幾個字
@@ -89,31 +87,6 @@ fn find_case(conn: &Connection, case_id: i64) -> rusqlite::Result<Option<Sidebar
     .optional()
 }
 
-fn recent_ids(conn: &Connection) -> Vec<i64> {
-    conn.query_row(
-        "SELECT value FROM app_meta WHERE key = ?1",
-        params![RECENT_KEY],
-        |row| row.get::<_, Option<String>>(0),
-    )
-    .optional()
-    .ok()
-    .flatten()
-    .flatten()
-    .and_then(|value| serde_json::from_str::<Vec<i64>>(&value).ok())
-    .unwrap_or_default()
-}
-
-fn write_recent_ids(conn: &Connection, ids: &[i64]) -> rusqlite::Result<()> {
-    let value = serde_json::to_string(ids).unwrap_or_else(|_| "[]".into());
-    conn.execute(
-        "INSERT INTO app_meta (key, value) VALUES (?1, ?2)
-         ON CONFLICT (key) DO UPDATE SET value = excluded.value,
-             updated_at = datetime('now', 'localtime')",
-        params![RECENT_KEY, value],
-    )?;
-    Ok(())
-}
-
 /// 側欄要顯示的資料：釘選的個案、各群組與成員、最近開啟的個案。
 pub fn load(conn: &Connection) -> Result<SidebarData> {
     let pinned = conn
@@ -147,12 +120,14 @@ pub fn load(conn: &Connection) -> Result<SidebarData> {
             .collect::<rusqlite::Result<Vec<_>>>()?;
     }
 
-    let mut recent = Vec::new();
-    for id in recent_ids(conn) {
-        if let Some(item) = find_case(conn, id)? {
-            recent.push(item);
-        }
-    }
+    let recent = conn
+        .prepare(
+            "SELECT id, name, client_id FROM cases
+             WHERE last_opened_at IS NOT NULL
+             ORDER BY last_opened_at DESC, id DESC LIMIT ?1",
+        )?
+        .query_map(params![RECENT_MAX as i64], case_from_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
 
     Ok(SidebarData {
         pinned,
@@ -336,32 +311,29 @@ pub fn set_case_groups(conn: &Connection, case_id: i64, group_ids: &[i64]) -> Re
 
 /// 記下剛開啟的個案，排到最近開啟的最前面。
 pub fn record_recent(conn: &Connection, case_id: i64) -> Result<()> {
-    if find_case(conn, case_id)?.is_none() {
+    let changed = conn.execute(
+        "UPDATE cases SET last_opened_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1",
+        params![case_id],
+    )?;
+    if changed == 0 {
         return Err(SidebarError::NotFound);
     }
-    let mut ids = recent_ids(conn);
-    ids.retain(|id| *id != case_id);
-    ids.insert(0, case_id);
-    ids.truncate(RECENT_MAX);
-    write_recent_ids(conn, &ids)?;
     Ok(())
 }
 
 pub fn clear_recent(conn: &Connection) -> Result<()> {
-    write_recent_ids(conn, &[])?;
+    conn.execute(
+        "UPDATE cases SET last_opened_at = NULL WHERE last_opened_at IS NOT NULL",
+        [],
+    )?;
     Ok(())
 }
 
-/// 個案被刪除時，清掉它在群組與最近開啟裡的紀錄。
+/// 個案被刪除時，清掉它在群組裡的紀錄（釘選與最近開啟存在個案本身，會跟著刪除）。
 pub fn forget_case(conn: &Connection, case_id: i64) -> Result<()> {
     conn.execute(
         "DELETE FROM case_group_members WHERE case_id = ?1",
         params![case_id],
     )?;
-    let mut ids = recent_ids(conn);
-    if ids.contains(&case_id) {
-        ids.retain(|id| *id != case_id);
-        write_recent_ids(conn, &ids)?;
-    }
     Ok(())
 }

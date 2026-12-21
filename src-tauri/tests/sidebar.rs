@@ -174,14 +174,20 @@ fn deleting_a_group_keeps_its_cases() {
     assert_eq!(cases, 1);
 }
 
+/// 最近開啟以毫秒排先後；測試裡連續開啟要隔一點時間，才不會落在同一毫秒。
+fn open(conn: &Connection, case_id: i64) -> Result<(), SidebarError> {
+    std::thread::sleep(std::time::Duration::from_millis(3));
+    record_recent(conn, case_id)
+}
+
 #[test]
 fn recent_cases_are_newest_first_without_repeats() {
     let conn = db();
     let a = add_case(&conn, "T001");
     let b = add_case(&conn, "T002");
-    record_recent(&conn, a).unwrap();
-    record_recent(&conn, b).unwrap();
-    record_recent(&conn, a).unwrap();
+    open(&conn, a).unwrap();
+    open(&conn, b).unwrap();
+    open(&conn, a).unwrap();
     assert_eq!(ids(&load(&conn).unwrap().recent), vec![a, b]);
 
     assert!(matches!(
@@ -199,7 +205,7 @@ fn recent_cases_are_capped() {
     let mut all = Vec::new();
     for index in 0..(RECENT_MAX + 3) {
         let id = add_case(&conn, &format!("T{index:03}"));
-        record_recent(&conn, id).unwrap();
+        open(&conn, id).unwrap();
         all.push(id);
     }
     let recent = ids(&load(&conn).unwrap().recent);
@@ -216,8 +222,8 @@ fn a_deleted_case_leaves_no_trace_in_the_sidebar() {
     set_case_groups(&conn, x, &[a]).unwrap();
     set_case_groups(&conn, y, &[a]).unwrap();
     set_pinned(&conn, x, true).unwrap();
-    record_recent(&conn, x).unwrap();
-    record_recent(&conn, y).unwrap();
+    open(&conn, x).unwrap();
+    open(&conn, y).unwrap();
 
     // 刪除個案的指令會先呼叫 forget_case，再刪除個案
     forget_case(&conn, x).unwrap();
@@ -231,15 +237,18 @@ fn a_deleted_case_leaves_no_trace_in_the_sidebar() {
 }
 
 #[test]
-fn unreadable_recent_data_is_treated_as_empty() {
+fn clearing_recent_cases_keeps_pins_and_groups() {
     let conn = db();
     let a = add_case(&conn, "T001");
-    conn.execute(
-        "INSERT INTO app_meta (key, value) VALUES ('sidebar.recent', '不是 JSON')",
-        [],
-    )
-    .unwrap();
-    assert!(load(&conn).unwrap().recent.is_empty());
-    record_recent(&conn, a).unwrap();
-    assert_eq!(ids(&load(&conn).unwrap().recent), vec![a]);
+    let group = create_group(&conn, "甲").unwrap();
+    set_case_groups(&conn, a, &[group]).unwrap();
+    set_pinned(&conn, a, true).unwrap();
+    open(&conn, a).unwrap();
+
+    clear_recent(&conn).unwrap();
+
+    let data = load(&conn).unwrap();
+    assert!(data.recent.is_empty());
+    assert_eq!(ids(&data.pinned), vec![a]);
+    assert_eq!(ids(&data.groups[0].members), vec![a]);
 }
