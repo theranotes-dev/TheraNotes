@@ -13,7 +13,6 @@ use theranotes_lib::tndb::recovery;
 use zeroize::Zeroizing;
 
 mod docx;
-use theranotes_lib::migrations;
 mod pdf;
 
 /// 讀取文字欄位，空值（NULL）視為空字串。
@@ -519,7 +518,12 @@ fn unlock_database(
     db_path: State<DbPath>,
     db_conn: State<DbConnection>,
     create_if_not_exists: Option<bool>,
+    confirm_upgrade: Option<bool>,
 ) -> Result<(), String> {
+    // 升級既有資料庫前需要使用者確認（升級後無法再以舊版開啟）。尚未確認時回傳
+    // UPGRADE_CONFIRMATION_REQUIRED，由介面詢問後帶 confirm_upgrade 再呼叫一次。
+    let upgrade_confirmed = confirm_upgrade.unwrap_or(false);
+    let mut converted_from_legacy = false;
     // 密碼用畢後從記憶體清除
     let password = Zeroizing::new(password);
     let mut current_path = db_path.0.lock().unwrap().clone();
@@ -527,8 +531,16 @@ fn unlock_database(
     // v1.6.x 的 .db：先升級成 .tndb（原檔保留不動），之後都使用 .tndb
     if !dbfile::has_tndb_extension(&current_path) {
         if current_path.exists() {
+            let already_converted = current_path.with_extension("tndb").exists();
+            if !already_converted && !upgrade_confirmed {
+                // 先確認密碼正確，才詢問是否升級
+                dbfile::check_legacy_password(&current_path, &password)
+                    .map_err(|e| e.to_string())?;
+                return Err("UPGRADE_CONFIRMATION_REQUIRED".to_string());
+            }
             current_path =
                 dbfile::upgrade_legacy(&current_path, &password).map_err(|e| e.to_string())?;
+            converted_from_legacy = !already_converted;
             println!("已將舊版資料庫升級為: {}", current_path.display());
         } else {
             current_path = current_path.with_extension("tndb");
@@ -570,6 +582,13 @@ fn unlock_database(
             }
         })?;
 
+    if db_exists && !upgrade_confirmed {
+        let pending = theranotes_lib::upgrade::pending_upgrade(&conn).map_err(|e| e.to_string())?;
+        if pending.is_some() {
+            return Err("UPGRADE_CONFIRMATION_REQUIRED".to_string());
+        }
+    }
+
     if db_exists {
         println!("密碼驗證成功。");
         // 既有的資料庫若還沒設為漸進式回收，切換過去（需要重寫檔案一次，之後不會再做）。
@@ -584,7 +603,18 @@ fn unlock_database(
     }
 
     // 執行資料庫遷移 (自動升級到最新版本)
-    migrations::run_migrations(&conn).map_err(|e| format!("資料庫遷移失敗: {}", e))?;
+    // 升級前先留一份備份；剛由 .db 轉換出來的檔案不必（原本的 .db 就是備份）。
+    // 任何一步失敗都整體退回，資料庫維持升級前的樣子。
+    let backup = theranotes_lib::upgrade::migrate_with_backup(
+        &conn,
+        &current_path,
+        !converted_from_legacy,
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    if let Some(path) = backup {
+        println!("升級前的備份: {}", path.display());
+    }
     println!("資料庫遷移檢查完成！");
 
     // 已發放還原碼的資料庫：登入後在背景比對檔頭的還原資料

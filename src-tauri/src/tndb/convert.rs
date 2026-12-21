@@ -213,6 +213,30 @@ fn is_not_a_database(e: &rusqlite::Error) -> bool {
     )
 }
 
+/// 以密碼開啟 v1.6.x 的 `.db` 一次：確認密碼正確，也讓 SQLite 回復上次沒寫完的交易。
+/// 不做其他更動。
+pub fn check_legacy_password(db: &Path, password: &str) -> Result<(), UpgradeError> {
+    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(UpgradeError::Database)?;
+    conn.pragma_update(None, "key", password)
+        .map_err(UpgradeError::Database)?;
+    conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
+        .map_err(|e| {
+            if is_not_a_database(&e) {
+                UpgradeError::WrongPasswordOrCorrupt
+            } else {
+                UpgradeError::Database(e)
+            }
+        })
+}
+
+/// 原樣複製一個資料庫檔（`.tndb` 或 `.db`）：寫暫存檔、落盤、逐位元組比對後才改名。
+/// 來源有尚未完成的寫入時拒絕。`dst` 已存在時會被取代。
+pub fn copy_verified(src: &Path, dst: &Path) -> io::Result<()> {
+    ensure_no_pending_writes(src)?;
+    write_atomically(src, 0, dst, &[])
+}
+
 /// 把 v1.6.x 的 `.db` 升級成同資料夾、同檔名的 `.tndb`，回傳新檔的路徑。
 ///
 /// 1. 先以密碼開啟舊檔：確認密碼正確，也讓 SQLite 回復上次沒寫完的交易。
@@ -226,20 +250,7 @@ pub fn upgrade_legacy(db: &Path, password: &str) -> Result<PathBuf, UpgradeError
         return Ok(tndb);
     }
 
-    {
-        let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_WRITE)
-            .map_err(UpgradeError::Database)?;
-        conn.pragma_update(None, "key", password)
-            .map_err(UpgradeError::Database)?;
-        conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
-            .map_err(|e| {
-                if is_not_a_database(&e) {
-                    UpgradeError::WrongPasswordOrCorrupt
-                } else {
-                    UpgradeError::Database(e)
-                }
-            })?;
-    }
+    check_legacy_password(db, password)?;
 
     db_to_tndb(db, &tndb).map_err(UpgradeError::Io)?;
 

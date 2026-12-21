@@ -2,6 +2,8 @@
 pub mod migrations;
 // .tndb 單一檔案資料庫格式（2.0）
 pub mod tndb;
+// 升級前備份與失敗回復
+pub mod upgrade;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]

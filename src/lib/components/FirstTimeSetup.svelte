@@ -2,6 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
+  import UpgradeConfirmDialog from '#lib/components/UpgradeConfirmDialog.svelte';
 
   let { onComplete }: { onComplete: () => void } = $props();
 
@@ -23,6 +24,7 @@
   let password = $state('');
   let confirmPassword = $state('');
   let passwordError = $state('');
+  let showUpgradeDialog = $state(false);
 
   onMount(async () => {
     await loadPaths();
@@ -107,7 +109,7 @@
     }
   }
 
-  async function handlePasswordSubmit() {
+  async function handlePasswordSubmit(confirmUpgrade = false) {
     passwordError = '';
 
     if (!password) {
@@ -134,8 +136,10 @@
       // 使用設定的密碼解鎖資料庫（首次會建立資料庫）
       await invoke('unlock_database', {
         password: password,
-        createIfNotExists: !hasExistingDb // 只有新建資料庫時才允許創建
+        createIfNotExists: !hasExistingDb, // 只有新建資料庫時才允許創建
+        confirmUpgrade
       });
+      showUpgradeDialog = false;
 
       showMessage(
         'success',
@@ -146,6 +150,12 @@
         onComplete();
       }, 1000);
     } catch (error) {
+      if (!confirmUpgrade && String(error).includes('UPGRADE_CONFIRMATION_REQUIRED')) {
+        // 密碼正確，但選用的是舊版資料庫：先詢問是否升級
+        showUpgradeDialog = true;
+        return;
+      }
+      showUpgradeDialog = false;
       console.error(hasExistingDb ? '密碼解鎖失敗:' : '密碼設定失敗:', error);
       passwordError = hasExistingDb ? `密碼錯誤: ${error}` : `設定失敗: ${error}`;
     } finally {
@@ -550,6 +560,14 @@
     </div>
   </div>
 </div>
+
+{#if showUpgradeDialog}
+  <UpgradeConfirmDialog
+    isUpgrading={loading}
+    onConfirm={() => handlePasswordSubmit(true)}
+    onCancel={() => (showUpgradeDialog = false)}
+  />
+{/if}
 
 <style>
   @keyframes bounce {
