@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import Settings from '#lib/components/Settings.svelte';
   import FirstTimeSetup from '#lib/components/FirstTimeSetup.svelte';
+  import UpgradeConfirmDialog from '#lib/components/UpgradeConfirmDialog.svelte';
 
   let password = $state('');
   let errorMessage = $state('');
@@ -13,6 +14,7 @@
   let showFirstTimeSetup = $state(false);
   let showDbNotFoundDialog = $state(false);
   let tempPassword = $state(''); // 暫存密碼,用於創建新資料庫
+  let showUpgradeDialog = $state(false);
 
   onMount(async () => {
     try {
@@ -46,6 +48,10 @@
         tempPassword = password;
         showDbNotFoundDialog = true;
         isLoading = false;
+      } else if (errorStr.includes('UPGRADE_CONFIRMATION_REQUIRED')) {
+        // 密碼正確，但資料庫需要升級：先詢問
+        showUpgradeDialog = true;
+        isLoading = false;
       } else {
         errorMessage = `${error}`;
         isLoading = false;
@@ -68,6 +74,24 @@
       errorMessage = `${error}`;
       isLoading = false;
     }
+  }
+
+  async function handleConfirmUpgrade() {
+    isLoading = true;
+    try {
+      await invoke('unlock_database', { password: password, confirmUpgrade: true });
+      showUpgradeDialog = false;
+      isAuthenticated.set(true);
+    } catch (error) {
+      showUpgradeDialog = false;
+      errorMessage = `${error}`;
+      isLoading = false;
+    }
+  }
+
+  function handleCancelUpgrade() {
+    showUpgradeDialog = false;
+    password = '';
   }
 
   function handleChoosePath() {
@@ -213,6 +237,15 @@
       </div>
     </div>
   </div>
+{/if}
+
+<!-- 升級舊版資料庫前的確認 -->
+{#if showUpgradeDialog}
+  <UpgradeConfirmDialog
+    isUpgrading={isLoading}
+    onConfirm={handleConfirmUpgrade}
+    onCancel={handleCancelUpgrade}
+  />
 {/if}
 
 <!-- 首次啟動完整流程 -->
