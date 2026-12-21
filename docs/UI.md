@@ -21,7 +21,7 @@ _English summary at the end._
 - 新增頁面時，在 `src/routes/` 加資料夾，側欄項目在 `src/lib/shell/Sidebar.svelte`。
 - 網址參數的檢查（個案編號只接受正整數、設定分類只接受已有的分類）在 `src/params.ts`。
 - 開啟程式先到「今日」。哪一天有哪些晤談、哪些紀錄待補，由 `src/lib/today/schedule.ts` 依個案的固定時段與行事曆的調整推算（只做計算，有測試）；後端 `today.rs` 只提供紀錄日期、已有的紀錄筆數與被隱藏的待補紀錄。
-- 個案頁在 `src/lib/case/`：`CasePage`（頁首與四個分頁）、`RecordList`（紀錄由新到舊）、`RecordEditor`（左邊撰寫、右邊參照上次紀錄）、`FieldPanel`（一組欄位，沒填的不顯示，敏感欄位先遮蔽）。哪些欄位放哪一塊、遮蔽與排序的規則在 `caseView.ts`（只做計算，有測試）。編輯個案資料與匯出仍用 1.x 的表單與視窗（#69、#73）。
+- 個案頁在 `src/lib/case/`：`CasePage`（頁首與四個分頁）、`RecordList`（紀錄由新到舊）、`RecordEditor`（左邊撰寫、右邊參照上次紀錄）、`FieldPanel`（一組欄位，沒填的不顯示，敏感欄位先遮蔽）。哪些欄位放哪一塊、遮蔽與排序的規則在 `caseView.ts`（只做計算，有測試）。新增與編輯個案是 `CaseForm`（`#/cases/new`、`#/cases/12/edit`），分類、預設值與送出前的整理在 `caseForm.ts`（只做計算，有測試）；附件欄位暫用 1.x 的上傳元件（#74）。匯出仍用 1.x 的視窗（#73）。
 - 使用導覽仍從個案頁開始，導覽開啟時會先切到個案頁（`AppShell.svelte`），到 #81 更新。
 
 ## 登入前的畫面（`src/lib/auth/`）
@@ -95,7 +95,7 @@ _English summary at the end._
 - After sign-in, `src/routes/+layout.svelte` wraps every page in `AppShell` (sidebar on the left, the page on the right). Pages are chosen from the part of the URL after `#` (SvelteKit hash routing), so Tauri only serves `index.html`.
 - Routes: `#/` Today, `#/cases`, `#/cases/<id>`, `#/calendar`, `#/settings/<general|form|backup>`. Most of them still show the 1.x screens until the screen issues (#66 to #75) replace them. The app opens on Today; its schedule logic lives in `src/lib/today/schedule.ts`.
 - Before sign-in, `src/lib/auth/AuthScreen.svelte` shows first-run setup, sign-in, database-not-found, password reset by recovery code, and the save-recovery-code screen. The recovery code is shown once and never stored by the frontend; the clipboard is cleared 60 seconds after copying, and the text-file download never defaults to the database folder.
-- The client page lives in `src/lib/case/`: `CasePage` (header and four tabs), `RecordList`, `RecordEditor` (writing on the left, earlier records on the right, on its own route `#/cases/<id>/records/new` or `/<record>`), and `FieldPanel`. Field grouping, masking and ordering rules are pure functions in `caseView.ts`. Editing client details and exporting still use the 1.x form and dialog (#69, #73).
+- The client page lives in `src/lib/case/`: `CasePage` (header and four tabs), `RecordList`, `RecordEditor` (writing on the left, earlier records on the right, on its own route `#/cases/<id>/records/new` or `/<record>`), and `FieldPanel`. Field grouping, masking and ordering rules are pure functions in `caseView.ts`. New and edit client forms are `CaseForm` (`#/cases/new`, `#/cases/<id>/edit`) with their rules in `caseForm.ts`; file fields still use the 1.x uploader (#74) and exporting still uses the 1.x dialog (#73).
 - Build links with `resolve()` from `$app/paths` (lint enforces it), and navigate from code with the helpers in `src/lib/navigation.ts`. Route parameter matchers live in `src/params.ts`.
 - `src/lib/design/` is copied verbatim from the TheraNotes design system. Do not edit it by hand; overwrite it when the design system changes and drop the Google Fonts `@import` from `theranotes.css` (the content security policy blocks remote fonts). Prettier skips this folder.
 - New screens use the design system's `tn-` classes and token variables, with layout in the component's own `<style>`. Tailwind stays only for the 1.x screens and will be removed once they are all replaced.

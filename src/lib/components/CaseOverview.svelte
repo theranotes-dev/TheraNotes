@@ -2,12 +2,12 @@
   import { invoke } from '@tauri-apps/api/core';
   import { isAuthenticated } from '#lib/stores/authStore.ts';
   import { uiStore } from '#lib/stores/uiStore.ts';
-  import NewCaseForm from '#lib/components/NewCaseForm.svelte';
   import CaseCard from '#lib/components/CaseCard.svelte';
   import CalendarView from '#lib/components/CalendarView.svelte';
   import HashTagList from '#lib/components/HashTagList.svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
-  import { notifyCasesChanged } from '#lib/navigation.ts';
+  import { startNewCase } from '#lib/navigation.ts';
+  import Button from '#lib/ui/Button.svelte';
 
   // 新介面骨架（#45）：個案與行事曆在側欄是兩個頁面，共用這個 1.x 的畫面。
   // 列表與行事曆的切換按鈕因此拿掉，新的個案頁與行事曆完成後這個元件會被取代。
@@ -26,7 +26,6 @@
 
   // 從 store 取得 UI 狀態
   let viewMode = $derived(view);
-  let isFormVisible = $derived($uiStore.is_form_visible ?? true);
 
   // --- 資料載入邏輯 ---
   async function loadCases() {
@@ -53,18 +52,6 @@
   import { onMount } from 'svelte';
 
   onMount(() => {
-    function handleNewCase() {
-      // 展開表單
-      uiStore.setFormVisible(true);
-      // 滾動到表單位置
-      setTimeout(() => {
-        const formSection = document.querySelector('.form-section');
-        if (formSection) {
-          formSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      }, 100);
-    }
-
     function handleSearch() {
       // 聚焦到搜尋輸入框
       const searchInput = document.getElementById('case-search');
@@ -83,13 +70,11 @@
       loadCases();
     }
 
-    window.addEventListener('app-new-case', handleNewCase);
     window.addEventListener('app-search', handleSearch);
     window.addEventListener('case-deleted', handleCaseDeleted);
     window.addEventListener('case-updated', handleCaseUpdated);
 
     return () => {
-      window.removeEventListener('app-new-case', handleNewCase);
       window.removeEventListener('app-search', handleSearch);
       window.removeEventListener('case-deleted', handleCaseDeleted);
       window.removeEventListener('case-updated', handleCaseUpdated);
@@ -205,6 +190,9 @@
         </h2>
 
         <div class="flex items-center gap-4">
+          {#if view !== 'calendar'}
+            <Button variant="primary" onclick={() => void startNewCase()}>{t('cases.new')}</Button>
+          {/if}
           <!-- 隱藏已結案核取方格 -->
           <label class="flex items-center gap-2 cursor-pointer">
             <input
@@ -306,31 +294,6 @@
         <!-- 行事曆視圖 -->
         <CalendarView {cases} {hideClosedCases} {searchQuery} />
       {/if}
-    {/if}
-  </div>
-
-  <hr class="border-warm-gray-200" />
-
-  <div class="form-section">
-    <h2
-      class="text-3xl font-bold text-warm-gray-900 mb-4 cursor-pointer select-none flex items-center gap-2 hover:text-brand-primary transition"
-      onclick={() => uiStore.setFormVisible(!isFormVisible)}
-    >
-      {#if isFormVisible}
-        <span>🔽</span>
-      {:else}
-        <span>▶️</span>
-      {/if}
-      新增個案
-    </h2>
-
-    {#if isFormVisible}
-      <NewCaseForm
-        onCaseAdded={() => {
-          loadCases();
-          notifyCasesChanged();
-        }}
-      />
     {/if}
   </div>
 </main>
