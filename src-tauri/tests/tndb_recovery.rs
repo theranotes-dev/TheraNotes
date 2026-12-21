@@ -12,7 +12,7 @@ use std::time::Duration;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use theranotes_lib::tndb::header::HEADER_SIZE;
-use theranotes_lib::tndb::recovery::{self, ChangeStep, RecoveryError};
+use theranotes_lib::tndb::recovery::{self, ChangeStep, Health, RecoveryError};
 use theranotes_lib::tndb::{self, vfs};
 
 // ---------- 共用工具 ----------
@@ -232,9 +232,10 @@ fn reissuing_needs_the_password_and_retires_the_old_code() {
     let first = recovery::issue(&conn, &password).unwrap();
     let second = recovery::issue(&conn, &password).unwrap();
     assert_ne!(first, second);
-    // 只留一筆還原資料
+    // 兩個槽存同一份還原資料，各有驗證標記
     let header = vfs::read_header(&conn).unwrap();
-    assert_eq!(header.slots.iter().flatten().count(), 1);
+    assert!(header.slots[0].is_some() && header.slots[0] == header.slots[1]);
+    assert!(header.tags[0].is_some() && header.tags[0] == header.tags[1]);
     drop(conn);
 
     assert!(is_wrong_code(recovery::verify_code(&path, &first)));
@@ -250,15 +251,8 @@ fn changing_the_password_reissues_the_code() {
     let old_code = recovery::issue(&conn, &old_password).unwrap();
     let new_code = recovery::change_password(&conn, &new_pw).unwrap();
     assert_eq!(count(&conn), 50);
-    assert_eq!(
-        vfs::read_header(&conn)
-            .unwrap()
-            .slots
-            .iter()
-            .flatten()
-            .count(),
-        1
-    );
+    let header = vfs::read_header(&conn).unwrap();
+    assert!(header.slots[0].is_some() && header.slots[0] == header.slots[1]);
     drop(conn);
 
     assert!(tndb::open(&path, &old_password).is_err());
@@ -334,13 +328,13 @@ fn damaged_recovery_data_never_blocks_the_password() {
     drop(conn);
     recovery::verify_code(&tampered, &reissued).unwrap();
 
-    // 更新還原資料時寫到一半中斷（只寫壞空的那一槽）：原有的還原資料仍有效
-    let torn = dir.path().join("torn.tndb");
-    std::fs::copy(&path, &torn).unwrap();
-    let (header, _) = recovery::read_header_file(&torn).unwrap();
-    let empty_slot_at = if header.slots[0].is_none() { 256 } else { 2176 };
-    poke(&torn, empty_slot_at, &[0x5A; 700]);
-    recovery::verify_code(&torn, &code).unwrap();
+    // 更新還原資料時寫到一半中斷（只寫壞其中一槽）：另一槽的還原資料仍有效
+    for (index, slot_at) in [256u64, 2176].into_iter().enumerate() {
+        let torn = dir.path().join(format!("torn{index}.tndb"));
+        std::fs::copy(&path, &torn).unwrap();
+        poke(&torn, slot_at, &[0x5A; 700]);
+        recovery::verify_code(&torn, &code).unwrap();
+    }
 
     // 識別字串損毀：還原碼與密碼都拒絕，檔案不被改動
     let magic = dir.path().join("magic.tndb");
@@ -431,6 +425,191 @@ fn recovery_data_is_bound_to_its_database() {
         &new_password()
     )));
     assert!(tndb::open(&b, &password).is_ok());
+}
+
+// ---------- 登入後比對並重建 ----------
+
+/// 以密碼開啟並執行登入後的檢查
+fn login_check(path: &Path, password: &str) -> (Connection, Result<Health, RecoveryError>) {
+    let conn = tndb::open(path, password).unwrap();
+    let salt = recovery::db_salt(&conn).unwrap();
+    let key = recovery::derive_db_key(password, &salt);
+    let result = recovery::reconcile(&conn, &key);
+    (conn, result)
+}
+
+fn both_slots_match(conn: &Connection) -> bool {
+    let header = vfs::read_header(conn).unwrap();
+    header.slots[0].is_some()
+        && header.slots[0] == header.slots[1]
+        && header.tags[0].is_some()
+        && header.tags[0] == header.tags[1]
+}
+
+#[test]
+fn login_check_leaves_good_recovery_data_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.tndb");
+    let password = new_password();
+
+    // 沒發放過還原碼
+    let conn = make_db(&path, &password, 3);
+    drop(conn);
+    let (conn, result) = login_check(&path, &password);
+    assert_eq!(result.unwrap(), Health::NotIssued);
+
+    let code = recovery::issue(&conn, &password).unwrap();
+    drop(conn);
+    let before = file_hash(&path);
+    let (conn, result) = login_check(&path, &password);
+    assert_eq!(result.unwrap(), Health::Healthy);
+    drop(conn);
+    assert_eq!(file_hash(&path), before, "完好時不應改動檔案");
+    recovery::verify_code(&path, &code).unwrap();
+}
+
+#[test]
+fn login_check_rebuilds_a_damaged_slot_from_the_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.tndb");
+    let password = new_password();
+    let conn = make_db(&path, &password, 3);
+    let code = recovery::issue(&conn, &password).unwrap();
+    drop(conn);
+    let good = head(&path);
+
+    // 內容損壞、驗證標記被改、整個槽被清空，三種情況、兩個槽各試一次
+    let slot_starts = [256u64, 2176];
+    for (index, start) in slot_starts.into_iter().enumerate() {
+        let damages: [(u64, Vec<u8>); 3] = [
+            (start + 40, vec![0xFF; 8]),
+            (start + 1920 - 16, vec![0xA5; 16]),
+            (start, vec![0u8; 1920]),
+        ];
+        for (case, (at, bytes)) in damages.into_iter().enumerate() {
+            let copy = dir.path().join(format!("c{index}-{case}.tndb"));
+            std::fs::copy(&path, &copy).unwrap();
+            poke(&copy, at, &bytes);
+            assert_ne!(head(&copy), good);
+
+            let (conn, result) = login_check(&copy, &password);
+            assert_eq!(result.unwrap(), Health::Repaired, "槽 {index} 情況 {case}");
+            assert!(both_slots_match(&conn));
+            assert_healthy(&conn);
+            assert_eq!(count(&conn), 3);
+            drop(conn);
+            assert_eq!(head(&copy), good, "補回後應與原本的檔頭完全相同");
+            recovery::verify_code(&copy, &code).unwrap();
+
+            // 再檢查一次就是完好的
+            let (_conn, result) = login_check(&copy, &password);
+            assert_eq!(result.unwrap(), Health::Healthy);
+        }
+    }
+}
+
+#[test]
+fn login_check_cleans_up_after_an_interrupted_password_change() {
+    let dir = tempfile::tempdir().unwrap();
+    for (index, step) in [ChangeStep::WriteNew, ChangeStep::Rekey]
+        .into_iter()
+        .enumerate()
+    {
+        let path = dir.path().join(format!("s{index}.tndb"));
+        let (old_password, new_pw) = (new_password(), new_password());
+        let conn = make_db(&path, &old_password, 2);
+        let old_code = recovery::issue(&conn, &old_password).unwrap();
+        let new_code = recovery::generate_code().unwrap();
+        recovery::change_password_steps(&conn, &new_pw, &new_code, step).unwrap();
+        drop(conn); // 模擬在這一步之後中斷
+
+        let (current, good, stale) = if step == ChangeStep::WriteNew {
+            (&old_password, &old_code, &new_code)
+        } else {
+            (&new_pw, &new_code, &old_code)
+        };
+        let (conn, result) = login_check(&path, current);
+        assert_eq!(result.unwrap(), Health::Repaired, "{step:?}");
+        // 只留下對應目前密碼的那一份
+        assert!(both_slots_match(&conn), "{step:?}");
+        assert_eq!(count(&conn), 2);
+        drop(conn);
+        recovery::verify_code(&path, good).unwrap();
+        assert!(
+            is_wrong_code(recovery::verify_code(&path, stale)),
+            "{step:?}"
+        );
+    }
+}
+
+#[test]
+fn login_check_reports_lost_recovery_data_and_allows_reissue() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.tndb");
+    let password = new_password();
+    let conn = make_db(&path, &password, 3);
+    let code = recovery::issue(&conn, &password).unwrap();
+    drop(conn);
+
+    // 兩個槽都被改過
+    for at in [300u64, 2200] {
+        poke(&path, at, &[0xFF; 8]);
+    }
+    let (conn, result) = login_check(&path, &password);
+    assert_eq!(result.unwrap(), Health::Lost);
+    assert!(!recovery::has_recovery_data(&conn).unwrap());
+    assert_healthy(&conn);
+    assert_eq!(count(&conn), 3);
+
+    let reissued = recovery::issue(&conn, &password).unwrap();
+    drop(conn);
+    assert!(is_wrong_code(recovery::verify_code(&path, &code)));
+    recovery::verify_code(&path, &reissued).unwrap();
+    let (_conn, result) = login_check(&path, &password);
+    assert_eq!(result.unwrap(), Health::Healthy);
+}
+
+#[test]
+fn login_check_rejects_recovery_data_planted_from_another_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.tndb");
+    let password = new_password();
+    let conn = make_db(&path, &password, 3);
+    recovery::issue(&conn, &password).unwrap();
+
+    // 別人用自己的金鑰與還原碼做出格式正確的還原資料（含標記的位置填入任意值），換進檔頭
+    let salt = recovery::db_salt(&conn).unwrap();
+    let other_key = recovery::derive_db_key(&new_password(), &salt);
+    let planted_code = recovery::generate_code().unwrap();
+    let mut header = vfs::read_header(&conn).unwrap();
+    let planted = recovery::seal(&planted_code, &other_key, &salt).unwrap();
+    header.slots = [Some(planted.clone()), Some(planted)];
+    vfs::write_header(&conn, &header).unwrap();
+    drop(conn);
+
+    let (conn, result) = login_check(&path, &password);
+    assert_eq!(result.unwrap(), Health::Lost);
+    assert!(!recovery::has_recovery_data(&conn).unwrap());
+}
+
+#[test]
+fn login_check_with_the_wrong_key_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.tndb");
+    let password = new_password();
+    let conn = make_db(&path, &password, 3);
+    let code = recovery::issue(&conn, &password).unwrap();
+    let before = vfs::read_header(&conn).unwrap();
+
+    let salt = recovery::db_salt(&conn).unwrap();
+    let wrong_key = recovery::derive_db_key(&new_password(), &salt);
+    assert!(matches!(
+        recovery::reconcile(&conn, &wrong_key),
+        Err(RecoveryError::WrongPassword)
+    ));
+    assert_eq!(vfs::read_header(&conn).unwrap(), before);
+    drop(conn);
+    recovery::verify_code(&path, &code).unwrap();
 }
 
 // ---------- 強制結束 ----------
