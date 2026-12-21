@@ -6,6 +6,8 @@ pub mod attachments;
 pub mod drafts;
 // 密碼與還原碼的日期紀錄、還原碼檔案的預設儲存位置
 pub mod security;
+// 今日頁的資料查詢與待補紀錄的隱藏
+pub mod today;
 // 宣告 migrations 模組供 lib 使用
 pub mod migrations;
 // .tndb 單一檔案資料庫格式（2.0）

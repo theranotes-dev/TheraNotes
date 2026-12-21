@@ -1,0 +1,373 @@
+// 今日頁的排程推算：由個案的固定時段與行事曆上的調整，算出某一天有哪些晤談、
+// 哪些紀錄待補、這一週共有幾場。只做計算，不讀資料、不碰畫面，方便測試。
+//
+// 行事曆的調整沿用 1.x 的資料：appointments 資料表裡，一位個案一週一筆。
+// status 是 cancelled 表示該週請假；scheduled 表示該週改到這一天這個時間
+// （固定時段的個案是改期，不固定時段的個案是當週排定的時間）。
+// 隔週的固定時段（#71）尚未實作，目前一律視為每週。
+
+import type { Appointment, Case } from '#lib/types.ts';
+
+/** 晤談預設的長度（分鐘），與 1.x 行事曆一致 */
+export const DEFAULT_DURATION = 50;
+/** 「隱藏」待補紀錄的時間（小時） */
+export const HIDE_HOURS = 12;
+
+const INACTIVE_STATUSES = new Set(['結案', '取消', '轉介']);
+
+export type Occurrence = {
+  caseId: number;
+  /** YYYY-MM-DD */
+  date: string;
+  /** HH:MM */
+  time: string;
+  duration: number;
+  /** 是否由固定時段改到別的時間 */
+  moved: boolean;
+};
+
+export type WeekPlan = {
+  occurrences: Occurrence[];
+  /** 這一週請假的場數 */
+  leaves: number;
+};
+
+export type SessionRef = {
+  id: number;
+  case_id: number;
+  session_date: string;
+  session_time: string | null;
+};
+
+export type Dismissal = {
+  case_id: number;
+  session_date: string;
+  /** 本地時間 YYYY-MM-DDTHH:MM；null 表示一直隱藏 */
+  hidden_until: string | null;
+};
+
+export type TodayData = {
+  sessions: SessionRef[];
+  counts_before_today: { case_id: number; count: number }[];
+  dismissals: Dismissal[];
+};
+
+export type SlotState = 'done' | 'pending' | 'hidden' | 'next' | 'later';
+
+export type Slot = {
+  caseId: number;
+  name: string;
+  clientId: string;
+  time: string;
+  /**
+   * done：已有紀錄。pending：已結束、紀錄待補。hidden：已結束、待補的提醒被隱藏。
+   * next：下一場（或進行中）。later：更晚的場次。
+   */
+  state: SlotState;
+  /** 距離開始還有幾分鐘；0 或負數表示已經開始（只有 next 會用到） */
+  minutesUntil: number;
+  /** 危機程度為中或高時才有 */
+  risk: '中' | '高' | null;
+  /** 第幾次晤談 */
+  number: number;
+  location: string | null;
+};
+
+export type PendingItem = {
+  caseId: number;
+  name: string;
+  date: string;
+  time: string;
+  risk: '中' | '高' | null;
+};
+
+export type TodayModel = {
+  /** 今天，YYYY-MM-DD */
+  date: string;
+  slots: Slot[];
+  /** 今天已結束（或已有紀錄）的場數 */
+  doneCount: number;
+  /** 上週與本週已結束、還沒有紀錄的晤談，新的在前 */
+  pending: PendingItem[];
+  week: {
+    /** 週一到週日各有幾場 */
+    perDay: number[];
+    /** 今天是這一週的第幾天（0 是週一） */
+    todayIndex: number;
+    /** 含請假的總場數 */
+    total: number;
+    leaves: number;
+    moved: number;
+  };
+  /** 今天之後最近的一場（今天沒有晤談時顯示） */
+  next: { caseId: number; name: string; date: string; time: string } | null;
+};
+
+/** 本地時間的 YYYY-MM-DD */
+export function toYmd(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** 本地時間的 YYYY-MM-DDTHH:MM，可以直接用字串比較先後 */
+export function toLocalStamp(date: Date): string {
+  const h = String(date.getHours()).padStart(2, '0');
+  const min = String(date.getMinutes()).padStart(2, '0');
+  return `${toYmd(date)}T${h}:${min}`;
+}
+
+export function addDays(date: Date, days: number): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+}
+
+/** 該日期所在那一週的週一（一週從週一開始） */
+export function mondayOf(date: Date): Date {
+  const weekday = date.getDay() || 7;
+  return addDays(date, 1 - weekday);
+}
+
+function parseYmd(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+/** 「HH:MM」換成從零點起算的分鐘數；格式不對時回傳 null */
+export function minutesOfDay(time: string | null | undefined): number | null {
+  const match = /^(\d{1,2}):(\d{2})/.exec(time ?? '');
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  return hours < 24 && minutes < 60 ? hours * 60 + minutes : null;
+}
+
+function normalizeTime(time: string): string {
+  const minutes = minutesOfDay(time);
+  if (minutes === null) return time;
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
+export function isActiveCase(item: Case): boolean {
+  return !INACTIVE_STATUSES.has(item.case_status);
+}
+
+function hasFixedSlot(item: Case): boolean {
+  return (
+    !item.is_flexible_time &&
+    !!item.recurr_day_of_week &&
+    minutesOfDay(item.recurr_start_time) !== null
+  );
+}
+
+/**
+ * 算出某一週（由週一指定）實際會進行的晤談。
+ * appointments 可以包含其他週的資料，這裡只取這一週的。
+ */
+export function planWeek(cases: Case[], appointments: Appointment[], monday: Date): WeekPlan {
+  const first = toYmd(monday);
+  const last = toYmd(addDays(monday, 6));
+
+  // 一位個案一週一筆調整；同一週有多筆時以後面的為準（與 1.x 行事曆相同）
+  const adjustments = new Map<number, Appointment>();
+  for (const appointment of appointments) {
+    if (appointment.appointment_date < first || appointment.appointment_date > last) continue;
+    if (appointment.status === 'cancelled') {
+      adjustments.set(appointment.case_id, appointment);
+    } else if (appointment.status === 'scheduled') {
+      const fromFixedSlot = /從週(\d+) (\d{2}:\d{2})/.test(appointment.notes ?? '');
+      // 固定時段的改期要帶有原時段的註記；不固定時段的排定則不需要
+      if (!appointment.is_from_recurring || fromFixedSlot) {
+        adjustments.set(appointment.case_id, appointment);
+      }
+    }
+  }
+
+  const occurrences: Occurrence[] = [];
+  let leaves = 0;
+  for (const item of cases) {
+    if (!isActiveCase(item)) continue;
+    const adjustment = adjustments.get(item.id);
+    if (adjustment?.status === 'cancelled') {
+      leaves += 1;
+      continue;
+    }
+    if (adjustment && minutesOfDay(adjustment.appointment_time) !== null) {
+      const time = normalizeTime(adjustment.appointment_time);
+      const originalDate = hasFixedSlot(item)
+        ? toYmd(addDays(monday, (item.recurr_day_of_week ?? 1) - 1))
+        : null;
+      const originalTime = hasFixedSlot(item) ? normalizeTime(item.recurr_start_time ?? '') : null;
+      occurrences.push({
+        caseId: item.id,
+        date: adjustment.appointment_date,
+        time,
+        duration: adjustment.duration > 0 ? adjustment.duration : DEFAULT_DURATION,
+        moved:
+          originalDate !== null &&
+          (originalDate !== adjustment.appointment_date || originalTime !== time)
+      });
+      continue;
+    }
+    if (hasFixedSlot(item)) {
+      occurrences.push({
+        caseId: item.id,
+        date: toYmd(addDays(monday, (item.recurr_day_of_week ?? 1) - 1)),
+        time: normalizeTime(item.recurr_start_time ?? ''),
+        duration: DEFAULT_DURATION,
+        moved: false
+      });
+    }
+  }
+
+  occurrences.sort(
+    (a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.caseId - b.caseId
+  );
+  return { occurrences, leaves };
+}
+
+function riskOf(item: Case): '中' | '高' | null {
+  return item.risk_level === '中' || item.risk_level === '高' ? item.risk_level : null;
+}
+
+/** 這一場是否已經結束 */
+function hasEnded(occurrence: Occurrence, now: Date): boolean {
+  const day = parseYmd(occurrence.date);
+  const start = minutesOfDay(occurrence.time);
+  if (!day || start === null) return false;
+  const end = new Date(day.getTime());
+  end.setMinutes(start + occurrence.duration);
+  return now.getTime() >= end.getTime();
+}
+
+/** 今日頁要讀取的日期範圍：上週一到兩週後的週日 */
+export function todayRange(now: Date): { from: string; to: string; today: string } {
+  const monday = mondayOf(now);
+  return { from: toYmd(addDays(monday, -7)), to: toYmd(addDays(monday, 20)), today: toYmd(now) };
+}
+
+export function buildToday(input: {
+  cases: Case[];
+  appointments: Appointment[];
+  data: TodayData;
+  now: Date;
+}): TodayModel {
+  const { cases, appointments, data, now } = input;
+  const today = toYmd(now);
+  const nowStamp = toLocalStamp(now);
+  const monday = mondayOf(now);
+  const byId = new Map(cases.map((item) => [item.id, item]));
+
+  const recorded = new Set(data.sessions.map((s) => `${s.case_id}|${s.session_date}`));
+  const hidden = new Set(
+    data.dismissals
+      .filter((d) => d.hidden_until === null || d.hidden_until > nowStamp)
+      .map((d) => `${d.case_id}|${d.session_date}`)
+  );
+  const countsBefore = new Map(data.counts_before_today.map((c) => [c.case_id, c.count]));
+
+  const lastWeek = planWeek(cases, appointments, addDays(monday, -7));
+  const thisWeek = planWeek(cases, appointments, monday);
+  const upcoming = [
+    ...thisWeek.occurrences,
+    ...planWeek(cases, appointments, addDays(monday, 7)).occurrences,
+    ...planWeek(cases, appointments, addDays(monday, 14)).occurrences
+  ];
+
+  // 今天的場次
+  let nextTaken = false;
+  let doneCount = 0;
+  const slots: Slot[] = [];
+  for (const occurrence of thisWeek.occurrences) {
+    if (occurrence.date !== today) continue;
+    const item = byId.get(occurrence.caseId);
+    if (!item) continue;
+    const key = `${occurrence.caseId}|${occurrence.date}`;
+    const ended = hasEnded(occurrence, now);
+    let state: SlotState;
+    if (recorded.has(key)) state = 'done';
+    else if (ended) state = hidden.has(key) ? 'hidden' : 'pending';
+    else if (!nextTaken) {
+      state = 'next';
+      nextTaken = true;
+    } else state = 'later';
+    if (ended || state === 'done') doneCount += 1;
+    const start = minutesOfDay(occurrence.time) ?? 0;
+    slots.push({
+      caseId: item.id,
+      name: item.name,
+      clientId: item.client_id,
+      time: occurrence.time,
+      state,
+      minutesUntil: start - (now.getHours() * 60 + now.getMinutes()),
+      risk: riskOf(item),
+      number: (countsBefore.get(item.id) ?? 0) + 1,
+      location: item.counseling_location?.trim() || null
+    });
+  }
+
+  // 待補紀錄：上週與本週已結束、沒有紀錄、沒有被隱藏的場次
+  const pending: PendingItem[] = [];
+  for (const occurrence of [...lastWeek.occurrences, ...thisWeek.occurrences]) {
+    const item = byId.get(occurrence.caseId);
+    if (!item || !hasEnded(occurrence, now)) continue;
+    const key = `${occurrence.caseId}|${occurrence.date}`;
+    if (recorded.has(key) || hidden.has(key)) continue;
+    // 開案日之前的時段不算
+    if (item.case_open_date && occurrence.date < item.case_open_date) continue;
+    pending.push({
+      caseId: item.id,
+      name: item.name,
+      date: occurrence.date,
+      time: occurrence.time,
+      risk: riskOf(item)
+    });
+  }
+  pending.sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
+
+  // 本週
+  const perDay = Array.from({ length: 7 }, () => 0);
+  for (const occurrence of thisWeek.occurrences) {
+    const day = parseYmd(occurrence.date);
+    if (!day) continue;
+    perDay[(day.getDay() || 7) - 1] += 1;
+  }
+
+  const nextOccurrence = upcoming.find((occurrence) => occurrence.date > today);
+  const nextCase = nextOccurrence ? byId.get(nextOccurrence.caseId) : undefined;
+
+  return {
+    date: today,
+    slots,
+    doneCount,
+    pending,
+    week: {
+      perDay,
+      todayIndex: (now.getDay() || 7) - 1,
+      total: thisWeek.occurrences.length + thisWeek.leaves,
+      leaves: thisWeek.leaves,
+      moved: thisWeek.occurrences.filter((occurrence) => occurrence.moved).length
+    },
+    next:
+      nextOccurrence && nextCase
+        ? {
+            caseId: nextCase.id,
+            name: nextCase.name,
+            date: nextOccurrence.date,
+            time: nextOccurrence.time
+          }
+        : null
+  };
+}
+
+/**
+ * 把紀錄內容整理成一段摘要：去掉只有標題、沒有內容的行（例如範本裡的「評估：」），其餘接成一段。
+ */
+export function excerpt(text: string | null | undefined): string {
+  return (text ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !/[：:]$/.test(line))
+    .join(' ');
+}
