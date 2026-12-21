@@ -39,7 +39,7 @@
   "auth.login.password": "Database password",
   "auth.login.submit": "Unlock database",
   "auth.login.unlocking": "Unlocking the database",
-  "auth.login.forgot": "Forgot password? Use the recovery code",
+  "auth.login.forgot": "Forgot password?",
   "auth.login.wrongPassword": "Incorrect password. Please try again.",
   "auth.login.failed": "Could not open the database: {detail}",
   "auth.location": "Database location",

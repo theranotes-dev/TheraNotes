@@ -5,7 +5,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 vi.mock('@tauri-apps/api/app', () => ({ getVersion: async () => '2.0.0' }));
-vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
+const open = vi.fn();
+vi.mock('@tauri-apps/plugin-dialog', () => ({
+  open: (...args: unknown[]) => open(...args),
+  save: vi.fn()
+}));
 
 import { isAuthenticated } from '#lib/stores/authStore.ts';
 import AuthScreen from './AuthScreen.svelte';
@@ -97,7 +101,7 @@ describe('登入', () => {
     render(AuthScreen);
 
     expect(await screen.findByText('/data/TheraNotes.tndb')).toBeInTheDocument();
-    expect(screen.queryByText('忘記密碼　使用還原碼')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '忘記密碼' })).not.toBeInTheDocument();
   });
 
   it('還沒有還原碼的資料庫，登入後先發放並要求保存，勾選後才能進入', async () => {
@@ -151,7 +155,7 @@ describe('找不到資料庫', () => {
 describe('以還原碼重設密碼', () => {
   async function openRecovery() {
     render(AuthScreen);
-    await fireEvent.click(await screen.findByRole('button', { name: '忘記密碼　使用還原碼' }));
+    await fireEvent.click(await screen.findByRole('button', { name: '忘記密碼' }));
     expect(screen.getByText('步驟 1 / 2')).toBeInTheDocument();
   }
 
@@ -244,5 +248,22 @@ describe('首次設定', () => {
     await fireEvent.click(screen.getByRole('button', { name: '繼續' }));
 
     expect(await screen.findByLabelText('資料庫密碼')).toBeInTheDocument();
+  });
+
+  it('選擇現有資料庫時，檔案選擇器從建議的本機資料夾開始', async () => {
+    backend.firstRun = true;
+    open.mockReset();
+    open.mockResolvedValue(null);
+    render(AuthScreen);
+
+    await fireEvent.click(await screen.findByLabelText(/使用現有資料庫/));
+    await fireEvent.click(screen.getByRole('button', { name: '繼續' }));
+    await fireEvent.click(await screen.findByRole('button', { name: '選擇資料庫位置' }));
+
+    await waitFor(() =>
+      expect(open).toHaveBeenCalledWith(
+        expect.objectContaining({ directory: false, defaultPath: '/data' })
+      )
+    );
   });
 });

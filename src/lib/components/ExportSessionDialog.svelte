@@ -314,9 +314,6 @@
               <span class="text-sm text-warm-gray-800">純文字 (TXT)</span>
             </label>
           </div>
-          <p class="text-xs text-warm-gray-500 mt-2">
-            ℹ️ 現階段PDF匯出效果不佳，建議優先使用 Word 或 TXT 格式
-          </p>
         </div>
       </div>
 

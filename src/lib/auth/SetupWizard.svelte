@@ -70,8 +70,12 @@
     }
   });
 
+  // 檔案選擇器一開始就停在建議的本機資料夾。這個資料夾在 macOS 是隱藏的，
+  // 不直接帶過去的話，存在裡面的資料庫很難自己找到。
+  let pickerStart = $derived(localDir || undefined);
+
   async function chooseCustomDir() {
-    const selected = await open({ directory: true, multiple: false });
+    const selected = await open({ directory: true, multiple: false, defaultPath: pickerStart });
     if (typeof selected === 'string') {
       customDir = selected;
       place = 'custom';
@@ -85,6 +89,7 @@
     const selected = await open({
       directory: false,
       multiple: false,
+      defaultPath: pickerStart,
       filters: [{ name: 'TheraNotes', extensions: ['tndb', 'db'] }]
     });
     if (typeof selected === 'string') existingFile = selected;
