@@ -12,7 +12,7 @@ use theranotes_lib::tndb::convert as dbfile;
 use theranotes_lib::tndb::recovery;
 
 mod docx;
-mod migrations;
+use theranotes_lib::migrations;
 mod pdf;
 
 // --- v2.1 資料結構定義 (新增 case_status，v7 新增大量欄位) ---
