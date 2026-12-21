@@ -21,17 +21,16 @@ export const caseOverviewSteps: TourStep[] = [
   {
     title: '個案標籤',
     description:
-      '點擊標籤可以快速篩選相關個案。您可以在個案資料中使用 # 符號來建立標籤（例如：#大學生 #高風險）。',
-    selector: '.hash-tag-container',
+      '您可以在個案資料中使用 # 符號來建立標籤（例如：#大學生 #高風險），之後在搜尋框輸入 #標籤 就能找到相關個案。',
+    selector: '#case-search',
     placement: 'bottom'
   },
   {
     title: '新增個案',
     description:
-      '點擊這裡展開表單，新增您的第一個個案。系統會自動儲存您填寫的內容，不用擔心意外關閉。按 Ctrl+S 可以快速儲存表單。',
-    selector: '.form-section > h2',
-    placement: 'bottom',
-    highlightClass: 'tour-inline-highlight'
+      '點擊這裡開啟表單，新增您的第一個個案。系統會自動儲存您填寫的內容，不用擔心意外關閉。按 Ctrl+S 可以快速儲存表單。',
+    selector: '[data-tour="new-case"]',
+    placement: 'bottom'
   },
   {
     title: '系統設定',
