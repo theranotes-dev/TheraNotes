@@ -7,6 +7,7 @@
 //! - [`vfs`]：跳過檔頭的 SQLite 讀寫層，以及在資料庫開啟期間讀寫檔頭的方法。
 //! - [`recovery`]：還原碼，以及存放在檔頭的還原資料。
 //! - [`convert`]：舊版 `.db` 的升級、匯出為 `.db`，以及資料庫檔的定位。
+//! - [`maintenance`]：背景自動整理（漸進式回收空間）。
 //!
 //! 這個格式一旦隨正式版發布就不能更動既有欄位的意義。要擴充時請提高
 //! [`header::FORMAT_VERSION`]，並保留讀取舊版本的能力。
@@ -14,6 +15,8 @@ pub mod convert;
 pub mod header;
 pub mod recovery;
 pub mod vfs;
+// 放在最後，避免與同時進行的其他變更改到同一行
+pub mod maintenance;
 
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
