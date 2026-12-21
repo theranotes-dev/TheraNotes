@@ -4,6 +4,8 @@ pub mod backups;
 pub mod attachments;
 // 表單草稿存入加密資料庫
 pub mod drafts;
+// 密碼與還原碼的日期紀錄、還原碼檔案的預設儲存位置
+pub mod security;
 // 宣告 migrations 模組供 lib 使用
 pub mod migrations;
 // .tndb 單一檔案資料庫格式（2.0）

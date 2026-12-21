@@ -21,6 +21,24 @@ _English summary at the end._
 - 網址參數的檢查（個案編號只接受正整數、設定分類只接受已有的分類）在 `src/params.ts`。
 - 「今日」完成前，開啟程式會先到個案頁，和 1.x 一樣（`AppShell.svelte`）。
 
+## 登入前的畫面（`src/lib/auth/`）
+
+還沒解鎖資料庫時，`+layout.svelte` 顯示 `AuthScreen.svelte`，由它決定要顯示哪一個畫面：
+
+| 畫面 | 元件 | 畫布 |
+| --- | --- | --- |
+| 首次設定（歡迎、資料庫位置、設定密碼） | `SetupWizard.svelte` | A20、A21、A22 |
+| 登入 | `LoginForm.svelte` | A8 |
+| 找不到資料庫 | `DatabaseNotFound.svelte` | A23 |
+| 以還原碼重設密碼 | `RecoverCodeStep.svelte`、`RecoverPasswordStep.svelte` | A30、A55、A48 |
+| 保存還原碼 | `SaveRecoveryCode.svelte` | A25、A31 |
+
+- 外框用 `AuthLayout.svelte`，共用的文字樣式在 `auth.css`。密碼欄位用 `PasswordField.svelte`（顯示／隱藏、強度條）。
+- 還原碼本體（複製、下載文字檔、列印、勾選已保存）是 `RecoveryCodePanel.svelte`，設定頁的修改密碼與重新產生還原碼對話框（`src/lib/components/settings/`）也用它。
+- 還原碼只在發放當下顯示一次，前端不保存。複製後由後端在 60 秒後清除剪貼簿（仍是還原碼時才清）；下載文字檔的預設位置由後端決定，會避開資料庫所在的資料夾。
+- 還沒有還原碼的資料庫（例如由 1.6.x 升級的）在登入後會先發放一組，保存後才進入程式。
+- 後端以代碼回報可預期的錯誤（`WRONG_PASSWORD`、`RECOVERY_CODE_INCORRECT`、`DB_FILE_NOT_FOUND`、`UPGRADE_CONFIRMATION_REQUIRED`），文字由前端依語言顯示。
+
 ## 樣式
 
 - `src/lib/design/tokens.css`、`src/lib/design/theranotes.css` 從設計系統整份複製，**請勿手改**。設計系統更新時整份覆蓋；`theranotes.css` 要再拿掉開頭載入 Google Fonts 的 `@import`（程式的內容安全政策不允許連外，字型改用系統內建的中文字型）。這兩個檔案不經 Prettier 排版，保持與設計系統一致。
@@ -72,6 +90,7 @@ _English summary at the end._
 
 - After sign-in, `src/routes/+layout.svelte` wraps every page in `AppShell` (sidebar on the left, the page on the right). Pages are chosen from the part of the URL after `#` (SvelteKit hash routing), so Tauri only serves `index.html`.
 - Routes: `#/` Today, `#/cases`, `#/cases/<id>`, `#/calendar`, `#/settings/<general|form|backup>`. Most of them still show the 1.x screens until the screen issues (#66 to #75) replace them. Until Today (#66) is built, the app opens on the client list as 1.x did.
+- Before sign-in, `src/lib/auth/AuthScreen.svelte` shows first-run setup, sign-in, database-not-found, password reset by recovery code, and the save-recovery-code screen. The recovery code is shown once and never stored by the frontend; the clipboard is cleared 60 seconds after copying, and the text-file download never defaults to the database folder.
 - Build links with `resolve()` from `$app/paths` (lint enforces it), and navigate from code with the helpers in `src/lib/navigation.ts`. Route parameter matchers live in `src/params.ts`.
 - `src/lib/design/` is copied verbatim from the TheraNotes design system. Do not edit it by hand; overwrite it when the design system changes and drop the Google Fonts `@import` from `theranotes.css` (the content security policy blocks remote fonts). Prettier skips this folder.
 - New screens use the design system's `tn-` classes and token variables, with layout in the component's own `<style>`. Tailwind stays only for the 1.x screens and will be removed once they are all replaced.

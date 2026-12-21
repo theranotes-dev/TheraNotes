@@ -10,6 +10,7 @@
   import GeneralSettings from '#lib/components/settings/GeneralSettings.svelte';
   import FormSettings from '#lib/components/settings/FormSettings.svelte';
   import BackupSettings from '#lib/components/settings/BackupSettings.svelte';
+  import PasswordSection from '#lib/components/settings/PasswordSection.svelte';
 
   let section = $derived((page.params.section ?? 'general') as SettingsSection);
 
@@ -49,6 +50,7 @@
         <FormSettings />
       {:else}
         <BackupSettings />
+        <PasswordSection />
       {/if}
     </div>
   </div>

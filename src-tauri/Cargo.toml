@@ -31,6 +31,8 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 rusqlite = { version = "0.44.0", default-features = false, features = ["blob", "bundled-sqlcipher", "cache"] }
 tauri-plugin-dialog = "~2.9"
+# 只用 Rust 端的 API（複製還原碼後定時清除剪貼簿），沒有對應的 npm 套件
+tauri-plugin-clipboard-manager = "~2.5"
 chrono = "0.4"
 typst = "0.15.1"
 typst-pdf = "0.15.1"

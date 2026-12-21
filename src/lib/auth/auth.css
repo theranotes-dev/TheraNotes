@@ -1,0 +1,71 @@
+/*
+  登入、首次設定與還原碼畫面共用的文字樣式（畫布 A8、A20 至 A25、A30、A31、A48）。
+  畫布用的 .t2、.cap、.mono 是畫布自己的輔助樣式，沒有放進設計系統，這裡照樣補上。
+*/
+.auth-title {
+  margin: 0;
+  font: var(--text-h2);
+}
+.auth-cap {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+.auth-over {
+  font: var(--text-overline);
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+.auth-mono {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--ink-muted);
+  word-break: break-all;
+}
+.auth-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.auth-head-center {
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.auth-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+  min-height: 40px;
+}
+.auth-actions .spacer {
+  flex: 1;
+}
+.auth-location {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.auth-location-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.auth-link {
+  height: 28px;
+  padding: 0 8px;
+}
+/* 表單欄位在面板內撐滿寬度（設計系統預設 320px） */
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.auth-form .tn-field {
+  width: auto;
+}
