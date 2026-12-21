@@ -3685,6 +3685,20 @@ fn delete_legacy_attachment_originals(
     Ok(removed)
 }
 
+/// 已移入資料庫、原檔仍留在資料庫資料夾的舊版附件數量（設定頁用來決定是否顯示清除按鈕）
+#[tauri::command]
+fn count_legacy_attachment_originals(
+    app_handle: AppHandle,
+    db_conn: State<DbConnection>,
+) -> Result<usize, String> {
+    let db_dir = current_db_dir(&app_handle)?;
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    attachments::legacy_originals(conn, &db_dir)
+        .map(|originals| originals.len())
+        .map_err(|e| e.to_string())
+}
+
 /// 使用者選擇保留舊版附件原檔：之後不再詢問
 #[tauri::command]
 fn keep_legacy_attachment_originals(db_conn: State<DbConnection>) -> Result<(), String> {
@@ -3805,7 +3819,8 @@ fn main() {
             upload_pasted_image,
             import_legacy_attachments,
             delete_legacy_attachment_originals,
-            keep_legacy_attachment_originals
+            keep_legacy_attachment_originals,
+            count_legacy_attachment_originals
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
