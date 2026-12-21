@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 use theranotes_lib::tndb::convert as dbfile;
 use theranotes_lib::tndb::recovery;
+use zeroize::Zeroizing;
 
 mod docx;
 mod migrations;
@@ -119,6 +120,8 @@ struct Appointment {
 
 pub struct DbPath(pub Mutex<PathBuf>);
 pub struct DbConnection(pub Mutex<Option<Connection>>);
+/// 登入後檢查還原資料的結果：unknown、not_issued、healthy、repaired、lost。
+pub struct RecoveryHealth(pub Mutex<&'static str>);
 
 // --- 設定檔結構 ---
 #[derive(Serialize, Deserialize, Clone)]
@@ -499,10 +502,13 @@ fn spawn_background_reclaim(app_handle: AppHandle) {
 #[tauri::command]
 fn unlock_database(
     password: String,
+    app_handle: AppHandle,
     db_path: State<DbPath>,
     db_conn: State<DbConnection>,
     create_if_not_exists: Option<bool>,
 ) -> Result<(), String> {
+    // 密碼用畢後從記憶體清除
+    let password = Zeroizing::new(password);
     let mut current_path = db_path.0.lock().unwrap().clone();
 
     // v1.6.x 的 .db：先升級成 .tndb（原檔保留不動），之後都使用 .tndb
@@ -527,7 +533,7 @@ fn unlock_database(
     }
 
     let conn = dbfile::open_file(&current_path).map_err(|e| e.to_string())?;
-    conn.pragma_update(None, "key", &password)
+    conn.pragma_update(None, "key", password.as_str())
         .map_err(|e| e.to_string())?;
     if !db_exists {
         // 新資料庫：漸進式回收必須在建立第一張資料表之前設定
@@ -568,10 +574,62 @@ fn unlock_database(
     migrations::run_migrations(&conn).map_err(|e| format!("資料庫遷移失敗: {}", e))?;
     println!("資料庫遷移檢查完成！");
 
+    // 已發放還原碼的資料庫：登入後在背景比對檔頭的還原資料
+    let recovery_salt = match recovery::needs_reconcile(&conn) {
+        Ok(true) => recovery::db_salt(&conn).ok(),
+        _ => None,
+    };
+
     *db_conn.0.lock().unwrap() = Some(conn);
     println!("資料庫連線已存入全域狀態。");
 
+    let health = app_handle.state::<RecoveryHealth>();
+    match recovery_salt {
+        Some(salt) => {
+            *health.0.lock().unwrap() = "unknown";
+            spawn_recovery_check(app_handle.clone(), password, salt);
+        }
+        None => *health.0.lock().unwrap() = "not_issued",
+    }
+
     Ok(())
+}
+
+/// 登入後在背景比對檔頭的還原資料，壞掉或過期的那一份用完好的補回。
+///
+/// 由密碼導出金鑰需要一點時間，所以不放在登入流程裡等；結果存進 [`RecoveryHealth`]。
+/// 失敗不影響使用，下次登入會再檢查。
+fn spawn_recovery_check(
+    app_handle: AppHandle,
+    password: Zeroizing<String>,
+    salt: recovery::DbSalt,
+) {
+    std::thread::spawn(move || {
+        let key = recovery::derive_db_key(&password, &salt);
+        drop(password);
+        let state = app_handle.state::<DbConnection>();
+        let guard = state.0.lock().unwrap();
+        let Some(conn) = guard.as_ref() else {
+            return;
+        };
+        let result = match recovery::reconcile(conn, &key) {
+            Ok(recovery::Health::NotIssued) => "not_issued",
+            Ok(recovery::Health::Healthy) => "healthy",
+            Ok(recovery::Health::Repaired) => {
+                println!("還原資料有一份損壞或過期，已用完好的一份補回。");
+                "repaired"
+            }
+            Ok(recovery::Health::Lost) => {
+                eprintln!("檔頭的還原資料無法使用，已清除；需要重新產生還原碼。");
+                "lost"
+            }
+            Err(e) => {
+                eprintln!("檢查還原資料失敗（不影響使用）: {}", e);
+                "unknown"
+            }
+        };
+        *app_handle.state::<RecoveryHealth>().0.lock().unwrap() = result;
+    });
 }
 
 #[tauri::command]
@@ -2979,11 +3037,14 @@ fn change_database_password(
     new_password: String,
     db_path: State<DbPath>,
     db_conn: State<DbConnection>,
+    recovery_health: State<RecoveryHealth>,
 ) -> Result<Option<String>, String> {
+    let old_password = Zeroizing::new(old_password);
+    let new_password = Zeroizing::new(new_password);
     // 1. 驗證舊密碼
     let current_path = db_path.0.lock().unwrap().clone();
     let conn = dbfile::open_file(&current_path).map_err(|e| e.to_string())?;
-    conn.pragma_update(None, "key", &old_password)
+    conn.pragma_update(None, "key", old_password.as_str())
         .map_err(|e| e.to_string())?;
 
     // 測試舊密碼是否正確
@@ -3009,7 +3070,7 @@ fn change_database_password(
                 .map_err(|e| format!("修改密碼失敗: {}", e))?,
         )
     } else {
-        conn.pragma_update(None, "rekey", &new_password)
+        conn.pragma_update(None, "rekey", new_password.as_str())
             .map_err(|e| format!("修改密碼失敗: {}", e))?;
         None
     };
@@ -3026,7 +3087,7 @@ fn change_database_password(
     // 4. 使用新密碼重新連線
     let new_conn = dbfile::open_file(&current_path).map_err(|e| e.to_string())?;
     new_conn
-        .pragma_update(None, "key", &new_password)
+        .pragma_update(None, "key", new_password.as_str())
         .map_err(|e| e.to_string())?;
 
     // 驗證新密碼
@@ -3040,6 +3101,9 @@ fn change_database_password(
         *conn_lock = Some(new_conn);
     }
 
+    if new_recovery_code.is_some() {
+        *recovery_health.0.lock().unwrap() = "healthy";
+    }
     Ok(new_recovery_code)
 }
 
@@ -3056,10 +3120,24 @@ fn has_recovery_code(db_conn: State<DbConnection>) -> Result<bool, String> {
 /// 產生（或重新產生）還原碼。需要輸入目前的密碼；舊的還原碼隨之失效。
 /// 還原碼只在這裡回傳一次，程式不會另外保存。
 #[tauri::command]
-fn issue_recovery_code(password: String, db_conn: State<DbConnection>) -> Result<String, String> {
+fn issue_recovery_code(
+    password: String,
+    db_conn: State<DbConnection>,
+    recovery_health: State<RecoveryHealth>,
+) -> Result<String, String> {
+    let password = Zeroizing::new(password);
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
-    recovery::issue(conn, &password).map_err(|e| e.to_string())
+    let code = recovery::issue(conn, &password).map_err(|e| e.to_string())?;
+    *recovery_health.0.lock().unwrap() = "healthy";
+    Ok(code)
+}
+
+/// 登入後檢查還原資料的結果，供介面決定是否提示重新產生還原碼。
+/// 回傳 unknown（尚未檢查完）、not_issued、healthy、repaired 或 lost。
+#[tauri::command]
+fn recovery_code_health(recovery_health: State<RecoveryHealth>) -> &'static str {
+    *recovery_health.0.lock().unwrap()
 }
 
 /// 忘記密碼的第一步：確認還原碼正確。不需要登入，也不會改動資料庫。
@@ -3069,6 +3147,7 @@ fn verify_recovery_code(code: String, db_path: State<DbPath>) -> Result<(), Stri
     if !current_path.exists() {
         return Err("DB_FILE_NOT_FOUND".to_string());
     }
+    let code = Zeroizing::new(code);
     recovery::verify_code(&current_path, &code).map_err(|e| e.to_string())
 }
 
@@ -3080,6 +3159,8 @@ fn reset_password_with_recovery_code(
     db_path: State<DbPath>,
     db_conn: State<DbConnection>,
 ) -> Result<String, String> {
+    let code = Zeroizing::new(code);
+    let new_password = Zeroizing::new(new_password);
     if new_password.chars().count() < 4 {
         return Err("密碼至少需要 4 個字元".to_string());
     }
@@ -3333,6 +3414,7 @@ fn main() {
 
             app.manage(DbPath(Mutex::new(db_path.clone())));
             app.manage(DbConnection(Mutex::new(None)));
+            app.manage(RecoveryHealth(Mutex::new("unknown")));
             spawn_background_reclaim(app.handle().clone());
 
             Ok(())
@@ -3369,6 +3451,7 @@ fn main() {
             reset_first_run,
             change_database_password,
             has_recovery_code,
+            recovery_code_health,
             issue_recovery_code,
             verify_recovery_code,
             reset_password_with_recovery_code,

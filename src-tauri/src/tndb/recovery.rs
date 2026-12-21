@@ -5,6 +5,9 @@
 //! 還原碼外洩時對方也拿不到密碼原文。加密時一併驗證資料庫的鹽，還原資料因此不能搬到
 //! 別的檔案使用。
 //!
+//! 兩個槽平時存同一份還原資料，各附一個以資料庫金鑰計算的驗證標記；登入後由
+//! [`reconcile`] 比對，壞掉或過期的那一槽用完好的補回。
+//!
 //! 還原資料的格式（固定 89 位元組）一旦隨正式版發布就不能更動；要改請用新的版本位元組。
 //!
 //! | 位移 | 長度 | 內容 |
@@ -13,7 +16,7 @@
 //! | 1 | 16 | 導出加密金鑰用的鹽 |
 //! | 17 | 24 | XChaCha20-Poly1305 的隨機數 |
 //! | 41 | 48 | 密文（32 位元組金鑰加上 16 位元組驗證碼） |
-use super::header::{Header, FORMAT_VERSION, HEADER_SIZE, MAGIC};
+use super::header::{Header, SlotTag, FORMAT_VERSION, HEADER_SIZE, MAGIC, TAG_SIZE};
 use super::vfs;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
@@ -231,20 +234,122 @@ pub fn has_recovery_data(conn: &Connection) -> Result<bool> {
     Ok(read_header(conn)?.slots.iter().any(Option::is_some))
 }
 
+/// 槽的驗證標記：以資料庫金鑰對「資料庫的鹽加上還原資料」計算，只有持有金鑰的一方算得出來。
+/// 登入後用它分辨哪一筆還原資料屬於目前的金鑰。
+fn slot_tag(key: &DbKey, db_salt: &DbSalt, blob: &[u8]) -> SlotTag {
+    let mut tag = [0u8; TAG_SIZE];
+    Hkdf::<Sha256>::new(Some(db_salt), key.as_slice())
+        .expand_multi_info(&[b"theranotes-tndb-slot-tag-v1", blob], &mut tag)
+        .expect("16 位元組在 HKDF-SHA256 的輸出上限內");
+    tag
+}
+
+/// 不因內容而提早結束的比較。
+fn same_tag(a: &SlotTag, b: &SlotTag) -> bool {
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// 要覆寫的槽：有空槽用空槽，否則用第二槽（兩槽平時存同一份，覆寫任一槽都留有另一份）。
+fn slot_to_overwrite(header: &Header) -> usize {
+    header.slots.iter().position(Option::is_none).unwrap_or(1)
+}
+
+/// 分兩次把新的還原資料寫進兩個槽，每次只更動一個槽：寫到一半中斷時，
+/// 另一個槽裡仍有一份完整的還原資料。
+fn write_both_slots(
+    conn: &Connection,
+    header: &mut Header,
+    blob: Vec<u8>,
+    tag: SlotTag,
+) -> Result<()> {
+    let first = slot_to_overwrite(header);
+    for index in [first, 1 - first] {
+        header.slots[index] = Some(blob.clone());
+        header.tags[index] = Some(tag);
+        write_header(conn, header)?;
+    }
+    Ok(())
+}
+
 /// 為目前的密碼發放新的還原碼（首次設定、升級後、重新產生時使用），回傳還原碼。
 /// 需要目前的密碼；舊的還原碼隨之失效。
 ///
-/// 先把新的還原資料寫進空槽，確定寫入後才清掉另一槽，中途中斷時舊的還原碼仍然有效。
+/// 先覆寫其中一槽，確定寫入後才覆寫另一槽，中途中斷時舊的還原碼仍然有效。
 pub fn issue(conn: &Connection, password: &str) -> Result<String> {
     let (key, salt) = verified_key(conn, password)?;
     let code = generate_code()?;
     let mut header = read_header(conn)?;
-    let free = usize::from(header.slots[0].is_some());
-    header.slots[free] = Some(seal(&code, &key, &salt)?);
-    write_header(conn, &header)?;
-    header.slots[1 - free] = None;
-    write_header(conn, &header)?;
+    let blob = seal(&code, &key, &salt)?;
+    let tag = slot_tag(&key, &salt, &blob);
+    write_both_slots(conn, &mut header, blob, tag)?;
     Ok(code)
+}
+
+/// 登入後檢查還原資料的結果。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Health {
+    /// 沒有發放過還原碼。
+    NotIssued,
+    /// 兩個槽都是屬於目前金鑰的同一份還原資料。
+    Healthy,
+    /// 有一個槽損壞、過期或被改過，已用完好的那一份補回。還原碼不變。
+    Repaired,
+    /// 檔頭裡的還原資料全部無法使用，已清除；原本的還原碼失效，需要重新發放。
+    Lost,
+}
+
+/// 登入後比對檔頭的還原資料，必要時重建。
+///
+/// `key` 是由登入密碼導出的資料庫金鑰（[`derive_db_key`]）。先確認它真的打得開這個資料庫，
+/// 打不開就不做任何更動並回傳 [`RecoveryError::WrongPassword`]。
+///
+/// 驗證標記相符的槽才算屬於目前的金鑰。修改密碼中斷後留下的另一把金鑰的還原資料、
+/// 損壞的槽、被換掉的內容都會被完好的那一份取代。沒有任何一槽可用時全部清除，
+/// 由呼叫端提示使用者重新發放還原碼。
+pub fn reconcile(conn: &Connection, key: &DbKey) -> Result<Health> {
+    let path = conn
+        .path()
+        .ok_or_else(|| RecoveryError::Header("沒有檔案路徑".into()))?
+        .to_string();
+    super::open_with_key(Path::new(&path), key).map_err(|_| RecoveryError::WrongPassword)?;
+    let salt = db_salt(conn)?;
+
+    let header = read_header(conn)?;
+    if header.slots.iter().all(Option::is_none) && header.damaged == [false, false] {
+        return Ok(Health::NotIssued);
+    }
+    let valid = (0..2).find(|&index| match (&header.slots[index], &header.tags[index]) {
+        (Some(blob), Some(tag)) => same_tag(&slot_tag(key, &salt, blob), tag),
+        _ => false,
+    });
+    let mut wanted = Header::new();
+    wanted.version = header.version;
+    let health = match valid {
+        Some(index) => {
+            wanted.slots = [header.slots[index].clone(), header.slots[index].clone()];
+            wanted.tags = [header.tags[index], header.tags[index]];
+            Health::Repaired
+        }
+        None => Health::Lost,
+    };
+    if wanted == header {
+        return Ok(Health::Healthy);
+    }
+    // 一次只更動一個槽，先補壞掉的那個
+    let first = valid.map_or(0, |index| 1 - index);
+    let mut current = header;
+    for index in [first, 1 - first] {
+        current.slots[index] = wanted.slots[index].clone();
+        current.tags[index] = wanted.tags[index];
+        write_header(conn, &current)?;
+    }
+    Ok(health)
+}
+
+/// 檔頭的槽裡是否有任何內容（含已損壞的），也就是登入後是否需要執行 [`reconcile`]。
+pub fn needs_reconcile(conn: &Connection) -> Result<bool> {
+    let header = read_header(conn)?;
+    Ok(header.slots.iter().any(Option::is_some) || header.damaged.contains(&true))
 }
 
 /// 修改密碼做到哪一步為止。正式流程一律用 [`ChangeStep::Finish`]；其餘供測試模擬中斷。
@@ -254,7 +359,7 @@ pub enum ChangeStep {
     WriteNew,
     /// 再執行 rekey。
     Rekey,
-    /// 最後清掉舊的還原資料。
+    /// 最後把另一個槽也換成新的還原資料。
     Finish,
 }
 
@@ -262,7 +367,7 @@ pub enum ChangeStep {
 ///
 /// 1. 寫入新金鑰的還原資料，保留舊的。
 /// 2. rekey。
-/// 3. 清掉舊的還原資料。
+/// 3. 把另一個槽也換成新的還原資料。
 ///
 /// 任何一步之後中斷，當下有效的密碼都有一組對應的還原碼。rekey 不會更換資料庫的鹽，
 /// 所以新金鑰可以在 rekey 之前先算出。
@@ -276,8 +381,11 @@ pub fn change_password_steps(
     let salt = db_salt(conn)?;
     let new_key = derive_db_key(new_password, &salt);
     let mut header = read_header(conn)?;
-    let free = usize::from(header.slots[0].is_some());
-    header.slots[free] = Some(seal(new_code, &new_key, &salt)?);
+    let blob = seal(new_code, &new_key, &salt)?;
+    let tag = slot_tag(&new_key, &salt, &blob);
+    let free = slot_to_overwrite(&header);
+    header.slots[free] = Some(blob.clone());
+    header.tags[free] = Some(tag);
     write_header(conn, &header)?;
     if until == ChangeStep::WriteNew {
         return Ok(());
@@ -293,7 +401,8 @@ pub fn change_password_steps(
         return Ok(());
     }
 
-    header.slots[1 - free] = None;
+    header.slots[1 - free] = Some(blob);
+    header.tags[1 - free] = Some(tag);
     write_header(conn, &header)
 }
 
