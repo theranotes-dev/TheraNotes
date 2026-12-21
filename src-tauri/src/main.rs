@@ -13,7 +13,7 @@ use theranotes_lib::tndb::recovery;
 use zeroize::Zeroizing;
 
 mod docx;
-mod migrations;
+use theranotes_lib::migrations;
 mod pdf;
 
 /// 讀取文字欄位，空值（NULL）視為空字串。

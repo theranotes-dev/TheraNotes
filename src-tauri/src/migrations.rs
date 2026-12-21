@@ -1,16 +1,23 @@
 use rusqlite::Connection;
 
 /// 當前應用程式期望的資料庫 schema 版本
-pub const CURRENT_SCHEMA_VERSION: u32 = 8;
+pub const CURRENT_SCHEMA_VERSION: u32 = 20;
+
+/// 所有出現過的 schema 版本，由舊到新。
+///
+/// v1 至 v8 是 1.x；2.0 從 20 開始。中間刻意跳過：1.6.x 的程式會接受版本號 10 以內的
+/// 資料庫並照常開啟（當時的 `MAX_COMPATIBLE_OFFSET` 是 2），若 2.0 使用 9 或 10，舊版會在
+/// 看不到新資料表的情況下繼續寫入。跳到 20 之後，舊版一律拒絕開啟並提示更新。
+pub const SCHEMA_VERSIONS: &[u32] = &[1, 2, 3, 4, 5, 6, 7, 8, 20];
 
 /// 應用程式可以相容的最小資料庫版本（向後相容）
 /// 設為 0 表示支援全新資料庫和所有舊版本的升級
-/// 這個版本的應用程式可以讀取和升級 MIN_COMPATIBLE_VERSION 到 CURRENT_SCHEMA_VERSION + N 之間的資料庫
 pub const MIN_COMPATIBLE_VERSION: u32 = 0;
 
-/// 應用程式可以讀取的最大資料庫版本（相對於當前版本的偏移量）
-/// 例如：如果設為 2，表示 v6 的應用可以讀取最高到 v8 的資料庫
-pub const MAX_COMPATIBLE_OFFSET: u32 = 2;
+/// 應用程式可以讀取的最大資料庫版本（相對於當前版本的偏移量）。
+///
+/// 2.0 起為 0：比程式新的資料庫一律拒絕開啟並提示更新，不在缺少新資料表的情況下讀寫。
+pub const MAX_COMPATIBLE_OFFSET: u32 = 0;
 
 /// 資料庫遷移錯誤
 #[derive(Debug)]
@@ -49,38 +56,30 @@ fn set_db_version(conn: &Connection, version: u32) -> Result<(), MigrationError>
 
 /// 執行所有必要的遷移
 pub fn run_migrations(conn: &Connection) -> Result<(), MigrationError> {
+    run_migrations_until(conn, None)
+}
+
+/// 執行遷移；`fail_after` 指定在哪一個版本的步驟完成後模擬失敗，只供測試使用。
+///
+/// 所有待執行的步驟包在同一個交易裡：任何一步失敗，整個資料庫（含版本號）回到執行前的
+/// 狀態，不會停在中間的版本。
+#[doc(hidden)]
+pub fn run_migrations_until(
+    conn: &Connection,
+    fail_after: Option<u32>,
+) -> Result<(), MigrationError> {
     let current_version = get_db_version(conn)?;
 
     println!("資料庫當前版本: {}", current_version);
     println!("應用程式期望版本: {}", CURRENT_SCHEMA_VERSION);
-    println!(
-        "支援的版本範圍: {} - {}",
-        MIN_COMPATIBLE_VERSION,
-        CURRENT_SCHEMA_VERSION + MAX_COMPATIBLE_OFFSET
-    );
 
-    // 檢查資料庫版本是否在兼容範圍內
     let max_compatible_version = CURRENT_SCHEMA_VERSION + MAX_COMPATIBLE_OFFSET;
-
-    // 只有當資料庫版本遠超兼容範圍時才拒絕
     if current_version > max_compatible_version {
         return Err(MigrationError::VersionError(format!(
-            "資料庫版本 ({}) 遠高於應用程式支援的版本範圍 ({} - {})。\n\
+            "資料庫版本 ({}) 高於應用程式支援的版本 ({})。\n\
                 請更新 TheraNotes 到最新版本，或使用建立此資料庫的版本。",
-            current_version, MIN_COMPATIBLE_VERSION, max_compatible_version
+            current_version, max_compatible_version
         )));
-    }
-
-    // 如果資料庫版本比應用程式新，但在兼容範圍內
-    if current_version > CURRENT_SCHEMA_VERSION {
-        println!(
-            "⚠️  警告：資料庫版本 ({}) 比應用程式版本 ({}) 新",
-            current_version, CURRENT_SCHEMA_VERSION
-        );
-        println!("⚠️  這個資料庫可能是用較新版本的 TheraNotes 建立的");
-        println!("⚠️  可以讀取資料，但某些新功能可能無法使用");
-        println!("⚠️  建議更新 TheraNotes 到最新版本以獲得最佳體驗");
-        return Ok(());
     }
 
     if current_version == CURRENT_SCHEMA_VERSION {
@@ -88,35 +87,50 @@ pub fn run_migrations(conn: &Connection) -> Result<(), MigrationError> {
         return Ok(());
     }
 
-    // 資料庫版本較舊，需要升級
-    println!("開始執行資料庫遷移...");
-
-    // 依序執行每個版本的遷移
-    for version in current_version..CURRENT_SCHEMA_VERSION {
-        let next_version = version + 1;
-        println!("執行遷移: {} -> {}", version, next_version);
-
-        // 在交易中執行遷移
-        conn.execute("BEGIN TRANSACTION", [])?;
-
-        match execute_migration(conn, next_version) {
-            Ok(_) => {
-                set_db_version(conn, next_version)?;
-                conn.execute("COMMIT", [])?;
-                println!("遷移成功: {}", next_version);
-            }
-            Err(e) => {
-                conn.execute("ROLLBACK", []).ok();
-                return Err(e);
-            }
-        }
+    // 版本號必須是出現過的版本（或 0：全新或最早期的資料庫）
+    if current_version != 0 && !SCHEMA_VERSIONS.contains(&current_version) {
+        return Err(MigrationError::VersionError(format!(
+            "無法辨識的資料庫版本 ({})。",
+            current_version
+        )));
     }
 
-    println!("所有遷移執行完成！");
+    println!("開始執行資料庫遷移...");
+    conn.execute_batch("BEGIN IMMEDIATE")?;
+    let result = apply_pending(conn, current_version, fail_after);
+    match result {
+        Ok(()) => {
+            conn.execute_batch("COMMIT")?;
+            println!("所有遷移執行完成！");
+            Ok(())
+        }
+        Err(e) => {
+            conn.execute_batch("ROLLBACK").ok();
+            Err(e)
+        }
+    }
+}
+
+fn apply_pending(
+    conn: &Connection,
+    current_version: u32,
+    fail_after: Option<u32>,
+) -> Result<(), MigrationError> {
+    for &version in SCHEMA_VERSIONS.iter().filter(|&&v| v > current_version) {
+        println!("執行遷移: -> {}", version);
+        execute_migration(conn, version)?;
+        set_db_version(conn, version)?;
+        if fail_after == Some(version) {
+            return Err(MigrationError::VersionError(format!(
+                "模擬在版本 {} 之後失敗",
+                version
+            )));
+        }
+    }
     Ok(())
 }
 
-/// 執行特定版本的遷移
+/// 執行指定版本的遷移
 fn execute_migration(conn: &Connection, to_version: u32) -> Result<(), MigrationError> {
     match to_version {
         1 => migrate_to_v1(conn),
@@ -127,6 +141,7 @@ fn execute_migration(conn: &Connection, to_version: u32) -> Result<(), Migration
         6 => migrate_to_v6(conn),
         7 => migrate_to_v7(conn),
         8 => migrate_to_v8(conn),
+        20 => migrate_to_v20(conn),
         _ => Err(MigrationError::VersionError(format!(
             "未知的遷移版本: {}",
             to_version
@@ -427,6 +442,146 @@ fn migrate_to_v8(conn: &Connection) -> Result<(), MigrationError> {
     Ok(())
 }
 
+/// 是否已有某個欄位（供遷移判斷，重複執行時不重複新增）
+fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool, MigrationError> {
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2",
+        [table, column],
+        |row| row.get(0),
+    )?;
+    Ok(count > 0)
+}
+
+/// Migration 20: 2.0 的資料庫結構。
+///
+/// 只新增資料表與欄位，既有的欄位與內容一律不動（包含舊的 `attachment_1` 至
+/// `attachment_3` 與 `family_genogram`）。各表的用途：
+///
+/// - `sessions.session_tags`：單次晤談的標籤，寫法同 `cases.case_tags`。
+/// - `cases.pin_order`：側欄的釘選順序，`NULL` 表示未釘選。
+/// - `cases.last_opened_at`：側欄「最近開啟」。
+/// - `cases.recurr_interval_weeks`、`recurr_anchor_date`：固定時段每幾週一次（1 或 2）
+///   與隔週的起算日。
+/// - `events`：與個案無關的其他行程。`repeat_rule` 為 none、weekly 或 monthly。
+/// - `case_groups`、`case_group_members`：側欄的自訂群組。
+/// - `attachments`：加密存放的附件，可掛在個案或單次晤談。`source` 記錄由哪個舊欄位匯入。
+/// - `drafts`：自動儲存的草稿。`kind` 為 new_session、edit_session、new_case 或 edit_case，
+///   `content` 是 JSON。
+/// - `pending_record_dismissals`：被隱藏的待補紀錄，`hidden_until` 為 `NULL` 表示永久。
+/// - `app_meta`：程式自己的記錄（例如舊附件是否已匯入）。
+///
+/// 每張表都有整數主鍵 `id`。外鍵的 `ON DELETE` 要在連線開啟 `PRAGMA foreign_keys` 後才會
+/// 生效，目前程式沒有開啟，刪除時由各指令自行處理。
+fn migrate_to_v20(conn: &Connection) -> Result<(), MigrationError> {
+    println!("  [v20] 建立 2.0 的資料表與欄位");
+
+    let new_columns = [
+        ("sessions", "session_tags", "TEXT"),
+        ("cases", "pin_order", "INTEGER"),
+        ("cases", "last_opened_at", "TEXT"),
+        (
+            "cases",
+            "recurr_interval_weeks",
+            "INTEGER NOT NULL DEFAULT 1",
+        ),
+        ("cases", "recurr_anchor_date", "TEXT"),
+    ];
+    for (table, column, definition) in new_columns {
+        if !column_exists(conn, table, column)? {
+            conn.execute(
+                &format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"),
+                [],
+            )?;
+        }
+    }
+
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS events (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            title         TEXT NOT NULL,
+            event_date    TEXT NOT NULL,
+            start_time    TEXT NOT NULL,
+            end_time      TEXT NOT NULL,
+            repeat_rule   TEXT NOT NULL DEFAULT 'none',
+            repeat_until  TEXT,
+            notes         TEXT,
+            created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            updated_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_events_date ON events (event_date);
+
+        CREATE TABLE IF NOT EXISTS case_groups (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            name          TEXT NOT NULL,
+            sort_order    INTEGER NOT NULL DEFAULT 0,
+            is_collapsed  INTEGER NOT NULL DEFAULT 0,
+            created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+
+        CREATE TABLE IF NOT EXISTS case_group_members (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            group_id      INTEGER NOT NULL,
+            case_id       INTEGER NOT NULL,
+            sort_order    INTEGER NOT NULL DEFAULT 0,
+            UNIQUE (group_id, case_id),
+            FOREIGN KEY (group_id) REFERENCES case_groups (id) ON DELETE CASCADE,
+            FOREIGN KEY (case_id) REFERENCES cases (id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_case_group_members_case
+            ON case_group_members (case_id);
+
+        CREATE TABLE IF NOT EXISTS attachments (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            case_id       INTEGER NOT NULL,
+            session_id    INTEGER,
+            file_name     TEXT NOT NULL,
+            mime_type     TEXT,
+            size          INTEGER NOT NULL,
+            sha256        TEXT NOT NULL,
+            source        TEXT,
+            created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            data          BLOB NOT NULL,
+            FOREIGN KEY (case_id) REFERENCES cases (id) ON DELETE CASCADE,
+            FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_attachments_case ON attachments (case_id);
+        CREATE INDEX IF NOT EXISTS idx_attachments_session ON attachments (session_id);
+
+        CREATE TABLE IF NOT EXISTS drafts (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind          TEXT NOT NULL,
+            case_id       INTEGER,
+            session_id    INTEGER,
+            content       TEXT NOT NULL,
+            updated_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            FOREIGN KEY (case_id) REFERENCES cases (id) ON DELETE CASCADE,
+            FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_drafts_target
+            ON drafts (kind, ifnull(case_id, 0), ifnull(session_id, 0));
+
+        CREATE TABLE IF NOT EXISTS pending_record_dismissals (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            case_id       INTEGER NOT NULL,
+            session_date  TEXT NOT NULL,
+            hidden_until  TEXT,
+            created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            UNIQUE (case_id, session_date),
+            FOREIGN KEY (case_id) REFERENCES cases (id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS app_meta (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            key           TEXT NOT NULL UNIQUE,
+            value         TEXT,
+            updated_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );",
+    )?;
+
+    println!("  [v20] 完成");
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -496,29 +651,41 @@ mod tests {
     }
 
     #[test]
-    fn test_version_slightly_higher_compatible() {
-        // 測試資料庫版本稍高但在兼容範圍內的情況
-        let conn = Connection::open_in_memory().unwrap();
+    fn test_newer_or_unknown_versions_are_refused_untouched() {
+        // 比程式新的版本、以及從未出現過的版本號（9 至 19），都拒絕開啟且不更動資料庫
+        for version in [9, 10, 19, CURRENT_SCHEMA_VERSION + 1] {
+            let conn = Connection::open_in_memory().unwrap();
+            migrate_to_v1(&conn).unwrap();
+            set_db_version(&conn, version).unwrap();
 
-        // 建立基礎表結構（模擬已完成所有遷移）
-        migrate_to_v1(&conn).unwrap();
-        migrate_to_v2(&conn).unwrap();
-        migrate_to_v3(&conn).unwrap();
-        migrate_to_v4(&conn).unwrap();
-        migrate_to_v5(&conn).unwrap();
-        migrate_to_v6(&conn).unwrap();
-        migrate_to_v7(&conn).unwrap();
+            let result = run_migrations(&conn);
+            assert!(
+                matches!(result, Err(MigrationError::VersionError(_))),
+                "版本 {version}"
+            );
+            assert_eq!(get_db_version(&conn).unwrap(), version);
+            let has_new_table: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE name = 'attachments'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(has_new_table, 0, "版本 {version}");
+        }
+    }
 
-        // 手動設定一個稍高但在兼容範圍內的版本（例如 v8）
-        let slightly_higher_version = CURRENT_SCHEMA_VERSION + 1;
-        set_db_version(&conn, slightly_higher_version).unwrap();
-
-        // 執行遷移應該成功（只會顯示警告）
-        let result = run_migrations(&conn);
-        assert!(result.is_ok(), "應該能讀取稍新版本的資料庫");
-
-        // 資料庫版本應該保持不變（不會降級）
-        assert_eq!(get_db_version(&conn).unwrap(), slightly_higher_version);
+    #[test]
+    fn test_v1_application_would_refuse_the_v2_schema_version() {
+        // 1.6.x 接受的最高版本是 8 + 2 = 10；2.0 的版本號必須高於它，舊版才會拒絕開啟
+        const V1_CURRENT: u32 = 8;
+        const V1_MAX_OFFSET: u32 = 2;
+        const _: () = assert!(CURRENT_SCHEMA_VERSION > V1_CURRENT + V1_MAX_OFFSET);
+        assert!(SCHEMA_VERSIONS
+            .iter()
+            .all(|&v| v <= V1_CURRENT || v > V1_CURRENT + V1_MAX_OFFSET));
+        assert_eq!(SCHEMA_VERSIONS.last(), Some(&CURRENT_SCHEMA_VERSION));
+        assert!(SCHEMA_VERSIONS.windows(2).all(|pair| pair[0] < pair[1]));
     }
 
     #[test]

@@ -16,7 +16,9 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::types::Value;
 use rusqlite::Connection;
-use theranotes_lib::migrations::{get_db_version, run_migrations, CURRENT_SCHEMA_VERSION};
+use theranotes_lib::migrations::{
+    get_db_version, run_migrations, run_migrations_until, CURRENT_SCHEMA_VERSION, SCHEMA_VERSIONS,
+};
 
 const FIXTURE_PASSWORD: &str = "theranotes-test-fixture";
 
@@ -213,7 +215,7 @@ fn text(value: &str) -> Value {
 /// 新增遷移（調高 CURRENT_SCHEMA_VERSION）卻沒有補上測試資料時，這個測試會失敗。
 #[test]
 fn every_schema_version_has_a_fixture() {
-    for version in 1..=CURRENT_SCHEMA_VERSION {
+    for &version in SCHEMA_VERSIONS {
         let path = fixtures_dir().join(format!("schema_v{}.sql", version));
         assert!(
             path.exists(),
@@ -247,7 +249,7 @@ fn latest_fixture_matches_a_fresh_database() {
 
 #[test]
 fn every_version_upgrades_without_losing_data() {
-    for version in 1..=CURRENT_SCHEMA_VERSION {
+    for &version in SCHEMA_VERSIONS {
         let fixture = format!("schema_v{}.sql", version);
         let (before, after) = upgrade_and_check(&fixture);
 
@@ -255,6 +257,79 @@ fn every_version_upgrades_without_losing_data() {
         assert_eq!(before["cases"].len(), 3, "{}", fixture);
         assert_eq!(after["cases"].len(), 3, "{}", fixture);
         assert_eq!(after["sessions"].len(), 3, "{}", fixture);
+    }
+}
+
+/// 升級中途失敗時，資料庫必須回到升級前的樣子：資料、結構、版本號都不變，之後可以再升級。
+#[test]
+fn a_failure_at_any_step_leaves_the_database_as_it_was() {
+    let mut fixtures = vec!["schema_v0_legacy.sql".to_string()];
+    fixtures.extend(
+        SCHEMA_VERSIONS
+            .iter()
+            .filter(|&&v| v < CURRENT_SCHEMA_VERSION)
+            .map(|v| format!("schema_v{v}.sql")),
+    );
+    for fixture in fixtures {
+        let conn = load_sql_fixture(&fixture);
+        let version_before = get_db_version(&conn).unwrap();
+        let (data_before, schema_before) = (snapshot(&conn), schema(&conn));
+
+        for &step in SCHEMA_VERSIONS.iter().filter(|&&v| v > version_before) {
+            let context = format!("{fixture}，在版本 {step} 之後失敗");
+            assert!(
+                run_migrations_until(&conn, Some(step)).is_err(),
+                "{context}"
+            );
+            assert_eq!(get_db_version(&conn).unwrap(), version_before, "{context}");
+            assert_eq!(snapshot(&conn), data_before, "{context}");
+            assert_eq!(schema(&conn), schema_before, "{context}");
+            assert_healthy(&conn, &context);
+        }
+
+        // 失敗過的資料庫之後仍可正常升級
+        run_migrations(&conn).unwrap();
+        assert_eq!(get_db_version(&conn).unwrap(), CURRENT_SCHEMA_VERSION);
+        assert_data_preserved(&data_before, &snapshot(&conn), &fixture);
+    }
+}
+
+/// 2.0 新增的資料表與欄位：舊資料升級後拿到預設值，新資料表是空的
+#[test]
+fn version_20_only_adds_tables_and_columns() {
+    let (before, after) = upgrade_and_check("schema_v8.sql");
+    for case in &after["cases"] {
+        assert_eq!(case["pin_order"], Value::Null);
+        assert_eq!(case["last_opened_at"], Value::Null);
+        assert_eq!(case["recurr_interval_weeks"], Value::Integer(1));
+        assert_eq!(case["recurr_anchor_date"], Value::Null);
+    }
+    for session in &after["sessions"] {
+        assert_eq!(session["session_tags"], Value::Null);
+    }
+    let new_tables = [
+        "events",
+        "case_groups",
+        "case_group_members",
+        "attachments",
+        "drafts",
+        "pending_record_dismissals",
+        "app_meta",
+    ];
+    for table in new_tables {
+        assert!(!before.contains_key(table), "{table}");
+        assert_eq!(after[table].len(), 0, "{table}");
+    }
+    // 舊的附件欄位保留原值
+    for (old, new) in before["cases"].iter().zip(&after["cases"]) {
+        for column in [
+            "attachment_1",
+            "attachment_2",
+            "attachment_3",
+            "family_genogram",
+        ] {
+            assert_eq!(old[column], new[column], "{column}");
+        }
     }
 }
 
@@ -353,6 +428,33 @@ fn encrypted_database_opens_and_keeps_its_data() {
     );
 }
 
+/// v1.6.x 實際留下的加密資料庫檔（schema 版本 8）要能直接升級到 2.0，舊資料逐筆相同
+#[test]
+fn encrypted_v8_database_upgrades_to_the_current_version() {
+    let temp = TempDatabase::copy_of("encrypted_v8.db", "upgrade");
+    let conn = Connection::open(&temp.0).unwrap();
+    conn.pragma_update(None, "key", FIXTURE_PASSWORD).unwrap();
+    assert_eq!(get_db_version(&conn).unwrap(), 8);
+    let before = snapshot(&conn);
+
+    // 先模擬一次失敗：檔案內容必須與升級前相同
+    assert!(run_migrations_until(&conn, Some(CURRENT_SCHEMA_VERSION)).is_err());
+    assert_eq!(get_db_version(&conn).unwrap(), 8);
+    assert_eq!(snapshot(&conn), before);
+
+    run_migrations(&conn).unwrap();
+    assert_eq!(get_db_version(&conn).unwrap(), CURRENT_SCHEMA_VERSION);
+    assert_data_preserved(&before, &snapshot(&conn), "encrypted_v8.db");
+    assert_healthy(&conn, "encrypted_v8.db");
+    assert_eq!(schema(&conn), schema(&fresh_database()));
+    drop(conn);
+
+    // 關閉後重新以密碼開啟，資料仍在
+    let conn = Connection::open(&temp.0).unwrap();
+    conn.pragma_update(None, "key", FIXTURE_PASSWORD).unwrap();
+    assert_data_preserved(&before, &snapshot(&conn), "encrypted_v8.db（重新開啟）");
+}
+
 /// 檔案確實有加密：沒有密碼或密碼錯誤都讀不到內容，檔案裡也找不到明文
 #[test]
 fn encrypted_database_cannot_be_read_without_the_password() {
@@ -399,7 +501,8 @@ fn bootstrap_fixture_for_current_version() {
         println!("{} 已經存在，不覆蓋", sql_path.display());
         fs::read_to_string(&sql_path).unwrap()
     } else {
-        let previous = format!("schema_v{}.sql", CURRENT_SCHEMA_VERSION - 1);
+        let previous_version = SCHEMA_VERSIONS[SCHEMA_VERSIONS.len() - 2];
+        let previous = format!("schema_v{}.sql", previous_version);
         let conn = load_sql_fixture(&previous);
         run_migrations(&conn).unwrap();
         let sql = dump(&conn);
