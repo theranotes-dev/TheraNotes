@@ -5,12 +5,14 @@
 //!
 //! - [`header`]：檔頭的格式。
 //! - [`vfs`]：跳過檔頭的 SQLite 讀寫層，以及在資料庫開啟期間讀寫檔頭的方法。
+//! - [`recovery`]：還原碼，以及存放在檔頭的還原資料。
 //! - [`convert`]：舊版 `.db` 的升級、匯出為 `.db`，以及資料庫檔的定位。
 //!
 //! 這個格式一旦隨正式版發布就不能更動既有欄位的意義。要擴充時請提高
 //! [`header::FORMAT_VERSION`]，並保留讀取舊版本的能力。
 pub mod convert;
 pub mod header;
+pub mod recovery;
 pub mod vfs;
 
 use rusqlite::{Connection, OpenFlags};
@@ -26,6 +28,26 @@ pub fn open(path: &Path, password: &str) -> rusqlite::Result<Connection> {
     )?;
     conn.pragma_update(None, "key", password)?;
     // 實際讀一次才知道密碼對不對
+    conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))?;
+    Ok(conn)
+}
+
+/// 以 32 位元組的資料庫金鑰（不經密碼）開啟既有的 `.tndb`。以還原碼重設密碼時使用。
+pub fn open_with_key(path: &Path, key: &[u8; 32]) -> rusqlite::Result<Connection> {
+    vfs::register();
+    let conn = Connection::open_with_flags_and_vfs(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE,
+        vfs::VFS_NAME,
+    )?;
+    let mut pragma = zeroize::Zeroizing::new(String::with_capacity(3 + 64));
+    pragma.push_str("x'");
+    for byte in key {
+        use std::fmt::Write;
+        let _ = write!(pragma, "{byte:02x}");
+    }
+    pragma.push('\'');
+    conn.pragma_update(None, "key", pragma.as_str())?;
     conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))?;
     Ok(conn)
 }
