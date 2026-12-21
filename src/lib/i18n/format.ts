@@ -64,8 +64,11 @@ export function formatDateTime(value: DateInput): string {
   });
 }
 
-/** 星期幾。short：週一／Mon；long：星期一／Monday */
-export function formatWeekday(value: DateInput, style: 'short' | 'long' = 'short'): string {
+/** 星期幾。short：週一／Mon；long：星期一／Monday；narrow：一／M */
+export function formatWeekday(
+  value: DateInput,
+  style: 'short' | 'long' | 'narrow' = 'short'
+): string {
   return format(value, { weekday: style });
 }
 

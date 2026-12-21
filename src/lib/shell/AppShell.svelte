@@ -20,6 +20,7 @@
     SETTINGS_SECTIONS,
     type SettingsSection
   } from '#lib/navigation.ts';
+  import { loadSchedulePreferences } from '#lib/preferences.svelte.ts';
   import type { Case } from '#lib/types.ts';
 
   let { children }: { children: Snippet } = $props();
@@ -38,10 +39,9 @@
   }
 
   onMount(() => {
-    // 「今日」頁（#66）完成前，開啟程式先到個案頁，和 1.x 一樣
-    if (page.route.id === '/') void goToCases({ replaceState: true });
-
     void loadCaseCount();
+    // 行事曆與今日頁都會用到晤談長度等設定，登入後先讀一次
+    void loadSchedulePreferences();
     tourStore.checkAndShowTour();
 
     (async () => {
@@ -71,6 +71,15 @@
       window.removeEventListener('cases-changed', refresh);
       window.removeEventListener('case-deleted', refresh);
     };
+  });
+
+  // 使用導覽（#81 會更新）是從個案頁開始介紹的：導覽開啟的那一刻若不在個案頁，先切過去。
+  // 只在開啟的瞬間做一次，導覽中途帶使用者去設定頁時不干涉。
+  let tourWasOpen = false;
+  $effect(() => {
+    const open = $tourStore.isOpen;
+    if (open && !tourWasOpen && page.route.id !== '/cases') void goToCases();
+    tourWasOpen = open;
   });
 
   // 使用導覽會帶使用者看設定頁的各分類

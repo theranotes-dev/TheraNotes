@@ -1,12 +1,197 @@
 <!--
-  今日（畫布 A0）。骨架只有頁首與標題，今天的晤談、待補紀錄、本週與備份狀態在 #66 加入。
+  今日（畫布 A0，今天沒有晤談時是 A35）：今天的晤談、待補紀錄、本週與備份狀態。
+  哪一天有哪些晤談由 #lib/today/schedule.ts 推算；這裡負責讀資料與畫面。
 -->
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
+  import { resolve } from '$app/paths';
   import { t } from '#lib/i18n/index.svelte.ts';
-  import { formatDayHeading } from '#lib/i18n/format.ts';
-  import { startNewCase } from '#lib/navigation.ts';
+  import { formatDayHeading, formatTime, formatWeekday, toDate } from '#lib/i18n/format.ts';
+  import { goToCalendar, openCase, startNewCase, startRecord } from '#lib/navigation.ts';
+  import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
+  import {
+    addDays,
+    buildToday,
+    excerpt,
+    HIDE_HOURS,
+    mondayOf,
+    todayRange,
+    toLocalStamp,
+    toYmd,
+    type Slot,
+    type TodayData
+  } from '#lib/today/schedule.ts';
+  import type { Appointment, Case, Session } from '#lib/types.ts';
+  import Alert from '#lib/ui/Alert.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import Loader from '#lib/ui/Loader.svelte';
+  import { showToast } from '#lib/ui/toast.svelte.ts';
 
-  const today = new Date();
+  let now = $state(new Date());
+  let cases = $state<Case[]>([]);
+  let appointments = $state<Appointment[]>([]);
+  let data = $state<TodayData | null>(null);
+  let lastBackup = $state<string | null>(null);
+  let failed = $state('');
+  // 下一場的個案的上次晤談（給心理師在開始前回顧）
+  let lastSession = $state<{ caseId: number; session: Session | null } | null>(null);
+
+  let model = $derived(
+    data
+      ? buildToday({
+          cases,
+          appointments,
+          data,
+          now,
+          pendingDays: schedulePreferences.pendingDays,
+          sessionMinutes: schedulePreferences.sessionMinutes
+        })
+      : null
+  );
+  let nextSlot = $derived(model?.slots.find((slot) => slot.state === 'next') ?? null);
+  let weekDays = $derived(Array.from({ length: 7 }, (_, i) => addDays(mondayOf(now), i)));
+  let busiestDay = $derived(Math.max(1, ...(model?.week.perDay ?? [])));
+
+  async function load() {
+    try {
+      const preferences = await loadSchedulePreferences();
+      const range = todayRange(new Date(), preferences.pendingDays);
+      const [caseList, appointmentList, todayData] = await Promise.all([
+        invoke<Case[]>('list_cases'),
+        invoke<Appointment[]>('list_appointments_by_date_range', {
+          startDate: range.from,
+          endDate: range.to
+        }),
+        invoke<TodayData>('today_data', range)
+      ]);
+      cases = caseList;
+      appointments = appointmentList;
+      data = todayData;
+      now = new Date();
+      failed = '';
+    } catch (error) {
+      console.error('讀取今日頁資料失敗:', error);
+      failed = String(error);
+    }
+    try {
+      const settings = await invoke<{ last_backup_time: string | null }>('get_backup_settings');
+      lastBackup = settings.last_backup_time;
+    } catch (error) {
+      console.error('讀取備份狀態失敗:', error);
+    }
+  }
+
+  onMount(() => {
+    void load();
+    // 每半分鐘更新時間，讓「幾分鐘後」與已結束的狀態跟著走；換日時重新讀取
+    const timer = setInterval(() => {
+      const current = new Date();
+      if (toYmd(current) !== toYmd(now)) void load();
+      else now = current;
+    }, 30_000);
+    const reload = () => void load();
+    window.addEventListener('focus', reload);
+    window.addEventListener('cases-changed', reload);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', reload);
+      window.removeEventListener('cases-changed', reload);
+    };
+  });
+
+  // 下一場換人時讀取那位個案的上次晤談
+  $effect(() => {
+    const caseId = nextSlot?.caseId;
+    const today = model?.date;
+    if (!caseId || !today) {
+      lastSession = null;
+      return;
+    }
+    if (lastSession?.caseId === caseId) return;
+    invoke<Session[]>('list_sessions', { caseId })
+      .then((sessions) => {
+        const previous = sessions
+          .filter((session) => session.session_date < today)
+          .sort((a, b) => b.session_date.localeCompare(a.session_date))[0];
+        lastSession = { caseId, session: previous ?? null };
+      })
+      .catch((error) => {
+        console.error('讀取上次晤談失敗:', error);
+        lastSession = { caseId, session: null };
+      });
+  });
+
+  let lastNotes = $derived(excerpt(lastSession?.session?.notes));
+  let lastPsychologistNotes = $derived(excerpt(lastSession?.session?.psychologist_notes));
+
+  function countdown(slot: Slot): string {
+    const minutes = slot.minutesUntil;
+    if (minutes <= 0) return t('today.slot.now');
+    if (minutes < 60) return t('today.slot.inMinutes', { minutes });
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return rest === 0
+      ? t('today.slot.inHours', { hours })
+      : t('today.slot.inHoursMinutes', { hours, minutes: rest });
+  }
+
+  function sessionLine(slot: Slot): string {
+    return slot.location
+      ? t('today.slot.numberAt', { number: slot.number, location: slot.location })
+      : t('today.slot.number', { number: slot.number });
+  }
+
+  function monthDay(value: string): string {
+    const date = toDate(value);
+    return date ? t('today.date', { month: date.getMonth() + 1, day: date.getDate() }) : value;
+  }
+
+  /** 「今天 11:00」「昨天 18:40」「週四 19:00」（本週或接下來幾天）或「12 月 10 日 19:00」 */
+  function when(dateValue: string | Date, time: string): string {
+    const date = toDate(dateValue);
+    if (!date) return time;
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const days = Math.round(
+      (new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() - today.getTime()) /
+        86_400_000
+    );
+    if (days === 0) return t('today.when.today', { time });
+    if (days === -1) return t('today.when.yesterday', { time });
+    // 只有本週之內與接下來幾天用星期幾表示；上週的要寫出日期，才不會和本週的同一天混淆
+    const sinceMonday = (now.getDay() || 7) - 1;
+    if (days >= -sinceMonday && days < 7) {
+      return t('today.when.weekday', { weekday: formatWeekday(date), time });
+    }
+    return t('today.when.date', { month: date.getMonth() + 1, day: date.getDate(), time });
+  }
+
+  let backupDate = $derived(lastBackup ? toDate(lastBackup) : null);
+
+  function weekSummary(week: NonNullable<typeof model>['week']): string {
+    const { total, leaves, moved } = week;
+    if (leaves && moved) return t('today.week.summary.both', { total, leaves, moved });
+    if (leaves) return t('today.week.summary.leaves', { total, leaves });
+    if (moved) return t('today.week.summary.moved', { total, moved });
+    return t('today.week.summary', { total });
+  }
+
+  async function hide(slot: Slot) {
+    if (!model) return;
+    const until = new Date(Date.now() + HIDE_HOURS * 3_600_000);
+    try {
+      await invoke('dismiss_pending_record', {
+        caseId: slot.caseId,
+        sessionDate: model.date,
+        hiddenUntil: toLocalStamp(until)
+      });
+      showToast(t('today.hidden'));
+      await load();
+    } catch (error) {
+      console.error('隱藏待補紀錄失敗:', error);
+      failed = String(error);
+    }
+  }
 </script>
 
 <div class="screen">
@@ -32,10 +217,237 @@
     </button>
   </header>
   <main class="content">
-    <div class="title">
-      <h1>{t('today.title')}</h1>
-      <span class="date">{formatDayHeading(today)}</span>
-    </div>
+    <section class="main">
+      <div class="title">
+        <h1>{t('today.title')}</h1>
+        <span class="date">{formatDayHeading(now)}</span>
+        <span class="sp"></span>
+        {#if model && model.slots.length > 0}
+          <span class="cap">
+            {t('today.summary', { count: model.slots.length, done: model.doneCount })}
+          </span>
+        {/if}
+      </div>
+
+      {#if failed}
+        <Alert tone="danger" title={t('today.failed')}>
+          {failed}
+          {#snippet actions()}
+            <Button onclick={load}>{t('today.retry')}</Button>
+          {/snippet}
+        </Alert>
+      {/if}
+
+      {#if !model}
+        {#if !failed}
+          <div class="pane waiting"><Loader label={t('today.loading')} /></div>
+        {/if}
+      {:else if model.slots.length === 0}
+        <div class="pane empty">
+          <span class="empty-icon">
+            <svg
+              viewBox="0 0 24 24"
+              width="26"
+              height="26"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3.5" y="5" width="17" height="15" rx="2.5" />
+              <path d="M3.5 10h17M8 3v4M16 3v4" />
+            </svg>
+          </span>
+          <h2>{t('today.empty.title')}</h2>
+          {#if model.next}
+            <p class="cap">
+              {t('today.empty.next', {
+                when: when(model.next.date, model.next.time),
+                name: model.next.name
+              })}
+            </p>
+          {/if}
+          <div class="empty-actions">
+            <Button onclick={goToCalendar}>{t('today.openCalendar')}</Button>
+          </div>
+        </div>
+      {:else}
+        {#each model.slots as slot (slot.caseId + slot.time)}
+          <div class="slot">
+            <time class:current={slot.state === 'next'}>{slot.time}</time>
+            {#if slot.state === 'next'}
+              <div class="note next">
+                <div class="row">
+                  <div class="who">
+                    <div class="name-line">
+                      <b class="big">{slot.name}</b>
+                      <span class="mono">{slot.clientId}</span>
+                      <span class="tn-tag tn-tag-brand">{countdown(slot)}</span>
+                      {#if slot.risk}
+                        <span
+                          class="tn-tag"
+                          class:tn-tag-warning={slot.risk === '中'}
+                          class:tn-tag-danger={slot.risk === '高'}
+                        >
+                          {t('today.risk', { level: slot.risk })}
+                        </span>
+                      {/if}
+                    </div>
+                    <span class="cap">{sessionLine(slot)}</span>
+                  </div>
+                  <span class="sp"></span>
+                  <Button href={resolve('/cases/[id=integer]', { id: slot.caseId })}>
+                    {t('today.slot.openCase')}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    onclick={() => startRecord(slot.caseId, { date: model.date, time: slot.time })}
+                  >
+                    {t('today.slot.write')}
+                  </Button>
+                </div>
+                {#if lastSession?.caseId === slot.caseId && lastSession.session && (lastNotes || lastPsychologistNotes)}
+                  <div class="last">
+                    <div class="over">
+                      {t('today.last.heading', {
+                        date: monthDay(lastSession.session.session_date)
+                      })}
+                    </div>
+                    {#if lastNotes}<p class="clamp">{lastNotes}</p>{/if}
+                    {#if lastPsychologistNotes}
+                      <p class="cap clamp">
+                        {t('today.last.psychologist', { text: lastPsychologistNotes })}
+                      </p>
+                    {/if}
+                  </div>
+                {/if}
+              </div>
+            {:else}
+              <div class="note row" class:pending={slot.state === 'pending'}>
+                <div class="who">
+                  <div class="name-line">
+                    <b>{slot.name}</b>
+                    <span class="mono">{slot.clientId}</span>
+                  </div>
+                  {#if slot.state === 'done'}
+                    <span class="cap">{t('today.slot.doneRecorded')}</span>
+                  {:else if slot.state === 'pending'}
+                    <span class="pending-text">{t('today.slot.donePending')}</span>
+                  {:else if slot.state === 'hidden'}
+                    <span class="cap">{t('today.slot.ended')}</span>
+                  {:else}
+                    <span class="cap">{sessionLine(slot)}</span>
+                  {/if}
+                </div>
+                <span class="sp"></span>
+                {#if slot.state === 'done'}
+                  <Button variant="ghost" onclick={() => openCase(slot.caseId)}>
+                    {t('today.slot.viewRecord')}
+                  </Button>
+                {:else if slot.state === 'pending' || slot.state === 'hidden'}
+                  {#if slot.state === 'pending'}
+                    <Button
+                      variant="ghost"
+                      title={t('today.slot.hide.title')}
+                      onclick={() => hide(slot)}
+                    >
+                      {t('today.slot.hide')}
+                    </Button>
+                  {/if}
+                  <Button
+                    onclick={() => startRecord(slot.caseId, { date: model.date, time: slot.time })}
+                  >
+                    {t('today.slot.write')}
+                  </Button>
+                {:else}
+                  <Button variant="ghost" onclick={() => openCase(slot.caseId)}>
+                    {t('today.slot.details')}
+                  </Button>
+                {/if}
+              </div>
+            {/if}
+          </div>
+        {/each}
+      {/if}
+    </section>
+
+    {#if model}
+      <aside class="side">
+        <div class="pane panel" class:tight={model.pending.length === 0}>
+          <div class="row">
+            <h2>{t('today.pending.title')}</h2>
+            {#if model.pending.length > 0}
+              <span class="tn-tag tn-tag-warning">
+                {t('today.pending.count', { count: model.pending.length })}
+              </span>
+            {/if}
+          </div>
+          {#if model.pending.length === 0}
+            <p class="cap">{t('today.pending.none')}</p>
+          {:else}
+            <ul class="pending-list">
+              {#each model.pending as item (item.caseId + item.date)}
+                <li>
+                  <button
+                    class="item"
+                    aria-label={t('today.pending.write', {
+                      name: item.name,
+                      when: when(item.date, item.time)
+                    })}
+                    onclick={() => startRecord(item.caseId, { date: item.date, time: item.time })}
+                  >
+                    <b>{item.name}</b>
+                    {#if item.risk === '高'}
+                      <span class="tn-tag tn-tag-danger">
+                        {t('today.risk', { level: item.risk })}
+                      </span>
+                    {/if}
+                    <span class="sp"></span>
+                    <span class="cap">{when(item.date, item.time)}</span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+
+        {#if model.week.total > 0}
+          <div class="pane panel">
+            <h2>{t('today.week.title')}</h2>
+            <div class="bars" role="img" aria-label={t('today.week.chart')}>
+              {#each model.week.perDay as count, i (i)}
+                <span
+                  class="bar"
+                  class:today={i === model.week.todayIndex}
+                  style:height={`${count === 0 ? 3 : Math.max(12, Math.round((count / busiestDay) * 48))}px`}
+                  title={t('today.week.day', { weekday: formatWeekday(weekDays[i]), count })}
+                ></span>
+              {/each}
+            </div>
+            <div class="days cap" aria-hidden="true">
+              {#each weekDays as day, i (i)}
+                <span class:today={i === model.week.todayIndex}>
+                  {formatWeekday(day, 'narrow')}
+                </span>
+              {/each}
+            </div>
+            <p class="cap">{weekSummary(model.week)}</p>
+            <div><Button onclick={goToCalendar}>{t('today.openCalendar')}</Button></div>
+          </div>
+        {/if}
+
+        <div class="pane backup">
+          <span class="dot" class:never={!backupDate}></span>
+          <b>
+            {backupDate
+              ? t('today.backup.done', { when: when(backupDate, formatTime(backupDate)) })
+              : t('today.backup.never')}
+          </b>
+        </div>
+      </aside>
+    {/if}
   </main>
 </div>
 
@@ -58,7 +470,26 @@
     flex: 1;
   }
   .content {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 32px;
     padding: 28px 32px;
+  }
+  .main {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    flex: 999 1 560px;
+    min-width: 0;
+  }
+  .side {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    flex: 1 1 320px;
+    max-width: 380px;
+    min-width: 0;
   }
   .title {
     display: flex;
@@ -69,9 +500,246 @@
     margin: 0;
     font: var(--text-h2);
   }
+  h2 {
+    margin: 0;
+    font: var(--text-h3);
+  }
   .date {
     font-size: 15px;
     line-height: 1.45;
     color: var(--ink-muted);
+  }
+  .cap {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--ink-muted);
+  }
+  .mono {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: var(--ink-muted);
+  }
+  .over {
+    font: var(--text-overline);
+    letter-spacing: 0.08em;
+    color: var(--ink-muted);
+    margin-bottom: 4px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .pane {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+  }
+  .waiting {
+    display: grid;
+    place-content: center;
+    padding: 56px 32px;
+  }
+
+  /* 今天的場次 */
+  .slot {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .slot time {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    color: var(--ink-muted);
+    padding-top: 16px;
+    text-align: right;
+  }
+  .slot time.current {
+    color: var(--brand-strong);
+    font-weight: 600;
+  }
+  .note {
+    padding: 14px 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    min-width: 0;
+  }
+  .note.row {
+    flex-wrap: wrap;
+  }
+  .note.pending {
+    border-color: var(--warning);
+    background: var(--warning-soft);
+  }
+  .note.pending .mono {
+    color: var(--ink);
+  }
+  .pending-text {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--warning);
+  }
+  .note.next {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    border: 2px solid var(--brand-strong);
+    box-shadow: var(--shadow-md);
+  }
+  .note.next > .row {
+    flex-wrap: wrap;
+  }
+  .who {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .name-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .big {
+    font-size: 18px;
+  }
+  .last {
+    padding: 12px 14px;
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+  }
+  .last p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--ink);
+  }
+  .last p.cap {
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--ink-muted);
+  }
+  /* 上次晤談只顯示前幾行，完整內容在個案頁 */
+  .clamp {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+  }
+
+  /* 今天沒有晤談 */
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+    padding: 56px 32px;
+  }
+  .empty-icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: var(--bg-subtle);
+    display: grid;
+    place-content: center;
+    color: var(--ink-muted);
+  }
+  .empty .cap {
+    max-width: 420px;
+  }
+  .empty-actions {
+    margin-top: 8px;
+  }
+
+  /* 右欄 */
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 18px 20px;
+  }
+  .panel.tight {
+    gap: 8px;
+  }
+  .pending-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .pending-list li + li {
+    border-top: 1px solid var(--line);
+  }
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 8px 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .item:hover b {
+    color: var(--brand-strong);
+  }
+  .item:focus-visible {
+    outline: 2px solid var(--brand-strong);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm, 6px);
+  }
+  .bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    height: 56px;
+  }
+  .bar {
+    flex: 1;
+    border-radius: 4px;
+    background: var(--line);
+  }
+  .bar.today {
+    background: var(--brand);
+  }
+  .days {
+    display: flex;
+    gap: 6px;
+    text-align: center;
+  }
+  .days span {
+    flex: 1;
+  }
+  .days .today {
+    color: var(--brand-strong);
+    font-weight: 700;
+  }
+  .backup {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 20px;
+  }
+  .backup b {
+    font-size: 14px;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--success);
+    flex: none;
+  }
+  .dot.never {
+    background: var(--line-strong);
   }
 </style>

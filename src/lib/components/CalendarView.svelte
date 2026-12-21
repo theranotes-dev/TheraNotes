@@ -3,6 +3,7 @@
   import CalendarCard from './CalendarCard.svelte';
   import CalendarContextMenu from './CalendarContextMenu.svelte';
   import { openCase } from '#lib/navigation.ts';
+  import { schedulePreferences } from '#lib/preferences.svelte.ts';
   import {
     getWeekInfo,
     formatDateShort,
@@ -292,7 +293,7 @@
         rescheduleCase.id,
         appointmentDate,
         selectedTime,
-        50,
+        schedulePreferences.sessionMinutes,
         'scheduled',
         rescheduleCase.is_flexible_time === 0, // 如果是固定時間個案的調整，標記為來自固定排程（boolean）
         notes
@@ -375,7 +376,7 @@
           caseData.id,
           appointmentDate,
           timeToMark,
-          50,
+          schedulePreferences.sessionMinutes,
           'cancelled',
           true, // 來自固定排程（boolean）
           '標記請假'

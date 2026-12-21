@@ -62,6 +62,25 @@ export function focusCaseSearch() {
   return goToCasesAndSignal('app-search');
 }
 
+/** 從今日頁按「寫紀錄」時要帶到個案頁的日期與時間 */
+export type RecordRequest = { date: string; time: string };
+
+let pendingRecord: ({ caseId: number } & RecordRequest) | null = null;
+
+/** 開啟個案並直接開始寫指定日期的紀錄 */
+export function startRecord(caseId: number, request: RecordRequest) {
+  pendingRecord = { caseId, ...request };
+  return openCase(caseId);
+}
+
+/** 個案頁開啟時取走要寫的紀錄（只能取一次）；不是這位個案的就不動 */
+export function takeRecordRequest(caseId: number): RecordRequest | null {
+  if (pendingRecord?.caseId !== caseId) return null;
+  const { date, time } = pendingRecord;
+  pendingRecord = null;
+  return { date, time };
+}
+
 /** 個案新增、修改或刪除後通知側欄等處重新讀取 */
 export function notifyCasesChanged() {
   window.dispatchEvent(new CustomEvent('cases-changed'));

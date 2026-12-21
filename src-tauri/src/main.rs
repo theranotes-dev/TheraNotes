@@ -1079,6 +1079,7 @@ fn delete_case(id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
     // 先刪除這個個案與其紀錄留下的草稿（要在刪除紀錄之前）
     theranotes_lib::drafts::discard_for_case(conn, id).map_err(|e| e.to_string())?;
     theranotes_lib::attachments::delete_for_case(conn, id).map_err(|e| e.to_string())?;
+    theranotes_lib::today::forget_case(conn, id).map_err(|e| e.to_string())?;
 
     // 先刪除關聯的諮商紀錄
     conn.execute(
@@ -1279,6 +1280,64 @@ fn import_legacy_drafts(
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
     theranotes_lib::drafts::import_legacy(conn, &entries).map_err(|e| e.to_string())
+}
+
+// --- 今日頁 ---
+
+/// 今日頁的資料：一段日期內的紀錄、各個案在今天之前的紀錄筆數、被隱藏的待補紀錄
+#[tauri::command]
+fn today_data(
+    from: String,
+    to: String,
+    today: String,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::today::TodayData, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::today::load(conn, &from, &to, &today).map_err(|e| e.to_string())
+}
+
+/// 隱藏一筆待補紀錄。hidden_until 是本地時間 YYYY-MM-DDTHH:MM，不給表示一直隱藏
+#[tauri::command]
+fn dismiss_pending_record(
+    case_id: i64,
+    session_date: String,
+    hidden_until: Option<String>,
+    db_conn: State<DbConnection>,
+) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::today::dismiss(conn, case_id, &session_date, hidden_until.as_deref())
+        .map_err(|e| e.to_string())
+}
+
+/// 待補紀錄的範圍與每次晤談預設的長度
+#[tauri::command]
+fn get_schedule_preferences(
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::preferences::SchedulePreferences, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    Ok(theranotes_lib::preferences::load(conn))
+}
+
+/// 儲存後回傳實際存入的值（超出範圍的會收回範圍內）
+#[tauri::command]
+fn save_schedule_preferences(
+    pending_days: u32,
+    session_minutes: u32,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::preferences::SchedulePreferences, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::preferences::save(
+        conn,
+        theranotes_lib::preferences::SchedulePreferences {
+            pending_days,
+            session_minutes,
+        },
+    )
+    .map_err(|e| e.to_string())
 }
 
 // --- 預約管理 CRUD Commands ---
@@ -3923,6 +3982,10 @@ fn main() {
             save_draft,
             discard_draft,
             import_legacy_drafts,
+            today_data,
+            dismiss_pending_record,
+            get_schedule_preferences,
+            save_schedule_preferences,
             add_appointment,
             list_appointments_by_date_range,
             get_case_appointments,

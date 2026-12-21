@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toYmd } from '#lib/today/schedule.ts';
   import { invoke } from '@tauri-apps/api/core';
   import { ask } from '@tauri-apps/plugin-dialog';
   import { onDestroy, onMount } from 'svelte';
@@ -9,12 +10,17 @@
     caseId,
     sessionData,
     caseData,
+    initialDate,
+    initialTime,
     onSaved,
     onCancel
   }: {
     caseId: number;
     sessionData?: Session | null;
     caseData?: Case | null;
+    /** 新增紀錄時預先帶入的日期（YYYY-MM-DD）與時間（HH:MM），例如從今日頁按「寫紀錄」 */
+    initialDate?: string;
+    initialTime?: string;
     onSaved: () => void;
     onCancel: () => void;
   } = $props();
@@ -48,15 +54,20 @@
 督導意見：
 `;
 
+  // 新增紀錄的預設日期與時間：有指定就用指定的，否則是今天與個案的固定時段。
+  // 日期用本地時間（toISOString 是 UTC，在台灣早上八點前會變成前一天）。
+  // svelte-ignore state_referenced_locally
+  const defaultDate = initialDate || toYmd(new Date());
+  // svelte-ignore state_referenced_locally
+  const defaultTime =
+    initialTime ||
+    (!sessionData && caseData && !caseData.is_flexible_time && caseData.recurr_start_time
+      ? caseData.recurr_start_time
+      : '');
+
   // 表單狀態
-  let sessionDate = $state(sessionData?.session_date || new Date().toISOString().split('T')[0]);
-  let sessionTime = $state(
-    sessionData?.session_time
-      ? sessionData.session_time
-      : !sessionData && caseData && !caseData.is_flexible_time && caseData.recurr_start_time
-        ? caseData.recurr_start_time
-        : ''
-  );
+  let sessionDate = $state(sessionData?.session_date || defaultDate);
+  let sessionTime = $state(sessionData?.session_time ? sessionData.session_time : defaultTime);
   let title = $state(sessionData?.title || '');
   let notes = $state(sessionData?.notes || defaultNotesTemplate);
   let psychologistNotes = $state(
@@ -65,12 +76,8 @@
 
   // 記錄初始值，用來判斷是否有真正的變更
   const initialValues = {
-    sessionDate: sessionData?.session_date || new Date().toISOString().split('T')[0],
-    sessionTime: sessionData?.session_time
-      ? sessionData.session_time
-      : !sessionData && caseData && !caseData.is_flexible_time && caseData.recurr_start_time
-        ? caseData.recurr_start_time
-        : '',
+    sessionDate: sessionData?.session_date || defaultDate,
+    sessionTime: sessionData?.session_time ? sessionData.session_time : defaultTime,
     title: sessionData?.title || '',
     notes: sessionData?.notes || defaultNotesTemplate,
     psychologistNotes: sessionData?.psychologist_notes || defaultPsychologistNotesTemplate

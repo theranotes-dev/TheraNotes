@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { schedulePreferences } from '#lib/preferences.svelte.ts';
   import type { Case, CalendarAdjustment } from '#lib/types.ts';
   import { getEndTime } from '#lib/utils/calendarHelpers.ts';
 
@@ -38,7 +39,7 @@
   let timeRange = $derived(() => {
     const start = displayTime();
     if (!start) return '';
-    const end = getEndTime(start, adjustment?.duration || 50);
+    const end = getEndTime(start, adjustment?.duration || schedulePreferences.sessionMinutes);
     return `${start}-${end}`;
   });
 

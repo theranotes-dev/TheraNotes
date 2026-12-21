@@ -10,7 +10,7 @@ _English summary at the end._
 
 | 網址              | 頁面                     | 檔案                                                   | 之後由誰取代       |
 | ----------------- | ------------------------ | ------------------------------------------------------ | ------------------ |
-| `#/`              | 今日                     | `src/routes/+page.svelte`                              | #66                |
+| `#/`              | 今日                     | `src/routes/+page.svelte`                              | 已完成（#66）      |
 | `#/cases`         | 個案                     | `src/routes/cases/+page.svelte`（暫用 1.x 個案總覽）   | #67、#68           |
 | `#/cases/12`      | 單一個案                 | `src/routes/cases/[id=integer]/+page.svelte`（暫用 1.x）| #68                |
 | `#/calendar`      | 行事曆                   | `src/routes/calendar/+page.svelte`（暫用 1.x）         | #70                |
@@ -19,7 +19,8 @@ _English summary at the end._
 - 連結的網址用 `$app/paths` 的 `resolve('/cases')` 產生（lint 會檢查），程式裡換頁用 `src/lib/navigation.ts` 的函式（`openCase(id)`、`goToCalendar()` 等）。
 - 新增頁面時，在 `src/routes/` 加資料夾，側欄項目在 `src/lib/shell/Sidebar.svelte`。
 - 網址參數的檢查（個案編號只接受正整數、設定分類只接受已有的分類）在 `src/params.ts`。
-- 「今日」完成前，開啟程式會先到個案頁，和 1.x 一樣（`AppShell.svelte`）。
+- 開啟程式先到「今日」。哪一天有哪些晤談、哪些紀錄待補，由 `src/lib/today/schedule.ts` 依個案的固定時段與行事曆的調整推算（只做計算，有測試）；後端 `today.rs` 只提供紀錄日期、已有的紀錄筆數與被隱藏的待補紀錄。
+- 使用導覽仍從個案頁開始，導覽開啟時會先切到個案頁（`AppShell.svelte`），到 #81 更新。
 
 ## 登入前的畫面（`src/lib/auth/`）
 
@@ -89,7 +90,7 @@ _English summary at the end._
 ## English summary
 
 - After sign-in, `src/routes/+layout.svelte` wraps every page in `AppShell` (sidebar on the left, the page on the right). Pages are chosen from the part of the URL after `#` (SvelteKit hash routing), so Tauri only serves `index.html`.
-- Routes: `#/` Today, `#/cases`, `#/cases/<id>`, `#/calendar`, `#/settings/<general|form|backup>`. Most of them still show the 1.x screens until the screen issues (#66 to #75) replace them. Until Today (#66) is built, the app opens on the client list as 1.x did.
+- Routes: `#/` Today, `#/cases`, `#/cases/<id>`, `#/calendar`, `#/settings/<general|form|backup>`. Most of them still show the 1.x screens until the screen issues (#66 to #75) replace them. The app opens on Today; its schedule logic lives in `src/lib/today/schedule.ts`.
 - Before sign-in, `src/lib/auth/AuthScreen.svelte` shows first-run setup, sign-in, database-not-found, password reset by recovery code, and the save-recovery-code screen. The recovery code is shown once and never stored by the frontend; the clipboard is cleared 60 seconds after copying, and the text-file download never defaults to the database folder.
 - Build links with `resolve()` from `$app/paths` (lint enforces it), and navigate from code with the helpers in `src/lib/navigation.ts`. Route parameter matchers live in `src/params.ts`.
 - `src/lib/design/` is copied verbatim from the TheraNotes design system. Do not edit it by hand; overwrite it when the design system changes and drop the Google Fonts `@import` from `theranotes.css` (the content security policy blocks remote fonts). Prettier skips this folder.

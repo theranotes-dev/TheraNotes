@@ -5,7 +5,7 @@
   import SessionList from './SessionList.svelte';
   import SessionForm from './SessionForm.svelte';
   import ExportSessionDialog from './ExportSessionDialog.svelte';
-  import { goToCases } from '#lib/navigation.ts';
+  import { goToCases, takeRecordRequest } from '#lib/navigation.ts';
   import { FIELD_CONFIGS, getFieldMetadata, CATEGORY_ORDER } from '#lib/fieldConfig.ts';
 
   // 這個元件會從個案頁的路由（/cases/編號）接收要顯示的個案 ID
@@ -21,7 +21,22 @@
   let isLoadingSettings = $state(true);
 
   // 諮商紀錄相關狀態
-  let isAddingSession = $state(false);
+  // 從今日頁按「寫紀錄」過來時，直接開啟新增紀錄的表單並帶入那一場的日期與時間。
+  // 存檔或取消後就清掉，之後再按新增紀錄是一般的預設值。
+  // svelte-ignore state_referenced_locally
+  let recordRequest = $state(takeRecordRequest(caseId));
+  // svelte-ignore state_referenced_locally
+  let isAddingSession = $state(recordRequest !== null);
+  let sessionSection = $state<HTMLElement>();
+  let scrolledToForm = false;
+
+  // 紀錄區塊在個案資料下方：資料載入後捲到表單，不必自己往下找
+  $effect(() => {
+    if (recordRequest && caseData && sessionSection && !scrolledToForm) {
+      scrolledToForm = true;
+      sessionSection.scrollIntoView({ block: 'start' });
+    }
+  });
   let editingSession = $state<Session | null>(null);
   let sessionListRef = $state<any>(null);
 
@@ -135,6 +150,7 @@
 
   function handleSessionSaved() {
     isAddingSession = false;
+    recordRequest = null;
     editingSession = null;
     // 重新載入諮商紀錄列表
     if (sessionListRef?.refresh) {
@@ -144,6 +160,7 @@
 
   function handleSessionCancel() {
     isAddingSession = false;
+    recordRequest = null;
     editingSession = null;
   }
 
@@ -354,7 +371,10 @@
         {/each}
 
         <!-- 諮商紀錄區塊（始終顯示） -->
-        <div class="bg-cream-50 rounded-xl p-6 border border-warm-gray-200">
+        <div
+          bind:this={sessionSection}
+          class="bg-cream-50 rounded-xl p-6 border border-warm-gray-200"
+        >
           <h2 class="text-2xl font-bold text-warm-gray-900 border-b border-warm-gray-300 pb-3 mb-6">
             諮商紀錄
           </h2>
@@ -364,6 +384,8 @@
               {caseId}
               sessionData={editingSession}
               {caseData}
+              initialDate={recordRequest?.date}
+              initialTime={recordRequest?.time}
               onSaved={handleSessionSaved}
               onCancel={handleSessionCancel}
             />
