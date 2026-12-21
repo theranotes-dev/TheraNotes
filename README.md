@@ -144,6 +144,8 @@ TheraNotes is maintained by one person in their spare time, so a reply to an iss
 
 - Questions and ideas: [GitHub Discussions](https://github.com/theranotes-dev/TheraNotes/discussions)
 - Bug reports and feature requests: [GitHub Issues](https://github.com/theranotes-dev/TheraNotes/issues)
+- No GitHub account? Use the [feedback form](https://docs.google.com/forms/d/e/1FAIpQLSdM1y54nR7YbaFn1nyK37_atsBqs0z_vznw3g25o7pQYu8Aiw/viewform) on the website.
+- Want to help build 2.0? Start with the [2.0 contributor guide](docs/CONTRIBUTING_V2.md).
 - Before contributing code, please read the [contributing guide](.github/CONTRIBUTING.md) and the [code of conduct](.github/CODE_OF_CONDUCT.md). See [GOVERNANCE.md](.github/GOVERNANCE.md) for how decisions are made.
 - Please do not report security vulnerabilities in public. Email [contact@theranotes.net](mailto:contact@theranotes.net) instead.
 
