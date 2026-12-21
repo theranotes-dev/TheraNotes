@@ -2,6 +2,36 @@
 
 本檔案記錄 TheraNotes 各版本的變更。1.6.6 之後的版本由 [release-please](https://github.com/googleapis/release-please) 依 commit 訊息自動產生。
 
+## [2.0.0-alpha.1](https://github.com/theranotes-dev/TheraNotes/compare/v1.6.7...v2.0.0-alpha.1) (2026-12-21)
+
+
+### ✨ 新功能 Features
+
+* 2.0 資料庫結構（schema 版本 20）與整體可退回的遷移 ([#110](https://github.com/theranotes-dev/TheraNotes/issues/110)) ([c9baf3f](https://github.com/theranotes-dev/TheraNotes/commit/c9baf3ffae8d98584b943642111143c041c53ddd))
+* PDF 匯出改用 Typst 排版並內附字型 ([#102](https://github.com/theranotes-dev/TheraNotes/issues/102)) ([c483a22](https://github.com/theranotes-dev/TheraNotes/commit/c483a2281ccbeb6967d7f1181b6df694ce33d9da))
+* Word 匯出改為自行產生並重新設計版面 ([#100](https://github.com/theranotes-dev/TheraNotes/issues/100)) ([0d4efaa](https://github.com/theranotes-dev/TheraNotes/commit/0d4efaa352421d3424163caea04d28b5efe562c8))
+* Word 匯出每次晤談換頁並加上大綱階層 ([#101](https://github.com/theranotes-dev/TheraNotes/issues/101)) ([7cc1cd3](https://github.com/theranotes-dev/TheraNotes/commit/7cc1cd332c066c4146c6c23ca4f19b70b34bbafb))
+* 介面骨架改為側欄工作區與頁面路由 ([#122](https://github.com/theranotes-dev/TheraNotes/issues/122)) ([cc6762f](https://github.com/theranotes-dev/TheraNotes/commit/cc6762f11014ddb2fa83acafbed7d24bbf4a313f))
+* 備份改為保留份數並顯示占用空間 ([#119](https://github.com/theranotes-dev/TheraNotes/issues/119)) ([32d2126](https://github.com/theranotes-dev/TheraNotes/commit/32d21269ee37fa2ae50cbb935fe2cbdb10aafc95))
+* 加入 .tndb 單一檔案格式的讀寫層與檔頭 ([#103](https://github.com/theranotes-dev/TheraNotes/issues/103)) ([30509f2](https://github.com/theranotes-dev/TheraNotes/commit/30509f2c66b426bdd16fe41c34fb3ef5f4c5746a))
+* 加入還原碼（產生、驗證、以還原碼重設密碼） ([#105](https://github.com/theranotes-dev/TheraNotes/issues/105)) ([569ec04](https://github.com/theranotes-dev/TheraNotes/commit/569ec04cef24386369dee1a507a7f903fe5821bd))
+* 升級前詢問並自動備份，失敗時資料庫維持原狀 ([#115](https://github.com/theranotes-dev/TheraNotes/issues/115)) ([b76d0f9](https://github.com/theranotes-dev/TheraNotes/commit/b76d0f98f2ef36648b33d1562b4b7cb5d187db2c))
+* 建立介面文字的多語架構 ([#121](https://github.com/theranotes-dev/TheraNotes/issues/121)) ([8ea7ff2](https://github.com/theranotes-dev/TheraNotes/commit/8ea7ff2328652fc7afea28cc37b5c9e4dde4c068))
+* 登入、首次設定與還原碼畫面改用新介面 ([#123](https://github.com/theranotes-dev/TheraNotes/issues/123)) ([2ff3e77](https://github.com/theranotes-dev/TheraNotes/commit/2ff3e77d05a42c082083cf4102297742dd3b255a))
+* 登入後比對並重建還原資料，密碼與還原碼用畢即清除 ([#109](https://github.com/theranotes-dev/TheraNotes/issues/109)) ([e2a1d69](https://github.com/theranotes-dev/TheraNotes/commit/e2a1d69a99b01e5cc3bb491b27d8a7a067f71ba4))
+* 登入時將舊版 .db 升級為 .tndb，並提供匯出為 .db ([#104](https://github.com/theranotes-dev/TheraNotes/issues/104)) ([da381f8](https://github.com/theranotes-dev/TheraNotes/commit/da381f8ccce4649fb61e5bb2524ca629612af756))
+* 背景自動整理資料庫（漸進式回收空間） ([#108](https://github.com/theranotes-dev/TheraNotes/issues/108)) ([5ad50ff](https://github.com/theranotes-dev/TheraNotes/commit/5ad50ff9514a108dc585508904a064b0b568e398))
+* 草稿改存加密資料庫，不再以明文寫入 localStorage ([#116](https://github.com/theranotes-dev/TheraNotes/issues/116)) ([e104e28](https://github.com/theranotes-dev/TheraNotes/commit/e104e284cc0e0e45d788064b827347788d56e67e))
+* 設定內容安全政策（CSP） ([#106](https://github.com/theranotes-dev/TheraNotes/issues/106)) ([affe3aa](https://github.com/theranotes-dev/TheraNotes/commit/affe3aafdb28e57a5f3f0a5ebc77183dfdc0ec10))
+* 設定可刪除先前保留的舊版附件原檔 ([#118](https://github.com/theranotes-dev/TheraNotes/issues/118)) ([ea696c2](https://github.com/theranotes-dev/TheraNotes/commit/ea696c289d7cb41e57e8f573aa2c24a88db0b1aa))
+* 附件改存加密資料庫，舊版明文附件登入後移入 ([#117](https://github.com/theranotes-dev/TheraNotes/issues/117)) ([95a5232](https://github.com/theranotes-dev/TheraNotes/commit/95a5232ac8c23b24b6354b747d5c9bfbf7583c69))
+
+
+### 🐛 錯誤修正 Bug Fixes
+
+* **deps:** 升級 rusqlite 至 0.44（SQLCipher 4.21、SQLite 3.54） ([#97](https://github.com/theranotes-dev/TheraNotes/issues/97)) ([676a2a3](https://github.com/theranotes-dev/TheraNotes/commit/676a2a3a923d6ef3d192351c965a903d66e1a420))
+* 個案的代號、性別、生日等欄位為空值時，個案清單讀取失敗 ([#111](https://github.com/theranotes-dev/TheraNotes/issues/111)) ([058f1f5](https://github.com/theranotes-dev/TheraNotes/commit/058f1f5eed9e979ea17ae20862898d3461832074))
+
 ## [1.6.7](https://github.com/theranotes-dev/TheraNotes/compare/v1.6.6...v1.6.7) (2026-12-20)
 
 
