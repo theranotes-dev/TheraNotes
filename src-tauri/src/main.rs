@@ -8,7 +8,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_clipboard_manager::ClipboardExt;
 use theranotes_lib::attachments;
+use theranotes_lib::security;
 use theranotes_lib::tndb::convert as dbfile;
 use theranotes_lib::tndb::recovery;
 use zeroize::Zeroizing;
@@ -527,6 +529,52 @@ fn spawn_background_reclaim(app_handle: AppHandle) {
 
 // --- Tauri Commands ---
 
+/// 密碼不正確時回傳給前端的代碼，畫面上的文字由前端依語言顯示。
+const WRONG_PASSWORD: &str = "WRONG_PASSWORD";
+/// 還原碼不正確時回傳給前端的代碼。
+const RECOVERY_CODE_INCORRECT: &str = "RECOVERY_CODE_INCORRECT";
+
+fn legacy_error(e: dbfile::UpgradeError) -> String {
+    match e {
+        dbfile::UpgradeError::WrongPasswordOrCorrupt => WRONG_PASSWORD.to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn recovery_error(e: recovery::RecoveryError) -> String {
+    match e {
+        recovery::RecoveryError::WrongCode => RECOVERY_CODE_INCORRECT.to_string(),
+        recovery::RecoveryError::WrongPassword => WRONG_PASSWORD.to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// 登入前畫面需要的資料庫資訊。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DatabaseLocation {
+    /// 資料庫檔案的完整路徑
+    path: String,
+    /// 檔案是否存在（找不到時畫面改為引導重新指定位置）
+    exists: bool,
+    /// 檔案內是否有還原資料，也就是能不能用還原碼重設密碼
+    recovery_available: bool,
+}
+
+/// 目前設定的資料庫位置。不需要登入，也不會開啟資料庫。
+#[tauri::command]
+fn database_location(db_path: State<DbPath>) -> DatabaseLocation {
+    let path = db_path.0.lock().unwrap().clone();
+    let recovery_available = dbfile::has_tndb_extension(&path)
+        && recovery::read_header_file(&path)
+            .is_ok_and(|(header, _)| header.slots.iter().any(Option::is_some));
+    DatabaseLocation {
+        exists: path.exists(),
+        path: path.to_string_lossy().to_string(),
+        recovery_available,
+    }
+}
+
 #[tauri::command]
 fn unlock_database(
     password: String,
@@ -550,12 +598,11 @@ fn unlock_database(
             let already_converted = current_path.with_extension("tndb").exists();
             if !already_converted && !upgrade_confirmed {
                 // 先確認密碼正確，才詢問是否升級
-                dbfile::check_legacy_password(&current_path, &password)
-                    .map_err(|e| e.to_string())?;
+                dbfile::check_legacy_password(&current_path, &password).map_err(legacy_error)?;
                 return Err("UPGRADE_CONFIRMATION_REQUIRED".to_string());
             }
             current_path =
-                dbfile::upgrade_legacy(&current_path, &password).map_err(|e| e.to_string())?;
+                dbfile::upgrade_legacy(&current_path, &password).map_err(legacy_error)?;
             converted_from_legacy = !already_converted;
             println!("已將舊版資料庫升級為: {}", current_path.display());
         } else {
@@ -589,7 +636,7 @@ fn unlock_database(
                 || e.to_string().contains("file is not a database")
             {
                 if db_exists {
-                    "資料庫密碼錯誤或檔案已損毀".to_string()
+                    WRONG_PASSWORD.to_string()
                 } else {
                     "密碼設定失敗".to_string()
                 }
@@ -632,6 +679,11 @@ fn unlock_database(
         println!("升級前的備份: {}", path.display());
     }
     println!("資料庫遷移檢查完成！");
+
+    if !db_exists {
+        // 新資料庫：記下設定密碼的日期（只供設定頁顯示，失敗不影響使用）
+        let _ = security::record_today(&conn, security::PASSWORD_CHANGED_KEY);
+    }
 
     // 已發放還原碼的資料庫：登入後在背景比對檔頭的還原資料
     let recovery_salt = match recovery::needs_reconcile(&conn) {
@@ -3114,7 +3166,8 @@ fn check_and_auto_backup_on_exit(app_handle: AppHandle) -> Result<Option<Vec<Str
     Ok(Some(backed_up_files))
 }
 
-#[tauri::command]
+// 重新加密整個資料庫，資料多時需要一段時間，所以不在主執行緒上執行（視窗才不會沒有回應）。
+#[tauri::command(async)]
 fn change_database_password(
     old_password: String,
     new_password: String,
@@ -3136,7 +3189,7 @@ fn change_database_password(
             if e.to_string().contains("unauthorized")
                 || e.to_string().contains("file is not a database")
             {
-                "舊密碼錯誤".to_string()
+                WRONG_PASSWORD.to_string()
             } else {
                 e.to_string()
             }
@@ -3144,10 +3197,10 @@ fn change_database_password(
 
     // 2. 修改密碼。已經發放過還原碼的資料庫要一併換發：還原資料存的是由密碼導出的金鑰，
     //    密碼一改舊的還原碼就失效，所以回傳新的還原碼讓介面顯示。
-    //    尚未發放還原碼時維持原本的做法，只執行 rekey。
+    //    尚未發放還原碼時先執行 rekey，重新連線後再發放（見下方）。
     let has_recovery = dbfile::has_tndb_extension(&current_path)
         && recovery::has_recovery_data(&conn).map_err(|e| e.to_string())?;
-    let new_recovery_code = if has_recovery {
+    let mut new_recovery_code = if has_recovery {
         Some(
             recovery::change_password(&conn, &new_password)
                 .map_err(|e| format!("修改密碼失敗: {}", e))?,
@@ -3178,6 +3231,19 @@ fn change_database_password(
         .query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
         .map_err(|e| format!("新密碼驗證失敗: {}", e))?;
 
+    // 原本沒有還原碼的資料庫，密碼改好後補發一組。失敗不影響已經完成的密碼修改，
+    // 之後可在設定頁重新產生。
+    if new_recovery_code.is_none() && dbfile::has_tndb_extension(&current_path) {
+        match recovery::issue(&new_conn, &new_password) {
+            Ok(code) => new_recovery_code = Some(code),
+            Err(e) => eprintln!("修改密碼後發放還原碼失敗: {}", e),
+        }
+    }
+    let _ = security::record_today(&new_conn, security::PASSWORD_CHANGED_KEY);
+    if new_recovery_code.is_some() {
+        let _ = security::record_today(&new_conn, security::RECOVERY_ISSUED_KEY);
+    }
+
     // 5. 更新全域連線
     {
         let mut conn_lock = db_conn.0.lock().unwrap();
@@ -3202,7 +3268,7 @@ fn has_recovery_code(db_conn: State<DbConnection>) -> Result<bool, String> {
 
 /// 產生（或重新產生）還原碼。需要輸入目前的密碼；舊的還原碼隨之失效。
 /// 還原碼只在這裡回傳一次，程式不會另外保存。
-#[tauri::command]
+#[tauri::command(async)]
 fn issue_recovery_code(
     password: String,
     db_conn: State<DbConnection>,
@@ -3211,7 +3277,8 @@ fn issue_recovery_code(
     let password = Zeroizing::new(password);
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
-    let code = recovery::issue(conn, &password).map_err(|e| e.to_string())?;
+    let code = recovery::issue(conn, &password).map_err(recovery_error)?;
+    let _ = security::record_today(conn, security::RECOVERY_ISSUED_KEY);
     *recovery_health.0.lock().unwrap() = "healthy";
     Ok(code)
 }
@@ -3224,18 +3291,18 @@ fn recovery_code_health(recovery_health: State<RecoveryHealth>) -> &'static str 
 }
 
 /// 忘記密碼的第一步：確認還原碼正確。不需要登入，也不會改動資料庫。
-#[tauri::command]
+#[tauri::command(async)]
 fn verify_recovery_code(code: String, db_path: State<DbPath>) -> Result<(), String> {
     let current_path = db_path.0.lock().unwrap().clone();
     if !current_path.exists() {
         return Err("DB_FILE_NOT_FOUND".to_string());
     }
     let code = Zeroizing::new(code);
-    recovery::verify_code(&current_path, &code).map_err(|e| e.to_string())
+    recovery::verify_code(&current_path, &code).map_err(recovery_error)
 }
 
 /// 忘記密碼的第二步：以還原碼設定新密碼。回傳新的還原碼；之後請用新密碼登入。
-#[tauri::command]
+#[tauri::command(async)]
 fn reset_password_with_recovery_code(
     code: String,
     new_password: String,
@@ -3253,7 +3320,132 @@ fn reset_password_with_recovery_code(
     }
     // 關閉現有連線，避免舊金鑰的連線留著
     *db_conn.0.lock().unwrap() = None;
-    recovery::reset_with_code(&current_path, &code, &new_password).map_err(|e| e.to_string())
+    let new_code =
+        recovery::reset_with_code(&current_path, &code, &new_password).map_err(recovery_error)?;
+
+    // 記下日期（只供設定頁顯示）。資料庫尚未升級到有 app_meta 的版本時會失敗，略過即可。
+    if let Ok(conn) = dbfile::open_file(&current_path) {
+        if conn
+            .pragma_update(None, "key", new_password.as_str())
+            .is_ok()
+        {
+            let _ = security::record_today(&conn, security::PASSWORD_CHANGED_KEY);
+            let _ = security::record_today(&conn, security::RECOVERY_ISSUED_KEY);
+        }
+    }
+    Ok(new_code)
+}
+
+/// 設定頁「資料庫密碼」區塊顯示的資訊。需要已登入。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SecurityInfo {
+    /// 上次設定或修改密碼的日期（YYYY-MM-DD）；由舊版升級的資料庫沒有紀錄
+    password_changed_at: Option<String>,
+    /// 目前這組還原碼的發放日期
+    recovery_issued_at: Option<String>,
+    has_recovery_code: bool,
+}
+
+#[tauri::command]
+fn security_info(db_conn: State<DbConnection>) -> Result<SecurityInfo, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    Ok(SecurityInfo {
+        password_changed_at: security::recorded(conn, security::PASSWORD_CHANGED_KEY),
+        recovery_issued_at: security::recorded(conn, security::RECOVERY_ISSUED_KEY),
+        has_recovery_code: recovery::has_recovery_data(conn).unwrap_or(false),
+    })
+}
+
+// --- 保存還原碼：複製、下載文字檔、列印 ---
+
+/// 複製還原碼後，隔多久自動清除剪貼簿（秒）
+const CLIPBOARD_CLEAR_SECONDS: u64 = 60;
+
+/// 複製到剪貼簿、等待清除的還原碼。計數用來分辨是哪一次複製排定的清除。
+pub struct CopiedRecoveryCode(pub Mutex<(u64, Option<Zeroizing<String>>)>);
+
+/// 把還原碼複製到剪貼簿，並排定稍後清除。回傳幾秒後清除，供畫面提示。
+#[tauri::command]
+fn copy_recovery_code(
+    code: String,
+    app_handle: AppHandle,
+    copied: State<CopiedRecoveryCode>,
+) -> Result<u64, String> {
+    let code = Zeroizing::new(code);
+    app_handle
+        .clipboard()
+        .write_text(code.as_str())
+        .map_err(|e| e.to_string())?;
+    let generation = {
+        let mut guard = copied.0.lock().unwrap();
+        guard.0 += 1;
+        guard.1 = Some(code);
+        guard.0
+    };
+    let handle = app_handle.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(CLIPBOARD_CLEAR_SECONDS));
+        clear_copied_recovery_code(&handle, Some(generation));
+    });
+    Ok(CLIPBOARD_CLEAR_SECONDS)
+}
+
+/// 清除剪貼簿裡的還原碼。`generation` 有值時，只處理那一次複製（之後又複製過就交給新的排程）。
+/// 只在剪貼簿裡仍是那組還原碼時才清除，不動使用者之後複製的其他內容。
+fn clear_copied_recovery_code(app_handle: &AppHandle, generation: Option<u64>) {
+    let state = app_handle.state::<CopiedRecoveryCode>();
+    let mut guard = state.0.lock().unwrap();
+    if generation.is_some_and(|g| g != guard.0) {
+        return;
+    }
+    let Some(code) = guard.1.take() else {
+        return;
+    };
+    let clipboard = app_handle.clipboard();
+    if clipboard
+        .read_text()
+        .is_ok_and(|text| text == code.as_str())
+    {
+        let _ = clipboard.clear();
+    }
+}
+
+/// 還原碼文字檔的預設儲存資料夾：文件、桌面、下載、家目錄中第一個不是資料庫資料夾的。
+/// 都不合適時回傳 `None`。
+#[tauri::command]
+fn recovery_code_save_dir(app_handle: AppHandle, db_path: State<DbPath>) -> Option<String> {
+    let db_file = db_path.0.lock().unwrap().clone();
+    let db_dir = db_file.parent()?;
+    let paths = app_handle.path();
+    let candidates: Vec<PathBuf> = [
+        paths.document_dir(),
+        paths.desktop_dir(),
+        paths.download_dir(),
+        paths.home_dir(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    security::default_code_dir(db_dir, &candidates).map(|dir| dir.to_string_lossy().to_string())
+}
+
+/// 把還原碼文字檔存到使用者在儲存對話框選的位置。
+#[tauri::command]
+fn save_recovery_code_file(path: String, contents: String) -> Result<(), String> {
+    let contents = Zeroizing::new(contents);
+    let path = PathBuf::from(path);
+    if !security::is_text_file_path(&path) {
+        return Err("還原碼只能存成 .txt 檔".to_string());
+    }
+    fs::write(&path, contents.as_bytes()).map_err(|e| e.to_string())
+}
+
+/// 開啟系統的列印對話框，列印目前視窗的內容（畫面用列印樣式只留還原碼）。
+#[tauri::command]
+fn print_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.print().map_err(|e| e.to_string())
 }
 
 // --- 附件管理相關指令 ---
@@ -3702,6 +3894,7 @@ fn main() {
             app.manage(DbPath(Mutex::new(db_path.clone())));
             app.manage(DbConnection(Mutex::new(None)));
             app.manage(RecoveryHealth(Mutex::new("unknown")));
+            app.manage(CopiedRecoveryCode(Mutex::new((0, None))));
             spawn_background_reclaim(app.handle().clone());
             // 上次開啟附件時解出的暫存檔
             clear_opened_attachments(app.handle());
@@ -3711,6 +3904,7 @@ fn main() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
             add_case,
             unlock_database,
@@ -3748,6 +3942,12 @@ fn main() {
             issue_recovery_code,
             verify_recovery_code,
             reset_password_with_recovery_code,
+            database_location,
+            security_info,
+            copy_recovery_code,
+            recovery_code_save_dir,
+            save_recovery_code_file,
+            print_window,
             export_sessions,
             get_donation_prompt_shown,
             set_donation_prompt_shown,
@@ -3781,6 +3981,8 @@ fn main() {
             if let tauri::RunEvent::Exit = event {
                 // 結束時清掉開啟附件用的暫存檔
                 clear_opened_attachments(app_handle);
+                // 還原碼若還留在剪貼簿，結束前清掉
+                clear_copied_recovery_code(app_handle, None);
             }
         });
 }

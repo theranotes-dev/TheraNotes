@@ -44,4 +44,24 @@ describe('Dialog', () => {
     flushSync();
     expect(dialogElement()).toHaveAttribute('open');
   });
+
+  it('不能關閉的對話框按 Esc 或點背景都不會關閉', async () => {
+    const onclose = vi.fn();
+    render(Dialog, {
+      open: true,
+      title: '正在修改密碼',
+      dismissible: false,
+      onclose,
+      children: body
+    });
+
+    const cancel = new Event('cancel', { cancelable: true });
+    dialogElement().dispatchEvent(cancel);
+    expect(cancel.defaultPrevented).toBe(true);
+
+    await fireEvent.click(dialogElement());
+    flushSync();
+    expect(dialogElement()).toHaveAttribute('open');
+    expect(onclose).not.toHaveBeenCalled();
+  });
 });

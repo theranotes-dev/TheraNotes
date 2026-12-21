@@ -4,7 +4,7 @@
   import '#lib/design/tokens.css';
   import '#lib/design/theranotes.css';
   import { isAuthenticated } from '#lib/stores/authStore.ts';
-  import Login from '#lib/components/Login.svelte';
+  import AuthScreen from '#lib/auth/AuthScreen.svelte';
   import AppShell from '#lib/shell/AppShell.svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
   import {
@@ -413,7 +413,7 @@
     {@render children?.()}
   </AppShell>
 {:else}
-  <Login />
+  <AuthScreen />
 {/if}
 
 <style>

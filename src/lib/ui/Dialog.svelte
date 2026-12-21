@@ -22,6 +22,8 @@
     width?: number;
     /** 點對話框外的背景是否關閉；alertdialog 預設不關閉 */
     closeOnBackdrop?: boolean;
+    /** false 時按 Esc 或點背景都不會關閉（進行中、或必須先完成的步驟） */
+    dismissible?: boolean;
     onclose?: () => void;
     children?: Snippet;
     actions?: Snippet;
@@ -33,6 +35,7 @@
     role = 'dialog',
     width = 440,
     closeOnBackdrop,
+    dismissible = true,
     onclose,
     children,
     actions
@@ -42,7 +45,7 @@
   const uid = $props.id();
   const titleId = `dialog-title-${uid}`;
 
-  let backdropCloses = $derived(closeOnBackdrop ?? role === 'dialog');
+  let backdropCloses = $derived(dismissible && (closeOnBackdrop ?? role === 'dialog'));
 
   $effect(() => {
     if (!dialog) return;
@@ -65,7 +68,15 @@
 
   // 按 Esc 時瀏覽器會自己關掉 <dialog> 並觸發 close 事件，這裡把狀態同步回來
   function handleClose() {
+    if (!dismissible && open) {
+      // 不能關閉的對話框被瀏覽器關掉時（例如連按兩次 Esc），重新開啟
+      if (dialog && typeof dialog.showModal === 'function') dialog.showModal();
+      return;
+    }
     requestClose();
+  }
+  function handleCancel(event: Event) {
+    if (!dismissible) event.preventDefault();
   }
 
   function handleClick(event: MouseEvent) {
@@ -82,6 +93,7 @@
   aria-modal="true"
   style:width="{width}px"
   onclose={handleClose}
+  oncancel={handleCancel}
   onclick={handleClick}
 >
   {#if title}<h3 id={titleId}>{title}</h3>{/if}

@@ -1,0 +1,304 @@
+<!--
+  登入前的所有畫面與它們之間的流程：
+  首次設定、登入、找不到資料庫、以還原碼重設密碼、保存還原碼。解鎖成功後把 isAuthenticated 設為 true。
+
+  還原碼的發放時機：
+  - 建立新資料庫後。
+  - 既有的資料庫（包含由 1.6.x 升級的）登入時還沒有還原碼，就在這次登入後發放一組。
+  - 以還原碼重設密碼後（後端換發）。
+-->
+<script lang="ts">
+  import { invoke } from '@tauri-apps/api/core';
+  import { onMount } from 'svelte';
+  import RestoreDialog from '#lib/components/RestoreDialog.svelte';
+  import UpgradeConfirmDialog from '#lib/components/UpgradeConfirmDialog.svelte';
+  import { t } from '#lib/i18n/index.svelte.ts';
+  import { isAuthenticated } from '#lib/stores/authStore.ts';
+  import Loader from '#lib/ui/Loader.svelte';
+  import AuthLayout from './AuthLayout.svelte';
+  import DatabaseNotFound from './DatabaseNotFound.svelte';
+  import LoginForm from './LoginForm.svelte';
+  import RecoverCodeStep from './RecoverCodeStep.svelte';
+  import RecoverPasswordStep from './RecoverPasswordStep.svelte';
+  import SaveRecoveryCode from './SaveRecoveryCode.svelte';
+  import SetupWizard from './SetupWizard.svelte';
+  import {
+    DB_FILE_NOT_FOUND,
+    RECOVERY_CODE_INCORRECT,
+    UPGRADE_CONFIRMATION_REQUIRED,
+    WRONG_PASSWORD,
+    today,
+    type RecoveryCodeInfo
+  } from './recoveryCode.ts';
+
+  type DatabaseLocation = { path: string; exists: boolean; recoveryAvailable: boolean };
+  type View =
+    'loading' | 'setup' | 'login' | 'notFound' | 'recoverCode' | 'recoverPassword' | 'saveCode';
+
+  let view = $state<View>('loading');
+  let location = $state<DatabaseLocation>({ path: '', exists: false, recoveryAvailable: false });
+  /** 還沒有任何設定（第一次開啟程式）：首次設定不能返回登入 */
+  let firstRun = $state(false);
+
+  let busy = $state(false);
+  let error = $state('');
+
+  // 等待使用者確認升級的那一次登入
+  let upgrade = $state<{ password: string; create: boolean } | null>(null);
+  let upgrading = $state(false);
+
+  // 以還原碼重設密碼時，通過驗證的還原碼
+  let recoveryCode = $state('');
+
+  let codeScreen = $state<{
+    info: RecoveryCodeInfo;
+    variant: 'created' | 'reset';
+    afterSetup: boolean;
+    ondone: () => void;
+  } | null>(null);
+
+  let showRestore = $state(false);
+
+  onMount(async () => {
+    try {
+      firstRun = await invoke<boolean>('is_first_run');
+    } catch (e) {
+      console.error('檢查首次執行失敗:', e);
+    }
+    if (firstRun) {
+      view = 'setup';
+    } else {
+      await showLogin();
+    }
+  });
+
+  async function refreshLocation() {
+    try {
+      location = await invoke<DatabaseLocation>('database_location');
+    } catch (e) {
+      console.error('讀取資料庫位置失敗:', e);
+    }
+  }
+
+  /** 回到登入頁；資料庫檔案不在時改顯示「找不到資料庫」 */
+  async function showLogin() {
+    error = '';
+    busy = false;
+    recoveryCode = '';
+    await refreshLocation();
+    view = location.exists ? 'login' : 'notFound';
+  }
+
+  function enter() {
+    isAuthenticated.set(true);
+  }
+
+  /**
+   * 以密碼解鎖（create 為 true 時建立新資料庫），成功後進入程式；
+   * 資料庫還沒有還原碼時，先發放一組並顯示保存畫面。
+   */
+  async function unlock(
+    password: string,
+    options: { create?: boolean; confirmUpgrade?: boolean; failureKey?: FailureKey } = {}
+  ) {
+    const { create = false, confirmUpgrade = false, failureKey = 'auth.login.failed' } = options;
+    busy = true;
+    error = '';
+    try {
+      await invoke('unlock_database', {
+        password,
+        createIfNotExists: create,
+        confirmUpgrade
+      });
+    } catch (e) {
+      busy = false;
+      const message = String(e);
+      if (message.includes(UPGRADE_CONFIRMATION_REQUIRED) && !confirmUpgrade) {
+        // 密碼正確，但資料庫需要升級：先詢問
+        upgrade = { password, create };
+      } else if (message.includes(DB_FILE_NOT_FOUND)) {
+        await showLogin();
+      } else if (message.includes(WRONG_PASSWORD)) {
+        error = t('auth.login.wrongPassword');
+      } else {
+        console.error('解鎖資料庫失敗:', e);
+        error = t(failureKey, { detail: message });
+      }
+      return;
+    }
+
+    upgrade = null;
+    const afterSetup = view === 'setup';
+    await refreshLocation();
+    const code = await issueCodeIfMissing(password);
+    busy = false;
+    if (code) {
+      codeScreen = {
+        info: { code, path: location.path, date: today(), kind: 'created' },
+        variant: 'created',
+        afterSetup,
+        ondone: enter
+      };
+      view = 'saveCode';
+    } else {
+      enter();
+    }
+  }
+
+  type FailureKey = 'auth.login.failed' | 'setup.password.failed';
+
+  /** 資料庫還沒有還原碼時發放一組。失敗不擋登入，之後可在設定頁產生。 */
+  async function issueCodeIfMissing(password: string): Promise<string | null> {
+    try {
+      if (await invoke<boolean>('has_recovery_code')) return null;
+      return await invoke<string>('issue_recovery_code', { password });
+    } catch (e) {
+      console.error('發放還原碼失敗:', e);
+      return null;
+    }
+  }
+
+  async function confirmUpgrade() {
+    if (!upgrade) return;
+    upgrading = true;
+    await unlock(upgrade.password, { create: upgrade.create, confirmUpgrade: true });
+    upgrading = false;
+    upgrade = null;
+  }
+
+  async function verifyCode(code: string) {
+    busy = true;
+    error = '';
+    try {
+      await invoke('verify_recovery_code', { code });
+      recoveryCode = code;
+      view = 'recoverPassword';
+    } catch (e) {
+      const message = String(e);
+      if (message.includes(DB_FILE_NOT_FOUND)) {
+        await showLogin();
+      } else if (message.includes(RECOVERY_CODE_INCORRECT)) {
+        error = t('recover.code.wrong');
+      } else {
+        console.error('驗證還原碼失敗:', e);
+        error = t('recover.code.failed', { detail: message });
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function resetPassword(newPassword: string) {
+    busy = true;
+    error = '';
+    try {
+      const code = await invoke<string>('reset_password_with_recovery_code', {
+        code: recoveryCode,
+        newPassword
+      });
+      recoveryCode = '';
+      await refreshLocation();
+      codeScreen = {
+        info: { code, path: location.path, date: today(), kind: 'updated' },
+        variant: 'reset',
+        afterSetup: false,
+        // 保存好新的還原碼後，直接以新密碼登入
+        ondone: async () => {
+          view = 'login';
+          await unlock(newPassword);
+        }
+      };
+      view = 'saveCode';
+    } catch (e) {
+      const message = String(e);
+      if (message.includes(RECOVERY_CODE_INCORRECT)) {
+        // 驗證後檔案被換掉之類的少見情況：回到步驟 1 重新輸入
+        view = 'recoverCode';
+        error = t('recover.code.wrong');
+      } else {
+        console.error('重設密碼失敗:', e);
+        error = t('recover.password.failed', { detail: message });
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  function go(next: View) {
+    error = '';
+    busy = false;
+    view = next;
+  }
+</script>
+
+{#if view === 'loading'}
+  <AuthLayout width={400}>
+    <div class="loading"><Loader /></div>
+  </AuthLayout>
+{:else if view === 'setup'}
+  <SetupWizard
+    canReturn={!firstRun}
+    {busy}
+    {error}
+    onreturn={showLogin}
+    onexisting={() => {
+      firstRun = false;
+      void showLogin();
+    }}
+    oncreate={(password) => unlock(password, { create: true, failureKey: 'setup.password.failed' })}
+  />
+{:else if view === 'login'}
+  <LoginForm
+    path={location.path}
+    {busy}
+    {error}
+    onsubmit={(password) => unlock(password)}
+    onforgot={location.recoveryAvailable ? () => go('recoverCode') : undefined}
+    onchangelocation={() => go('setup')}
+  />
+{:else if view === 'notFound'}
+  <DatabaseNotFound
+    path={location.path}
+    onretry={showLogin}
+    onchoose={() => go('setup')}
+    onrestore={() => (showRestore = true)}
+  />
+{:else if view === 'recoverCode'}
+  <RecoverCodeStep path={location.path} {busy} {error} onsubmit={verifyCode} oncancel={showLogin} />
+{:else if view === 'recoverPassword'}
+  <RecoverPasswordStep
+    path={location.path}
+    {busy}
+    {error}
+    onsubmit={resetPassword}
+    oncancel={showLogin}
+  />
+{:else if view === 'saveCode' && codeScreen}
+  <SaveRecoveryCode
+    info={codeScreen.info}
+    variant={codeScreen.variant}
+    afterSetup={codeScreen.afterSetup}
+    ondone={codeScreen.ondone}
+  />
+{/if}
+
+{#if upgrade}
+  <UpgradeConfirmDialog
+    isUpgrading={upgrading}
+    onConfirm={confirmUpgrade}
+    onCancel={() => {
+      upgrade = null;
+      busy = false;
+    }}
+  />
+{/if}
+
+<RestoreDialog bind:isOpen={showRestore} />
+
+<style>
+  .loading {
+    display: flex;
+    justify-content: center;
+    padding: 24px 0;
+  }
+</style>
