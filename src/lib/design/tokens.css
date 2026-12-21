@@ -1,0 +1,154 @@
+/* 從 TheraNotes 設計系統複製（tokens.css）。請勿手改：設計系統更新時整份覆蓋。 */
+/* TheraNotes 設計系統 — generated from tokens.json */
+:root, [data-theme="light"] {
+  --brand: #c85243; /* 品牌磚紅（logo 原色）。logo、插圖、選取指示、圖表主色、大字強調。米白字在淺色版上 4.28:1，只配 24px 以上或粗體 18.66px 以上。 */
+  --brand-strong: #a8402f; /* 深磚紅。主要按鈕底、連結、小字強調、選取中的導覽。淺色在 bg 上 5.9:1，深色在 surface 上 7.5:1。 */
+  --brand-soft: #f6ddd8; /* 磚紅淡底。選取列、提示徽章、官網強調區塊底。 */
+  --on-brand: #fdfbf7; /* 放在 brand-strong（以及大字的 brand）上的文字與圖示。 */
+  --bg: #fdfcfa; /* 米白（淺）／夜色（深）。官網頁面底與程式主內容區底。 */
+  --bg-subtle: #f7f5f2; /* 淡紙色，只比 bg 深一階。程式側欄、官網交替段落、頁尾。 */
+  --surface: #ffffff; /* 卡片、輸入框、對話框、選單等浮起的表面。 */
+  --surface-hover: #f2efeb; /* 可點擊表面（列、選單項、次要按鈕）的滑過狀態。 */
+  --line: #eadfd1; /* 分隔線、卡片外框、表格格線。只做裝飾性分隔，不能當唯一的控制項邊界。 */
+  --line-strong: #948678; /* 輸入框、核取方塊、次要按鈕的外框，對 surface 達 3:1。 */
+  --ink: #2e2723; /* 主要文字（品牌墨色）。在 bg、bg-subtle、surface 上皆 ≥ 12:1。 */
+  --ink-muted: #6e635a; /* 次要文字、說明、占位字、時間戳。淺色在 bg 上 5.6:1，深色 9.6:1。 */
+  --success: #4e6b47; /* 成功、進行中（例：晤談中、已儲存）。 */
+  --success-soft: #e5eedf; /* success 的淡底，配 success 文字 5.0:1。 */
+  --warning: #865a12; /* 提醒、中風險。在 warning-soft 上 4.7:1。 */
+  --warning-soft: #f3e2c6; /* warning 的淡底。 */
+  --danger: #9e3626; /* 錯誤、刪除、高風險。比 brand-strong 更深，搭配圖示或文字說明，不只靠顏色。 */
+  --danger-soft: #f6ddd8; /* danger 的淡底（與 brand-soft 同值，靠文字與圖示區分）。 */
+  --info: #6e5a7a; /* 中性資訊、已結案等封存狀態。 */
+  --info-soft: #ece6ef; /* info 的淡底。 */
+  --night: #1f1a17; /* 吐司與官網深色段落的底，兩個主題都維持深色；上面的文字用 bg 的淺色值 #FDFBF7。 */
+  --focus-ring: #a8402f; /* 鍵盤焦點：2px 實線，外距 2px。 */
+  --shadow-sm: 0 1px 2px rgba(46,39,35,0.06), 0 0 0 1px rgba(46,39,35,0.04); /* 卡片、輸入框的靜態陰影。 */
+  --shadow-md: 0 8px 24px rgba(80,50,30,0.10); /* 選單、吐司、滑過的卡片。 */
+  --shadow-lg: 0 24px 64px rgba(70,40,20,0.18); /* 對話框、官網產品截圖。 */
+}
+[data-theme="dark"] {
+  --brand: #e9846f;
+  --brand-strong: #f0a090;
+  --brand-soft: #4a2a24;
+  --on-brand: #1f1a17;
+  --bg: #1f1a17;
+  --bg-subtle: #171310;
+  --surface: #2a221f;
+  --surface-hover: #332a26;
+  --line: #3b302b;
+  --line-strong: #7a6b60;
+  --ink: #f4ede3;
+  --ink-muted: #cdbfaf;
+  --success: #a9c2a3;
+  --success-soft: #2b3527;
+  --warning: #e0b46e;
+  --warning-soft: #3d3020;
+  --danger: #f2a497;
+  --danger-soft: #4a2a24;
+  --info: #c2aecd;
+  --info-soft: #34293a;
+  --night: #120f0d;
+  --focus-ring: #f0a090;
+  --shadow-sm: 0 1px 2px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.04);
+  --shadow-md: 0 8px 24px rgba(0,0,0,0.45);
+  --shadow-lg: 0 24px 64px rgba(0,0,0,0.6);
+}
+:root {
+  --space-1: 4px; /* 圖示與文字的最小間距。 */
+  --space-2: 8px; /* 按鈕內圖示間距、緊密列表。 */
+  --space-3: 12px; /* 欄位標籤與輸入框、導覽項目內距。 */
+  --space-4: 16px; /* 按鈕水平內距、卡片之間。 */
+  --space-5: 24px; /* 卡片與對話框內距。 */
+  --space-6: 32px; /* 程式頁面內距、區塊間距。 */
+  --space-8: 64px; /* 官網段落之間（桌機）。 */
+  --space-10: 96px; /* 官網首屏與大段落上下留白。 */
+  --radius-sm: 6px; /* 核取方塊、kbd、小徽章。 */
+  --radius-md: 10px; /* 按鈕、輸入框、導覽項目、選單。 */
+  --radius-lg: 14px; /* 卡片、吐司、提示橫幅。 */
+  --radius-xl: 20px; /* 對話框、官網大卡片與截圖外框。 */
+  --radius-pill: 999px; /* 標籤、開關。 */
+  --radius-icon: 23%; /* App 圖示外框的圓角比例（logo 108/464），不用在介面元件。 */
+  --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace;
+  --text-display: 700 48px/1.2 var(--font-sans); /* 官網首屏主標。手機版降到 h1。 */
+  --text-h1: 700 36px/1.25 var(--font-sans); /* 官網段落主標、程式內大型空狀態標題。 */
+  --text-lead: 400 18px/1.7 var(--font-sans); /* 官網主標下的引言、段落導言。 */
+  --text-h2: 700 24px/1.35 var(--font-sans); /* 程式頁面標題、官網小節標題。 */
+  --text-h3: 700 18px/1.4 var(--font-sans); /* 卡片標題、對話框標題、面板標題。 */
+  --text-body: 400 15px/1.65 var(--font-sans); /* 程式與官網的內文（官網長文可用 16px）。 */
+  --text-label: 500 14px/1.45 var(--font-sans); /* 按鈕、欄位標籤、導覽項目。 */
+  --text-caption: 400 13px/1.45 var(--font-sans); /* 說明文字、時間戳、表格次要欄。 */
+  --text-overline: 700 12px/1.4 var(--font-sans); /* 官網段落上方小標、側欄分組標題。 */
+  --text-code: 400 13px/1.5 var(--font-mono); /* 個案編號、檔名、快捷鍵、版本號。 */
+}
+.display {
+  font-family: var(--font-sans);
+  font-size: 48px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.h1 {
+  font-family: var(--font-sans);
+  font-size: 36px;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.lead {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 1.7;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.h2 {
+  font-family: var(--font-sans);
+  font-size: 24px;
+  line-height: 1.35;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.h3 {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.body {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.65;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.label {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.caption {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.overline {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 400;
+  letter-spacing: 0;
+}

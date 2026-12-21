@@ -60,6 +60,8 @@ Some Rust tests (forced shutdown during database writes, large attachments) run 
 
 New screens take their text from the string files instead of hard-coding it. See [docs/I18N.md](../docs/I18N.md).
 
+New screens follow the design canvas and use the design system's components; Tailwind is only for the 1.x screens. See [docs/UI.md](../docs/UI.md) for the app shell, routes and shared components.
+
 Frontend tests live next to the file they test and are named `*.test.ts`. `src/lib/utils/tagUtils.test.ts` is an example for a plain function, and `src/lib/components/Tab.test.ts` for a component. Use made-up data in tests.
 
 ESLint reports some existing issues in the current screens as warnings. They do not block a pull request, but please do not add new ones.

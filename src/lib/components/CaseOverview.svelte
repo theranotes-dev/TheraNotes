@@ -2,13 +2,16 @@
   import { invoke } from '@tauri-apps/api/core';
   import { isAuthenticated } from '#lib/stores/authStore.ts';
   import { uiStore } from '#lib/stores/uiStore.ts';
-  import { tourStore } from '#lib/stores/tourStore.ts';
   import NewCaseForm from '#lib/components/NewCaseForm.svelte';
   import CaseCard from '#lib/components/CaseCard.svelte';
   import CalendarView from '#lib/components/CalendarView.svelte';
   import HashTagList from '#lib/components/HashTagList.svelte';
-  import OnboardingTour from '#lib/components/OnboardingTour.svelte';
-  import { caseOverviewSteps } from '#lib/config/tourSteps.ts';
+  import { t } from '#lib/i18n/index.svelte.ts';
+  import { notifyCasesChanged } from '#lib/navigation.ts';
+
+  // 新介面骨架（#45）：個案與行事曆在側欄是兩個頁面，共用這個 1.x 的畫面。
+  // 列表與行事曆的切換按鈕因此拿掉，新的個案頁與行事曆完成後這個元件會被取代。
+  let { view = 'list' }: { view?: 'list' | 'calendar' } = $props();
 
   // --- 介面定義 ---
   import type { Case } from '#lib/types.ts';
@@ -22,7 +25,7 @@
   let hideClosedCases = $state(true); // 預設隱藏已結案個案
 
   // 從 store 取得 UI 狀態
-  let viewMode = $derived(($uiStore.view_mode as 'list' | 'calendar') || 'list');
+  let viewMode = $derived(view);
   let isFormVisible = $derived($uiStore.is_form_visible ?? true);
 
   // --- 資料載入邏輯 ---
@@ -43,8 +46,6 @@
       loadCases();
       // 初始化 UI 狀態
       uiStore.init();
-      // 檢查是否需要顯示導覽
-      tourStore.checkAndShowTour();
     }
   });
 
@@ -72,10 +73,6 @@
       }
     }
 
-    function handleStartTour() {
-      tourStore.startTour();
-    }
-
     function handleCaseDeleted() {
       // 當個案被刪除時，重新載入個案列表
       loadCases();
@@ -88,14 +85,12 @@
 
     window.addEventListener('app-new-case', handleNewCase);
     window.addEventListener('app-search', handleSearch);
-    window.addEventListener('app-start-tour', handleStartTour);
     window.addEventListener('case-deleted', handleCaseDeleted);
     window.addEventListener('case-updated', handleCaseUpdated);
 
     return () => {
       window.removeEventListener('app-new-case', handleNewCase);
       window.removeEventListener('app-search', handleSearch);
-      window.removeEventListener('app-start-tour', handleStartTour);
       window.removeEventListener('case-deleted', handleCaseDeleted);
       window.removeEventListener('case-updated', handleCaseUpdated);
     };
@@ -205,45 +200,11 @@
   <div class="case-list-section">
     <div class="mb-6 space-y-4">
       <div class="flex justify-between items-center">
-        <h2 class="text-3xl font-bold text-warm-gray-900">個案總覽</h2>
+        <h2 class="text-3xl font-bold text-warm-gray-900">
+          {view === 'calendar' ? t('nav.calendar') : t('nav.cases')}
+        </h2>
 
         <div class="flex items-center gap-4">
-          <!-- 視圖切換按鈕 -->
-          <div class="flex items-center gap-2 bg-cream-100 rounded-lg p-1">
-            <button
-              class="view-toggle-btn"
-              class:active={viewMode === 'list'}
-              onclick={() => uiStore.setViewMode('list')}
-              type="button"
-            >
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M4 6h16M4 12h16M4 18h16"
-                ></path>
-              </svg>
-              列表
-            </button>
-            <button
-              class="view-toggle-btn"
-              class:active={viewMode === 'calendar'}
-              onclick={() => uiStore.setViewMode('calendar')}
-              type="button"
-            >
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                ></path>
-              </svg>
-              行事曆
-            </button>
-          </div>
-
           <!-- 隱藏已結案核取方格 -->
           <label class="flex items-center gap-2 cursor-pointer">
             <input
@@ -364,32 +325,12 @@
     </h2>
 
     {#if isFormVisible}
-      <NewCaseForm onCaseAdded={loadCases} />
+      <NewCaseForm
+        onCaseAdded={() => {
+          loadCases();
+          notifyCasesChanged();
+        }}
+      />
     {/if}
   </div>
 </main>
-
-<!-- 導覽系統 -->
-<OnboardingTour
-  steps={caseOverviewSteps}
-  isOpen={$tourStore.isOpen}
-  onComplete={() => tourStore.completeTour()}
-  onSkip={() => tourStore.skipTour()}
-  onAction={(action) => {
-    const event = new CustomEvent('tour-action-request', { detail: action });
-    window.dispatchEvent(event);
-  }}
-/>
-
-<style>
-  .view-toggle-btn {
-    @apply px-3 py-2 rounded-md text-sm font-medium;
-    @apply flex items-center gap-2;
-    @apply text-warm-gray-700 bg-transparent;
-    @apply hover:bg-white transition-all duration-200;
-  }
-
-  .view-toggle-btn.active {
-    @apply bg-white text-brand-primary shadow-sm;
-  }
-</style>

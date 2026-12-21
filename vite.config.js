@@ -13,7 +13,9 @@ export default defineConfig(async () => ({
     sveltekit({
       // 讓元件內的 <style> 經過 Vite 的 CSS 處理（PostCSS、Tailwind）
       preprocess: [vitePreprocess()],
-      adapter: adapter()
+      adapter: adapter(),
+      // 用網址 # 後面那段決定頁面：Tauri 只提供 index.html，個案頁這類帶編號的網址才不會找不到檔案
+      router: { type: 'hash' }
     })
   ],
 

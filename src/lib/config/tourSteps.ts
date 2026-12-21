@@ -26,13 +26,6 @@ export const caseOverviewSteps: TourStep[] = [
     placement: 'bottom'
   },
   {
-    title: '視圖切換',
-    description:
-      '在列表視圖和行事曆視圖之間切換。列表視圖適合快速瀏覽，行事曆視圖可以清楚看到每週的晤談安排。',
-    selector: '.view-toggle-btn',
-    placement: 'bottom'
-  },
-  {
     title: '新增個案',
     description:
       '點擊這裡展開表單，新增您的第一個個案。系統會自動儲存您填寫的內容，不用擔心意外關閉。按 Ctrl+S 可以快速儲存表單。',
@@ -44,7 +37,7 @@ export const caseOverviewSteps: TourStep[] = [
     title: '系統設定',
     description:
       '點擊導覽列的設定按鈕，可以開啟設定頁面，調整各項系統功能。讓我們來看看有哪些設定選項。',
-    selector: 'button[title="設定"]',
+    selector: '[data-tour="settings"]',
     placement: 'bottom',
     action: {
       type: 'open-settings'

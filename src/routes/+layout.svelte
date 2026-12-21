@@ -1,8 +1,19 @@
 <script lang="ts">
   import '../app.css';
+  // 設計系統：tokens 要先載入，元件樣式才讀得到變數
+  import '#lib/design/tokens.css';
+  import '#lib/design/theranotes.css';
   import { isAuthenticated } from '#lib/stores/authStore.ts';
-  import { tabStore } from '#lib/stores/tabStore.ts';
   import Login from '#lib/components/Login.svelte';
+  import AppShell from '#lib/shell/AppShell.svelte';
+  import { t } from '#lib/i18n/index.svelte.ts';
+  import {
+    focusCaseSearch,
+    goToCalendar,
+    goToCases,
+    goToToday,
+    startNewCase
+  } from '#lib/navigation.ts';
   import { moveLegacyDrafts } from '#lib/drafts.ts';
   import { moveLegacyAttachments, type LegacyAttachmentProgress } from '#lib/legacyAttachments.ts';
   import { onMount, type Snippet } from 'svelte';
@@ -119,10 +130,12 @@
         return;
       }
 
-      // Alt+1 - 回到個案總覽
-      if (event.altKey && event.key === '1') {
+      // Alt+1 今日、Alt+2 個案、Alt+3 行事曆（畫布 A24）
+      if (event.altKey && ['1', '2', '3'].includes(event.key)) {
         event.preventDefault();
-        triggerGoToOverview();
+        if (event.key === '1') void goToToday();
+        else if (event.key === '2') void goToCases();
+        else void goToCalendar();
         return;
       }
 
@@ -214,32 +227,12 @@
   }
 
   // 快捷鍵觸發函式
-  function triggerGoToOverview() {
-    const event = new CustomEvent('app-goto-overview');
-    window.dispatchEvent(event);
-    showKeyboardNotification('返回個案總覽');
-  }
-
   function triggerNewCase() {
-    // 先切換到個案總覽標籤頁
-    tabStore.setActiveTab('overview');
-    // 等待標籤頁切換完成後再觸發事件
-    setTimeout(() => {
-      const event = new CustomEvent('app-new-case');
-      window.dispatchEvent(event);
-      showKeyboardNotification('跳轉到新增個案');
-    }, 100);
+    void startNewCase().then(() => showKeyboardNotification('跳轉到新增個案'));
   }
 
   function triggerSearch() {
-    // 先切換到個案總覽標籤頁
-    tabStore.setActiveTab('overview');
-    // 等待標籤頁切換完成後再觸發事件
-    setTimeout(() => {
-      const event = new CustomEvent('app-search');
-      window.dispatchEvent(event);
-      showKeyboardNotification('開啟搜尋功能');
-    }, 100);
+    void focusCaseSearch().then(() => showKeyboardNotification('開啟搜尋功能'));
   }
 
   function triggerEscape() {
@@ -371,7 +364,17 @@
           <div class="bg-cream-100 p-3 rounded-lg">
             <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Alt</kbd> +
             <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">1</kbd>
-            <p class="text-sm text-warm-gray-700 mt-1">回到個案總覽</p>
+            <p class="text-sm text-warm-gray-700 mt-1">{t('nav.today')}</p>
+          </div>
+          <div class="bg-cream-100 p-3 rounded-lg">
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Alt</kbd> +
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">2</kbd>
+            <p class="text-sm text-warm-gray-700 mt-1">{t('nav.cases')}</p>
+          </div>
+          <div class="bg-cream-100 p-3 rounded-lg">
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Alt</kbd> +
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">3</kbd>
+            <p class="text-sm text-warm-gray-700 mt-1">{t('nav.calendar')}</p>
           </div>
 
           <div class="bg-cream-100 p-3 rounded-lg">
@@ -406,7 +409,9 @@
 {/if}
 
 {#if $isAuthenticated}
-  {@render children?.()}
+  <AppShell>
+    {@render children?.()}
+  </AppShell>
 {:else}
   <Login />
 {/if}

@@ -9,3 +9,6 @@ docs/
 .github/
 package-lock.json
 *.md
+
+# 從設計系統整份複製的樣式，保持與設計系統一致，不重新排版
+src/lib/design/

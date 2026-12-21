@@ -69,6 +69,17 @@ export function formatWeekday(value: DateInput, style: 'short' | 'long' = 'short
   return format(value, { weekday: style });
 }
 
+/** 頁面標題旁的日期，例如「12 月 19 日」加全形空白再加「週六」 */
+export function formatDayHeading(value: DateInput): string {
+  const date = toDate(value);
+  if (!date) return '';
+  return t('format.dayHeading', {
+    month: date.getMonth() + 1,
+    day: date.getDate(),
+    weekday: formatWeekday(date)
+  });
+}
+
 /** 數字，依語言加上千分位 */
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {
   return new Intl.NumberFormat(getLocale(), options).format(value);
