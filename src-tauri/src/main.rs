@@ -2700,6 +2700,8 @@ fn get_default_db_dirs(app_handle: AppHandle) -> Result<Vec<String>, String> {
 
     // AppData 資料夾路徑
     let appdata_dir = app_handle.path().app_data_dir().unwrap();
+    // 檔案選擇器會直接開在這個資料夾，所以先確保它存在（失敗不影響其他流程）
+    let _ = fs::create_dir_all(&appdata_dir);
     dirs.push(appdata_dir.to_string_lossy().to_string());
 
     Ok(dirs)

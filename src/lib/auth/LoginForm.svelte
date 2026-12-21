@@ -59,9 +59,12 @@
     {/if}
   </form>
   {#if onforgot}
-    <Button variant="ghost" class="auth-link forgot" disabled={busy} onclick={onforgot}>
-      {t('auth.login.forgot')}
-    </Button>
+    <p class="forgot auth-cap">
+      <span>{t('auth.login.forgot')}</span>
+      <Button variant="ghost" class="auth-link" disabled={busy} onclick={onforgot}>
+        {t('auth.login.useRecoveryCode')}
+      </Button>
+    </p>
   {/if}
   <div class="auth-location">
     <div class="auth-location-head auth-cap">
@@ -89,7 +92,10 @@
     height: 44px;
     justify-content: center;
   }
-  :global(.tn-btn.forgot) {
-    align-self: center;
+  .forgot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
   }
 </style>
