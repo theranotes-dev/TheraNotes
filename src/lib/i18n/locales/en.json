@@ -1,0 +1,18 @@
+{
+  "common.cancel": "Cancel",
+  "common.delete": "Delete",
+  "upgradeDialog.title": "Upgrade database",
+  "upgradeDialog.intro": "This database was created by an earlier version of TheraNotes and must be upgraded before this version can use it.",
+  "upgradeDialog.noOldVersion": "After the upgrade, earlier versions of TheraNotes can no longer open the database.",
+  "upgradeDialog.keepsOriginal": "A copy of the original database is kept before upgrading. If the upgrade does not finish, the data stays as it was.",
+  "upgradeDialog.confirm": "Upgrade and sign in",
+  "upgradeDialog.upgrading": "Upgrading…",
+  "backupSettings.keepCount.label": "Backups to keep",
+  "backupSettings.keepCount.help": "After each automatic backup, only the newest backups are kept and older ones are deleted. Backups include attachments.",
+  "backupSettings.usage.empty": "There are no backups in the backup folder",
+  "backupSettings.usage.summary.one": "{count} backup, {size} in total",
+  "backupSettings.usage.summary.other": "{count} backups, {size} in total",
+  "format.bytes.kb": "{value} KB",
+  "format.bytes.mb": "{value} MB",
+  "format.bytes.gb": "{value} GB"
+}

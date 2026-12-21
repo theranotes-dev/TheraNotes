@@ -2,6 +2,8 @@
   import { invoke } from '@tauri-apps/api/core';
   import { ask, open } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
+  import { plural, t } from '#lib/i18n/index.svelte.ts';
+  import { formatBytes, formatDateTime } from '#lib/i18n/format.ts';
   import BackupDialog from '../BackupDialog.svelte';
   import RestoreDialog from '../RestoreDialog.svelte';
 
@@ -105,16 +107,6 @@
       console.error('讀取備份資料夾失敗:', error);
       backupUsage = null;
     }
-  }
-
-  function formatBytes(bytes: number): string {
-    if (bytes < 1024 * 1024) {
-      return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-    }
-    if (bytes < 1024 * 1024 * 1024) {
-      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-    }
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   }
 
   function normalizeKeepCount() {
@@ -302,7 +294,7 @@
               class="block text-sm font-medium text-warm-gray-700 mb-2"
               for={backupKeepCountInputId}
             >
-              保留份數
+              {t('backupSettings.keepCount.label')}
             </label>
             <input
               type="number"
@@ -319,13 +311,15 @@
               class="w-full px-3 py-2 border border-warm-gray-300 rounded-lg text-sm bg-white"
             />
             <p class="text-xs text-warm-gray-600 mt-1">
-              每次自動備份後僅保留最新的份數，較舊的備份將被刪除。備份包含附件。
+              {t('backupSettings.keepCount.help')}
             </p>
             {#if backupUsage}
               <p class="text-xs text-warm-gray-600 mt-1" data-testid="backup-usage">
                 {backupUsage.count === 0
-                  ? '備份資料夾內目前沒有備份'
-                  : `目前 ${backupUsage.count} 份，共 ${formatBytes(backupUsage.totalBytes)}`}
+                  ? t('backupSettings.usage.empty')
+                  : plural('backupSettings.usage.summary', backupUsage.count, {
+                      size: formatBytes(backupUsage.totalBytes)
+                    })}
               </p>
             {/if}
           </div>
@@ -335,7 +329,7 @@
             <div>
               <p class="block text-sm font-medium text-warm-gray-700 mb-1">上次備份時間</p>
               <p class="text-sm text-warm-gray-800">
-                {new Date(backupSettings.last_backup_time).toLocaleString('zh-TW')}
+                {formatDateTime(backupSettings.last_backup_time)}
               </p>
             </div>
           {/if}
