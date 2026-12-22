@@ -37,13 +37,25 @@ pub struct SessionBlock {
     pub psychologist_notes: Vec<String>,
 }
 
+/// 固定的標題，依介面的語言
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Labels {
+    pub title: String,
+    pub client: String,
+    pub notes: String,
+    pub psychologist_notes: String,
+}
+
 /// 整份匯出文件的內容
 #[derive(Debug, Serialize, PartialEq)]
 pub struct ExportData {
+    pub labels: Labels,
     pub summary: String,
     pub header_left: String,
     pub header_right: String,
     pub footer_left: String,
+    /// `{page}` 與 `{pages}` 換成目前頁碼與總頁數
+    pub footer_page: String,
     pub fields: Vec<Field>,
     pub sessions: Vec<SessionBlock>,
 }
@@ -171,10 +183,17 @@ mod tests {
 
     fn sample() -> ExportData {
         ExportData {
+            labels: Labels {
+                title: "諮商紀錄".into(),
+                client: "個案資訊".into(),
+                notes: "諮商紀錄".into(),
+                psychologist_notes: "心理師札記".into(),
+            },
             summary: "個案代號 A-0001　　共 2 次晤談　　匯出於 2026-01-06 09:00".into(),
             header_left: "TheraNotes　諮商紀錄".into(),
             header_right: "個案代號 A-0001".into(),
             footer_left: "由 TheraNotes 匯出　2026-01-06 09:00".into(),
+            footer_page: "第 {page} 頁，共 {pages} 頁".into(),
             fields: vec![
                 Field {
                     name: "個案代號".into(),

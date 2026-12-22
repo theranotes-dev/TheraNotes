@@ -2,6 +2,7 @@
 // 附件的內容存在加密資料庫，後端規則見 src-tauri/src/attachments.rs。
 import { invoke } from '@tauri-apps/api/core';
 
+import { errorText } from '#lib/errors.ts';
 import { formatBytes, formatYmd, toDate } from '#lib/i18n/format.ts';
 import { t } from '#lib/i18n/index.svelte.ts';
 import type { Session } from '#lib/types.ts';
@@ -109,7 +110,7 @@ export function findByReference(items: Attachment[], reference: string): Attachm
   return items.find((item) => (id ? item.id === Number(id) : item.reference === reference)) ?? null;
 }
 
-/** 把後端的錯誤代碼換成說明；不認得的照原樣顯示系統的訊息 */
+/** 把後端的錯誤代碼換成說明 */
 export function attachmentErrorText(error: unknown): string {
   switch (String(error)) {
     case 'ATTACHMENT_ACCESS':
@@ -129,7 +130,7 @@ export function attachmentErrorText(error: unknown): string {
     case 'ATTACHMENT_NO_PROGRAM':
       return t('files.error.noProgram');
     default:
-      return String(error);
+      return errorText(error);
   }
 }
 

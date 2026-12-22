@@ -9,6 +9,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { page } from '$app/state';
   import { tagsOf } from '#lib/case/caseView.ts';
+  import { valueText } from '#lib/case/values.ts';
   import { formatYmd } from '#lib/i18n/format.ts';
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import {
@@ -292,7 +293,7 @@
               {#if tags.length > 0}{@render tagLine(tags)}{/if}
             </span>
             <span class="tn-tag" class:tn-tag-success={item.case_status === '晤談中'}>
-              {item.case_status}
+              {valueText('case_status', item.case_status)}
             </span>
           </button>
         {/each}

@@ -11,6 +11,7 @@ import {
   setZoom
 } from '#lib/appearance/display.svelte.ts';
 import { dateDisplay } from '#lib/i18n/dateFormat.svelte.ts';
+import { setLocale } from '#lib/i18n/index.svelte.ts';
 import AppearanceSettings from './AppearanceSettings.svelte';
 
 let failSave = false;
@@ -18,6 +19,7 @@ let appointments: unknown[] = [];
 
 beforeEach(() => {
   localStorage.clear();
+  setLocale('zh-TW');
   failSave = false;
   appointments = [];
   dateDisplay.format = 'iso';
@@ -25,7 +27,7 @@ beforeEach(() => {
   invoke.mockReset();
   invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {
     if (command === 'save_format_preferences') {
-      if (failSave) throw '資料庫未連接或未解鎖';
+      if (failSave) throw 'NOT_SIGNED_IN';
       return args.preferences;
     }
     if (command === 'list_appointments_by_date_range') return appointments;
@@ -41,16 +43,31 @@ const pressed = (name: string | RegExp) =>
   screen.getByRole('button', { name }).getAttribute('aria-pressed');
 
 describe('設定「外觀與語言」', () => {
-  it('畫面上有畫布 A16 的項目，主題與介面語言還沒放', () => {
+  it('畫面上有畫布 A16 的項目，主題還沒放', () => {
     render(AppearanceSettings);
     expect(screen.getByRole('heading', { name: '文字與縮放' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '語言與格式' })).toBeInTheDocument();
     expect(screen.getByText('亦可按住 Ctrl 並捲動滑鼠滾輪。')).toBeInTheDocument();
     expect(screen.getByText('僅影響諮商紀錄的閱讀與撰寫區。')).toBeInTheDocument();
     expect(screen.queryByText('主題')).not.toBeInTheDocument();
-    expect(screen.queryByText('介面語言')).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '介面語言' })).toBeInTheDocument();
+    expect(pressed('繁體中文')).toBe('true');
     expect(pressed('100%')).toBe('true');
     expect(pressed('標準')).toBe('true');
+  });
+
+  it('改介面語言立即套用並記在這台電腦，日期格式不變', async () => {
+    render(AppearanceSettings);
+    const format = dateDisplay.format;
+    await fireEvent.click(screen.getByRole('button', { name: 'English' }));
+    expect(screen.getByRole('group', { name: 'Interface language' })).toBeInTheDocument();
+    expect(pressed('English')).toBe('true');
+    expect(document.documentElement.lang).toBe('en');
+    expect(localStorage.getItem('theranotes.locale')).toBe('en');
+    expect(dateDisplay.format).toBe(format);
+
+    await fireEvent.click(screen.getByRole('button', { name: '繁體中文' }));
+    expect(screen.getByRole('group', { name: '介面語言' })).toBeInTheDocument();
   });
 
   it('改縮放立即套用並記在這台電腦', async () => {
@@ -141,7 +158,7 @@ describe('設定「外觀與語言」', () => {
     failSave = true;
     render(AppearanceSettings);
     await fireEvent.click(screen.getByRole('button', { name: /\d{4}\/\d{2}\/\d{2}/ }));
-    expect(await screen.findByText('資料庫未連接或未解鎖')).toBeInTheDocument();
+    expect(await screen.findByText('資料庫已關閉，請重新登入。')).toBeInTheDocument();
     expect(dateDisplay.format).toBe('iso');
   });
 });

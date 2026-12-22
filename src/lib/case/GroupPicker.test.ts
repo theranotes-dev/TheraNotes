@@ -39,7 +39,7 @@ beforeEach(async () => {
         return 3;
       }
       case 'set_case_groups':
-        if (failSave) throw '資料庫未連接或未解鎖';
+        if (failSave) throw 'NOT_SIGNED_IN';
         return null;
       default:
         return null;

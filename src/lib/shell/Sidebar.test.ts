@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // 目前的頁面由測試指定
@@ -61,5 +61,15 @@ describe('Sidebar', () => {
     page.route.id = '/about';
     render(Sidebar);
     expect(screen.getByRole('link', { name: '關於' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('最下方可以切換語言，選單立即改用該語言', async () => {
+    render(Sidebar);
+    expect(screen.getByRole('radio', { name: '繁中' })).toBeChecked();
+    await fireEvent.click(screen.getByRole('radio', { name: 'EN' }));
+    expect(screen.getByRole('link', { name: 'Today' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'EN' })).toBeChecked();
+    await fireEvent.click(screen.getByRole('radio', { name: '繁中' }));
+    expect(screen.getByRole('link', { name: '今日' })).toBeInTheDocument();
   });
 });

@@ -6,6 +6,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
+  import { errorText } from '#lib/errors.ts';
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import {
     generalPreferences,
@@ -79,7 +80,7 @@
       return true;
     } catch (error) {
       console.error('儲存一般設定失敗:', error);
-      failed = String(error);
+      failed = errorText(error);
       return false;
     }
   }
@@ -92,7 +93,7 @@
       days = String(saved.pendingDays);
     } catch (error) {
       console.error('儲存晤談設定失敗:', error);
-      failed = String(error);
+      failed = errorText(error);
     }
   }
 

@@ -1,7 +1,7 @@
 <!--
-  設定「外觀與語言」（畫布 A16）：介面縮放、紀錄內文字級、減少動態效果、日期格式。
-  縮放、字級與動態效果存在這台電腦（登入前的畫面也套用）；日期格式跟著資料庫。
-  畫布上的「主題」等白色與深色主題完成後才放（#86、#93），「介面語言」隨英文介面（#85）加入。
+  設定「外觀與語言」（畫布 A16）：介面縮放、紀錄內文字級、減少動態效果、介面語言、日期格式。
+  縮放、字級、動態效果與語言存在這台電腦（登入前的畫面也套用）；日期格式跟著資料庫。
+  畫布上的「主題」等白色與深色主題完成後才放（#86、#93）。
   每週起始日也跟著資料庫；換起始日時，若有改到週日或從週日改出的改期，提醒到行事曆確認。
 -->
 <script lang="ts">
@@ -14,9 +14,17 @@
     setZoom,
     ZOOM_LEVELS
   } from '#lib/appearance/display.svelte.ts';
+  import { errorText } from '#lib/errors.ts';
   import { DATE_FORMATS, dateDisplay, type DateFormat } from '#lib/i18n/dateFormat.svelte.ts';
   import { formatNumber, formatWeekday, formatYmd } from '#lib/i18n/format.ts';
-  import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
+  import {
+    getLocale,
+    LOCALE_NAMES,
+    LOCALES,
+    setLocale,
+    t,
+    type MessageKey
+  } from '#lib/i18n/index.svelte.ts';
   import { goToCalendar } from '#lib/navigation.ts';
   import { saveFormatPreferences, type WeekStartName } from '#lib/preferences.svelte.ts';
   import { addDays, crossesSunday, toYmd } from '#lib/today/schedule.ts';
@@ -46,7 +54,7 @@
       await saveFormatPreferences({ dateFormat: format });
     } catch (error) {
       console.error('儲存日期格式失敗:', error);
-      failed = String(error);
+      failed = errorText(error);
     }
   }
 
@@ -57,7 +65,7 @@
       await saveFormatPreferences({ weekStart: value });
     } catch (error) {
       console.error('儲存每週起始日失敗:', error);
-      failed = String(error);
+      failed = errorText(error);
       return;
     }
     toCheck = await countCrossingSunday();
@@ -146,6 +154,20 @@
   </SettingsPane>
 
   <SettingsPane title={t('settings.appearance.format')}>
+    <SettingRow label={t('settings.appearance.language')} labelId="language-{uid}">
+      <div class="cp-seg" role="group" aria-labelledby="language-{uid}">
+        {#each LOCALES as locale (locale)}
+          <button
+            type="button"
+            lang={locale}
+            aria-pressed={getLocale() === locale}
+            onclick={() => setLocale(locale)}
+          >
+            {LOCALE_NAMES[locale]}
+          </button>
+        {/each}
+      </div>
+    </SettingRow>
     <SettingRow label={t('settings.appearance.dateFormat')} labelId="date-format-{uid}">
       <div class="cp-seg" role="group" aria-labelledby="date-format-{uid}">
         {#each DATE_FORMATS as format (format)}

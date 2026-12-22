@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { errorText } from '#lib/errors.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import { holdScreen } from './authFlow.svelte.ts';
@@ -48,7 +49,7 @@
       status = text ? { text, failed: false } : null;
     } catch (error) {
       console.error(error);
-      status = { text: failure(String(error)), failed: true };
+      status = { text: failure(errorText(error)), failed: true };
     } finally {
       working = false;
     }

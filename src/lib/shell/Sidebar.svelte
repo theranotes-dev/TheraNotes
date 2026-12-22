@@ -1,5 +1,5 @@
 <!--
-  側欄（畫布 A0、A1）。釘選、自訂群組與最近開啟在 SidebarGroups；語言切換與鎖定按鈕之後再加。
+  側欄（畫布 A0、A1）。釘選、自訂群組與最近開啟在 SidebarGroups，語言切換在最下方。
   個案旁的數字是全部個案的數量，設定頁「側欄」可關掉。
 -->
 <script lang="ts">
@@ -8,6 +8,7 @@
   import { activeNavItem, type NavItem } from '#lib/navigation.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { sidebarSettings } from './sidebarData.svelte.ts';
+  import LanguageSwitch from '#lib/ui/LanguageSwitch.svelte';
   import SidebarGroups from './SidebarGroups.svelte';
 
   type Props = {
@@ -87,6 +88,8 @@
       <path d="M12 11v5M12 8h.01" />
     </svg>{t('nav.about')}
   </a>
+
+  <div class="foot"><LanguageSwitch /></div>
 </nav>
 
 <style>
@@ -96,6 +99,11 @@
     flex: none;
     height: 100%;
     overflow-y: auto;
+  }
+  /* 貼齊側欄底部；項目多到要捲動時接在最後 */
+  .foot {
+    margin-top: auto;
+    padding: 12px 4px 0;
   }
   /* 設計系統的 tn-nav 是寫給 button 的，連結要拿掉底線 */
   a.tn-nav {

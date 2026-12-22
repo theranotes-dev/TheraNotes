@@ -1,0 +1,36 @@
+{
+  "case_status": {
+    "即將開案": "caseValue.status.upcoming",
+    "晤談中": "caseValue.status.active",
+    "結案": "caseValue.status.closed",
+    "取消": "caseValue.status.cancelled",
+    "轉介": "caseValue.status.referred"
+  },
+  "risk_level": {
+    "無": "caseValue.risk.none",
+    "低": "caseValue.risk.low",
+    "中": "caseValue.risk.medium",
+    "高": "caseValue.risk.high"
+  },
+  "report_status": {
+    "不適用": "caseValue.report.notApplicable",
+    "未通報": "caseValue.report.pending",
+    "已通報": "caseValue.report.done"
+  },
+  "gender": {
+    "女": "caseValue.gender.female",
+    "男": "caseValue.gender.male",
+    "非二元性別": "caseValue.gender.nonBinary",
+    "其他": "caseValue.gender.other"
+  },
+  "education_level": {
+    "國小": "caseValue.education.elementary",
+    "國中": "caseValue.education.juniorHigh",
+    "高中職": "caseValue.education.seniorHigh",
+    "專科": "caseValue.education.juniorCollege",
+    "大學": "caseValue.education.university",
+    "碩士": "caseValue.education.master",
+    "博士": "caseValue.education.doctorate",
+    "其他": "caseValue.education.other"
+  }
+}

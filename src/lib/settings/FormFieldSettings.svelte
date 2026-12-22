@@ -5,6 +5,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { onMount } from 'svelte';
+  import { errorText } from '#lib/errors.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -41,7 +42,7 @@
       settings = stored = await invoke<Visibility>('get_field_visibility_settings');
     } catch (error) {
       console.error('讀取表單欄位設定失敗:', error);
-      loadFailed = String(error);
+      loadFailed = errorText(error);
     }
   });
 
@@ -59,7 +60,7 @@
         return true;
       } catch (error) {
         console.error('儲存表單欄位設定失敗:', error);
-        failed = String(error);
+        failed = errorText(error);
         // 後面還有新的變更時不動畫面，由後面那次決定
         if (settings === next) settings = stored;
         return false;
@@ -111,7 +112,7 @@
       if (!sameChoices(previous, stored)) offerUndo(t('settings.form.resetDone'), previous);
     } catch (error) {
       console.error('恢復表單欄位預設失敗:', error);
-      failed = String(error);
+      failed = errorText(error);
     }
   }
 </script>

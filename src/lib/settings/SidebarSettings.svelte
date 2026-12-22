@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { tick } from 'svelte';
+  import { errorText } from '#lib/errors.ts';
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import {
     moveTo,
@@ -50,7 +51,7 @@
       return true;
     } catch (error) {
       console.error('儲存側欄設定失敗:', error);
-      failed = String(error);
+      failed = errorText(error);
       return false;
     }
   }
@@ -73,7 +74,7 @@
       await reorderBlocks(keys);
     } catch (error) {
       console.error('調整側欄區塊順序失敗:', error);
-      failed = String(error);
+      failed = errorText(error);
     }
   }
 

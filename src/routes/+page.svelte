@@ -6,6 +6,8 @@
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { resolve } from '$app/paths';
+  import { valueText } from '#lib/case/values.ts';
+  import { errorText } from '#lib/errors.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { formatDayHeading, formatTime, formatWeekday, toDate } from '#lib/i18n/format.ts';
   import {
@@ -94,7 +96,7 @@
       failed = '';
     } catch (error) {
       console.error('讀取今日頁資料失敗:', error);
-      failed = String(error);
+      failed = errorText(error);
     }
     await loadBackup();
   }
@@ -393,7 +395,7 @@
                           class:tn-tag-warning={slot.risk === '中'}
                           class:tn-tag-danger={slot.risk === '高'}
                         >
-                          {t('today.risk', { level: slot.risk })}
+                          {t('today.risk', { level: valueText('risk_level', slot.risk) })}
                         </span>
                       {/if}
                     </div>
@@ -505,7 +507,7 @@
                     <b>{item.name}</b>
                     {#if item.risk === '高'}
                       <span class="tn-tag tn-tag-danger">
-                        {t('today.risk', { level: item.risk })}
+                        {t('today.risk', { level: valueText('risk_level', item.risk) })}
                       </span>
                     {/if}
                     <span class="sp"></span>

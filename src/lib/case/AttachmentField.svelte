@@ -7,6 +7,7 @@
   import { open as pickFiles } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
 
+  import { errorText } from '#lib/errors.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { shortcutText } from '#lib/shortcuts.ts';
   import { fromPath, isStored, UPLOAD_EXTENSIONS, type NewFile } from './attachments.ts';
@@ -44,7 +45,7 @@
       if (picked) use(fromPath([picked].flat()[0]));
     } catch (error) {
       console.error('選擇檔案失敗:', error);
-      failed = String(error);
+      failed = errorText(error);
     }
   }
 

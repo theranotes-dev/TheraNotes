@@ -7,6 +7,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
+  import { errorText } from '#lib/errors.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { formatWeekday } from '#lib/i18n/format.ts';
   import { openCase, startRecord } from '#lib/navigation.ts';
@@ -120,7 +121,7 @@
     } catch (error) {
       if (id !== request) return;
       console.error('讀取行事曆失敗:', error);
-      loadFailed = String(error);
+      loadFailed = errorText(error);
     }
     loaded = true;
   }
@@ -186,7 +187,7 @@
               await load();
             } catch (error) {
               console.error('復原失敗:', error);
-              actionFailed = String(error);
+              actionFailed = errorText(error);
             }
           }
         }
@@ -194,7 +195,7 @@
       return true;
     } catch (error) {
       console.error('更新行事曆失敗:', error);
-      actionFailed = String(error);
+      actionFailed = errorText(error);
       return false;
     }
   }
@@ -400,14 +401,14 @@
               await load();
             } catch (error) {
               console.error('復原行程失敗:', error);
-              actionFailed = String(error);
+              actionFailed = errorText(error);
             }
           }
         }
       });
     } catch (error) {
       console.error('刪除行程失敗:', error);
-      actionFailed = String(error);
+      actionFailed = errorText(error);
     }
   }
 

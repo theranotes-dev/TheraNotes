@@ -54,7 +54,7 @@
       </button>
     </span>
   {:else if field === 'risk_level' && panel.id === 'risk'}
-    <span class="tn-tag {riskTone(text)}">{text}</span>
+    <span class="tn-tag {riskTone(item.risk_level ?? '')}">{text}</span>
   {:else if isMasked(field)}
     <span class="masked">
       <span class={field === 'email' || field === 'address' ? '' : 'cp-mono ink'}>

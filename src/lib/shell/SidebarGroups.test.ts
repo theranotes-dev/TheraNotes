@@ -272,9 +272,9 @@ describe('moveTo', () => {
 });
 
 describe('groupErrorText', () => {
-  it('把代碼換成文字，不認得的原樣顯示', () => {
+  it('把代碼換成文字', () => {
     expect(groupErrorText('GROUP_NAME_EMPTY')).toBe('請輸入群組名稱。');
     expect(groupErrorText('GROUP_NAME_TOO_LONG')).toBe('群組名稱最多 30 個字。');
-    expect(groupErrorText('資料庫未連接或未解鎖')).toBe('資料庫未連接或未解鎖');
+    expect(groupErrorText('NOT_SIGNED_IN')).toBe('資料庫已關閉，請重新登入。');
   });
 });

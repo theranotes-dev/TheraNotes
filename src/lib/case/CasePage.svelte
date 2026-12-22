@@ -9,6 +9,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { resolve } from '$app/paths';
+  import { errorText } from '#lib/errors.ts';
   import { formatWeekday, toDate } from '#lib/i18n/format.ts';
   import { plural, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import {
@@ -60,6 +61,7 @@
   import FieldPanel from './FieldPanel.svelte';
   import RecordList from './RecordList.svelte';
   import { forgetUploads, uploadsOf } from './uploads.svelte.ts';
+  import { valueText } from './values.ts';
 
   let { caseId }: { caseId: number } = $props();
 
@@ -156,7 +158,7 @@
       void recordRecent(caseId);
     } catch (error) {
       console.error('讀取個案資料失敗:', error);
-      failed = String(error);
+      failed = errorText(error);
     }
   }
 
@@ -184,7 +186,7 @@
       attachments = files;
     } catch (error) {
       console.error('讀取附件失敗:', error);
-      fileFailed = String(error);
+      fileFailed = errorText(error);
     }
   }
 
@@ -372,7 +374,7 @@
       <a href={resolve('/cases')}>{t('nav.cases')}</a>
       <span>/</span>
       {#if showStatus}
-        <a href={resolve('/cases')}>{item.case_status}</a>
+        <a href={resolve('/cases')}>{valueText('case_status', item.case_status)}</a>
         <span>/</span>
       {/if}
       {#if tab === 'records'}
@@ -393,7 +395,7 @@
           <span class="cp-mono">{item.client_id}</span>
           {#if showStatus}
             <span class="tn-tag" class:tn-tag-success={item.case_status === '晤談中'}>
-              {item.case_status}
+              {valueText('case_status', item.case_status)}
             </span>
           {/if}
           {#if risk && isVisible('risk_level', visibility)}
@@ -402,7 +404,7 @@
               class:tn-tag-danger={risk === '高'}
               class:tn-tag-warning={risk === '中'}
             >
-              {t('today.risk', { level: risk })}
+              {t('today.risk', { level: valueText('risk_level', risk) })}
             </span>
           {/if}
         </div>

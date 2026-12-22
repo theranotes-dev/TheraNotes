@@ -1,11 +1,12 @@
 <!--
-  登入前各畫面的外框：淡紙色底、置中的面板、下方的版本號（畫布 A8、A20 至 A25、A30、A31、A48）。
+  登入前各畫面的外框：淡紙色底、置中的面板、下方的語言切換與版本號（畫布 A8、A20 至 A25、A30、A31、A48）。
   step 有值時在面板上方顯示首次設定的三個步驟；4 表示三步都已完成（保存還原碼）。
 -->
 <script lang="ts">
   import { getVersion } from '@tauri-apps/api/app';
   import { onMount, type Snippet } from 'svelte';
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
+  import LanguageSwitch from '#lib/ui/LanguageSwitch.svelte';
   import './auth.css';
 
   type Props = {
@@ -62,9 +63,12 @@
     <section class={['pane', roomy && 'roomy']} style:width="{width}px">
       {@render children()}
     </section>
-    {#if version}
-      <span class="auth-cap">v{version}</span>
-    {/if}
+    <div class={['foot', step && 'inline']}>
+      <LanguageSwitch />
+      {#if version}
+        <span class="auth-cap">v{version}</span>
+      {/if}
+    </div>
   </div>
 </main>
 
@@ -105,6 +109,17 @@
   .pane.roomy {
     padding: 36px 36px 28px;
     gap: 18px;
+  }
+  .foot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+  }
+  /* 首次設定時語言切換與版本號排成一列（畫布 A20） */
+  .foot.inline {
+    flex-direction: row;
+    gap: 16px;
   }
   .stepper {
     display: flex;

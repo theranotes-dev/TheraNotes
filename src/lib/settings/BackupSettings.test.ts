@@ -178,7 +178,7 @@ describe('設定「備份與加密」', () => {
   });
 
   it('存不了時說明原因並回到原本的設定', async () => {
-    fail.save_backup_settings = '磁碟空間不足';
+    fail.save_backup_settings = 'No space left on device (os error 28)';
     await open();
     const enabled = screen.getByRole('checkbox', { name: '啟用自動備份' });
     await fireEvent.click(enabled);
@@ -201,10 +201,10 @@ describe('設定「備份與加密」', () => {
   it('自動備份沒有完成時說明時間與原因', async () => {
     const at = new Date();
     at.setHours(18, 40, 0, 0);
-    stored.last_failure = { at: at.toISOString(), detail: '系統找不到指定的路徑。' };
+    stored.last_failure = { at: at.toISOString(), detail: '存取被拒。 (os error 5)' };
     await open();
     expect(await screen.findByText('今天 18:40 的自動備份未完成')).toBeInTheDocument();
-    expect(screen.getByText('系統找不到指定的路徑。')).toBeInTheDocument();
+    expect(screen.getByText(/^無法讀寫檔案。/)).toBeInTheDocument();
   });
 
   it('自動備份因為找不到資料夾而沒有完成時，說明磁碟可能未連接', async () => {
@@ -258,7 +258,7 @@ describe('立即備份（畫布 A28）', () => {
   });
 
   it('失敗時留在對話框說明，可以改資料夾再試', async () => {
-    fail.backup_database = '磁碟空間不足';
+    fail.backup_database = 'No space left on device (os error 28)';
     const dialog = await openBackup();
     await fireEvent.click(within(dialog).getByRole('button', { name: '開始備份' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('磁碟空間不足');
@@ -353,9 +353,9 @@ describe('舊版附件資料夾', () => {
     expect(invoke).toHaveBeenCalledWith('set_legacy_sync_deletion', { enabled: true });
     expect(sync).toBeChecked();
 
-    fail.set_legacy_sync_deletion = '資料庫忙碌中';
+    fail.set_legacy_sync_deletion = 'NOT_SIGNED_IN';
     await fireEvent.click(sync);
-    expect(await screen.findByRole('alert')).toHaveTextContent('資料庫忙碌中');
+    expect(await screen.findByRole('alert')).toHaveTextContent('請重新登入');
     expect(sync).toBeChecked();
   });
 });

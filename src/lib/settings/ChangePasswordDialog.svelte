@@ -14,6 +14,7 @@
     today,
     type RecoveryCodeInfo
   } from '#lib/auth/recoveryCode.ts';
+  import { errorText } from '#lib/errors.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { withoutClosing } from '#lib/shell/closeGuard.ts';
   import Button from '#lib/ui/Button.svelte';
@@ -86,7 +87,7 @@
         wrongCurrent = true;
       } else {
         console.error('修改密碼失敗:', e);
-        failure = t('changePassword.failed', { detail: String(e) });
+        failure = t('changePassword.failed', { detail: errorText(e) });
       }
     }
   }

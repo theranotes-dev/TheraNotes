@@ -24,15 +24,6 @@ export type BackupSettings = {
 
 /** 後端找不到備份資料夾時回傳的錯誤代碼 */
 export const FOLDER_MISSING = 'BACKUP_FOLDER_MISSING';
-/** 後端在磁碟空間不足時回傳的錯誤代碼 */
-const DISK_FULL = 'BACKUP_DISK_FULL';
-
-/** 備份或匯出失敗的原因；不認得的代碼照原樣顯示系統的訊息 */
-export function backupErrorText(detail: string): string {
-  if (detail === FOLDER_MISSING) return t('settings.backup.folder.missing');
-  if (detail === DISK_FULL) return t('settings.backup.diskFull');
-  return detail;
-}
 
 export type BackupSummary = { count: number; totalBytes: number; folderExists: boolean };
 

@@ -40,7 +40,7 @@ beforeEach(() => {
       case 'get_general_preferences':
         return general;
       case 'save_general_preferences':
-        if (failSave) throw '資料庫未連接或未解鎖';
+        if (failSave) throw 'NOT_SIGNED_IN';
         general = { ...(args.preferences as GeneralPreferences) };
         return general;
       case 'get_schedule_preferences':
@@ -255,7 +255,7 @@ describe('變更資料庫位置', () => {
   it('變更失敗時說明原因，不重新啟動', async () => {
     invoke.mockImplementation(async (command: string) => {
       if (command === 'database_location') return { path: DB };
-      if (command === 'set_custom_db_dir') throw '複製資料庫檔案失敗: 磁碟已滿';
+      if (command === 'set_custom_db_dir') throw 'DATABASE_COPY_FAILED';
       if (command === 'get_general_preferences') return general;
       if (command === 'get_schedule_preferences') return schedule;
       return null;
@@ -266,7 +266,7 @@ describe('變更資料庫位置', () => {
     });
     await fireEvent.click(within(dialog).getByRole('button', { name: '變更並重新啟動' }));
     expect(await within(dialog).findByText('無法變更資料庫位置')).toBeInTheDocument();
-    expect(within(dialog).getByText('複製資料庫檔案失敗: 磁碟已滿')).toBeInTheDocument();
+    expect(within(dialog).getByText(/^無法將資料庫複製至新位置/)).toBeInTheDocument();
     expect(relaunch).not.toHaveBeenCalled();
   });
 });

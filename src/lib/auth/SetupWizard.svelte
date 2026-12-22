@@ -7,6 +7,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
+  import { errorText } from '#lib/errors.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import Loader from '#lib/ui/Loader.svelte';
@@ -120,7 +121,7 @@
       step = 3;
     } catch (e) {
       console.error('設定資料庫位置失敗:', e);
-      locationError = t('setup.location.failed', { detail: String(e) });
+      locationError = t('setup.location.failed', { detail: errorText(e) });
     } finally {
       applying = false;
     }

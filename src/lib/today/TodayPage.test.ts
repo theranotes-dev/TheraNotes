@@ -77,7 +77,7 @@ beforeEach(() => {
       case 'today_data':
         if (failOnce) {
           failOnce = false;
-          throw '資料庫未連接或未解鎖';
+          throw 'NOT_SIGNED_IN';
         }
         return data;
       case 'get_schedule_preferences':

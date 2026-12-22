@@ -9,6 +9,7 @@
   import { resolve } from '$app/paths';
   import { onDestroy, onMount, tick } from 'svelte';
   import { scrollBehavior } from '#lib/appearance/display.svelte.ts';
+  import { errorText } from '#lib/errors.ts';
   import DateField from '#lib/ui/DateField.svelte';
   import { firstInvalidDate } from '#lib/ui/dateGrid.ts';
   import { createDraft, type Draft } from '#lib/drafts.ts';
@@ -33,7 +34,6 @@
     genderOptions,
     nextSlotDates,
     nextTurn,
-    optionsOf,
     parseDraft,
     serialize,
     slotConflicts,
@@ -43,6 +43,7 @@
     visibleSections,
     type CaseFormValues
   } from './caseForm.ts';
+  import { optionsOf, valueText } from './values.ts';
   import './case.css';
 
   /** 有 caseId 是編輯，沒有是新增 */
@@ -111,7 +112,7 @@
   }
 
   function optionLabel(field: string, value: string): string {
-    return field === 'gender' && value === '' ? t('caseForm.gender.none') : value;
+    return field === 'gender' && value === '' ? t('caseForm.gender.none') : valueText(field, value);
   }
 
   function segOptions(field: string): string[] {
@@ -189,7 +190,7 @@
       ready = true;
     } catch (error) {
       console.error('讀取個案資料失敗:', error);
-      failed = String(error);
+      failed = errorText(error);
     }
   }
 
@@ -295,7 +296,7 @@
       void openCase(savedId);
     } catch (error) {
       console.error('儲存個案資料失敗:', error);
-      saveError = String(error);
+      saveError = errorText(error);
     } finally {
       saving = false;
     }
@@ -486,7 +487,7 @@
                       <label class="label" for={fieldId}>{labelOf(field)}</label>
                       <select class="tn-input" id={fieldId} bind:value={form.text[field]}>
                         {#each selectOptions(field) as option (option)}
-                          <option value={option}>{option}</option>
+                          <option value={option}>{valueText(field, option)}</option>
                         {/each}
                       </select>
                     </div>

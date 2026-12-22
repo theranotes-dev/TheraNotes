@@ -112,6 +112,20 @@ describe('登入', () => {
     expect(get(isAuthenticated)).toBe(false);
   });
 
+  it('登入前就能切換語言，已顯示的說明也跟著換', async () => {
+    render(AuthScreen);
+    await typeInto('資料庫密碼', 'nope');
+    await fireEvent.click(screen.getByRole('button', { name: '解鎖資料庫' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('密碼不正確');
+
+    await fireEvent.click(screen.getByRole('radio', { name: 'EN' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('password');
+    expect(screen.getByRole('radiogroup', { name: 'Language' })).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('radio', { name: '繁中' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('密碼不正確');
+  });
+
   it('無法登入後才提供由備份還原', async () => {
     render(AuthScreen);
     await typeInto('資料庫密碼', 'nope');
@@ -242,12 +256,14 @@ describe('登入', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('請將 TheraNotes 更新至最新版本');
   });
 
-  it('其他原因顯示系統回報的訊息', async () => {
+  it('其他原因換成說明，不顯示系統的英文', async () => {
     backend.unlockFailures = [{ code: 'UNLOCK_FAILED', detail: 'disk I/O error' }];
     render(AuthScreen);
     await typeInto('資料庫密碼', 'correct');
     await fireEvent.click(screen.getByRole('button', { name: '解鎖資料庫' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('無法開啟資料庫：disk I/O error');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '無法開啟資料庫：無法讀寫資料庫。請確認資料庫所在的磁碟已連接，且具有存取權限。'
+    );
   });
 });
 

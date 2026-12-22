@@ -101,7 +101,7 @@ beforeEach(() => {
       case 'get_case_details':
         if (failOnce) {
           failOnce = false;
-          throw '資料庫未連接或未解鎖';
+          throw 'NOT_SIGNED_IN';
         }
         return item;
       case 'list_sessions':

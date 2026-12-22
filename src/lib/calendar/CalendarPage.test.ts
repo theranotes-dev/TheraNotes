@@ -66,7 +66,7 @@ beforeEach(() => {
   invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {
     switch (command) {
       case 'list_cases':
-        if (failCases) throw '資料庫未連接或未解鎖';
+        if (failCases) throw 'NOT_SIGNED_IN';
         return cases;
       case 'list_appointments_by_date_range':
         return appointments;

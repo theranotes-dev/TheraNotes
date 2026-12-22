@@ -21,7 +21,7 @@ beforeEach(() => {
       case 'get_field_visibility_settings':
         return { ...stored };
       case 'save_field_visibility_settings':
-        if (failSave) throw '磁碟空間不足';
+        if (failSave) throw 'No space left on device (os error 28)';
         stored = { ...args.settings };
         return null;
       case 'reset_field_visibility_to_defaults':
@@ -116,7 +116,7 @@ describe('設定「表單欄位」', () => {
     failSave = true;
     const phone = box('聯絡方式', '電話');
     await fireEvent.click(phone);
-    expect(await screen.findByText('磁碟空間不足')).toBeInTheDocument();
+    expect(await screen.findByText('磁碟空間不足，請清出空間後再試。')).toBeInTheDocument();
     expect(phone).not.toBeChecked();
     await fireEvent.click(screen.getByRole('button', { name: '全選' }));
     await waitFor(() => expect(box('聯絡方式', '電話')).not.toBeChecked());

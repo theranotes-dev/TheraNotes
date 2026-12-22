@@ -9,6 +9,7 @@
   import { open as pickFiles } from '@tauri-apps/plugin-dialog';
   import { onMount, untrack } from 'svelte';
 
+  import { errorText } from '#lib/errors.ts';
   import { plural, t } from '#lib/i18n/index.svelte.ts';
   import { shortcutText } from '#lib/shortcuts.ts';
   import type { Session } from '#lib/types.ts';
@@ -72,7 +73,7 @@
       if (picked) void add([picked].flat().map(fromPath));
     } catch (error) {
       console.error('選擇檔案失敗:', error);
-      failed = { title: t('files.pickFailed'), reason: String(error) };
+      failed = { title: t('files.pickFailed'), reason: errorText(error) };
     }
   }
 

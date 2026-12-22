@@ -53,7 +53,7 @@ beforeEach(() => {
   invoke.mockReset();
   goto.mockReset();
   invoke.mockImplementation(async (command: string) => {
-    if (fail) throw '資料庫未連接或未解鎖';
+    if (fail) throw 'NOT_SIGNED_IN';
     switch (command) {
       case 'list_cases':
         return cases;

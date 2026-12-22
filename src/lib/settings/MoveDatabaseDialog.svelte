@@ -6,6 +6,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import { relaunch } from '@tauri-apps/plugin-process';
+  import { errorText } from '#lib/errors.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -14,7 +15,6 @@
   import PathField from '#lib/ui/PathField.svelte';
   import { withoutClosing } from '#lib/shell/closeGuard.ts';
   import '#lib/case/case.css';
-  import { backupErrorText } from './backup.ts';
   import { forgetRoute } from './startPage.ts';
 
   type Props = {
@@ -122,7 +122,7 @@
       );
     } catch (moveError) {
       console.error('變更資料庫位置失敗:', moveError);
-      failed = backupErrorText(String(moveError));
+      failed = errorText(moveError);
       busy = false;
       return;
     }
