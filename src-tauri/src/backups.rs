@@ -142,10 +142,14 @@ pub fn summary(backups_dir: &Path) -> io::Result<Summary> {
 /// （或到了較晚的時區）時，剛完成的那一份反而可能排在後面。
 pub fn prune(backups_dir: &Path, keep: u32, just_created: &Path) -> io::Result<Vec<PathBuf>> {
     let keep = clamp_keep_count(keep) as usize;
+    let mut backups = list(backups_dir)?;
+    // 份數還不到就不必打開每一份來分辨（雲端資料夾裡的檔案一讀就會下載）
+    if backups.len() <= keep {
+        return Ok(Vec::new());
+    }
     let Some(database) = convert::database_id(just_created) else {
         return Ok(Vec::new());
     };
-    let mut backups = list(backups_dir)?;
     backups.retain(|backup| convert::database_id(&backup.path).as_ref() == Some(&database));
     // 穩定排序：剛完成的移到最前面，其餘維持由新到舊
     backups.sort_by_key(|backup| backup.path != just_created);

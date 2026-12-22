@@ -24,6 +24,8 @@
     sessions: number | null;
     /** 備份來自另一個資料庫 */
     otherDatabase?: boolean;
+    /** 原本的資料夾不在，還原後改放在這裡 */
+    newLocation?: string | null;
   };
   type RestoreFailure = { code: string; detail: string; signedOut: boolean };
 
@@ -43,7 +45,12 @@
     file: given = ''
   }: Props = $props();
 
-  const FILE_ERRORS = ['BACKUP_NOT_FOUND', 'NOT_A_BACKUP', 'BACKUP_IS_CURRENT'];
+  const FILE_ERRORS = [
+    'BACKUP_NOT_FOUND',
+    'NOT_A_BACKUP',
+    'BACKUP_IS_CURRENT',
+    'DATABASE_FOLDER_MISSING'
+  ];
 
   let file = $state('');
   let info = $state<BackupInfo | null>(null);
@@ -219,11 +226,13 @@
         </dl>
       {/if}
       <Notice>
-        {info?.otherDatabase
-          ? t('restoreDialog.notice.otherDatabase')
-          : hasCurrent
-            ? t('restoreDialog.notice')
-            : t('restoreDialog.notice.noCurrent')}
+        {info?.newLocation
+          ? t('restoreDialog.notice.newLocation', { path: info.newLocation })
+          : info?.otherDatabase
+            ? t('restoreDialog.notice.otherDatabase')
+            : hasCurrent
+              ? t('restoreDialog.notice')
+              : t('restoreDialog.notice.noCurrent')}
       </Notice>
       <span class="cp-cap">
         {info && !readable ? t('restoreDialog.signIn.oldPassword') : t('restoreDialog.signIn')}

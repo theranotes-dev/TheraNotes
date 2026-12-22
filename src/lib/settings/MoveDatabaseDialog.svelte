@@ -44,9 +44,10 @@
     busy = false;
   });
 
-  /** 去掉結尾的斜線，Windows 與 macOS、Linux 的分隔符號都算 */
+  /** 去掉結尾的斜線，Windows 與 macOS、Linux 的分隔符號都算。磁碟的最上層（E:\）要留著斜線 */
   function trimSeparators(path: string): string {
-    return path.trim().replace(/[\\/]+$/, '');
+    const trimmed = path.trim().replace(/[\\/]+$/, '');
+    return /^[A-Za-z]:$/.test(trimmed) ? `${trimmed}\\` : trimmed;
   }
 
   /** 檔案所在的資料夾 */

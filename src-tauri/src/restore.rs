@@ -31,6 +31,8 @@ pub enum RestoreError {
     NotABackup,
     /// 選到的就是目前使用中的資料庫
     IsCurrent,
+    /// 資料庫所在的資料夾不在，也不能改放在預設的位置
+    FolderMissing,
     Io(io::Error),
 }
 
@@ -41,6 +43,7 @@ impl RestoreError {
             Self::NotFound => "BACKUP_NOT_FOUND",
             Self::NotABackup => "NOT_A_BACKUP",
             Self::IsCurrent => "BACKUP_IS_CURRENT",
+            Self::FolderMissing => "DATABASE_FOLDER_MISSING",
             Self::Io(_) => "RESTORE_FAILED",
         }
     }
@@ -52,6 +55,7 @@ impl fmt::Display for RestoreError {
             Self::NotFound => write!(f, "找不到備份檔"),
             Self::NotABackup => write!(f, "不是 TheraNotes 的資料庫檔案，或檔案不完整"),
             Self::IsCurrent => write!(f, "所選檔案是目前使用中的資料庫"),
+            Self::FolderMissing => write!(f, "找不到資料庫所在的資料夾"),
             Self::Io(e) => write!(f, "{e}"),
         }
     }
@@ -63,6 +67,25 @@ impl From<io::Error> for RestoreError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
     }
+}
+
+/// 還原後的資料庫要放在哪裡，一律是 `.tndb`。
+///
+/// 通常就是目前的位置。所在的資料夾不在（例如外接硬碟損壞）而且還沒登入時，改放在預設的
+/// 資料夾；那裡已有資料庫就不擅自取代，請使用者先指定位置。登入中資料夾才不見的話，
+/// 目前的資料還沒有備份，也不改放別處。
+pub fn destination(
+    current: &Path,
+    signed_in: bool,
+    default_dir: &Path,
+) -> Result<PathBuf, RestoreError> {
+    if current.parent().is_some_and(Path::is_dir) {
+        return Ok(current.with_extension("tndb"));
+    }
+    if signed_in || convert::locate(default_dir).exists() {
+        return Err(RestoreError::FolderMissing);
+    }
+    Ok(default_dir.join(convert::FILE_NAME))
 }
 
 /// 不需要密碼就能做的檢查：檔案存在、是資料庫、長度完整，而且不是目前的資料庫。

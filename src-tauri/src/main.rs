@@ -1,7 +1,7 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use chrono::Local;
+use chrono::{DateTime, Local};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -400,11 +400,14 @@ fn load_settings(app_handle: &AppHandle) -> AppSettings {
     let settings_path = get_settings_path(app_handle);
     if settings_path.exists() {
         let content = fs::read_to_string(&settings_path).unwrap_or_default();
-        serde_json::from_str(&content).unwrap_or(AppSettings {
+        let mut settings: AppSettings = serde_json::from_str(&content).unwrap_or(AppSettings {
             custom_db_dir: None,
             custom_db_file: None,
             donation_prompt_shown: None,
-        })
+        });
+        // 先前存下的磁碟最上層少了結尾的斜線
+        settings.custom_db_dir = settings.custom_db_dir.as_deref().map(dbfile::folder_path);
+        settings
     } else {
         AppSettings {
             custom_db_dir: None,
@@ -580,17 +583,67 @@ struct DatabaseLocation {
     exists: bool,
     /// 檔案內是否有還原資料，也就是能不能用還原碼重設密碼
     recovery_available: bool,
+    /// 檔案不在時，預設的資料夾裡若另有資料庫就告訴使用者。1.x 在所選的資料夾不見之後
+    /// 會不加說明地改用那裡，所以有些人的資料其實在那裡。
+    fallback: Option<FallbackDatabase>,
+}
+
+#[derive(Serialize)]
+struct FallbackDatabase {
+    path: String,
+    /// 最後修改時間（本地時間，`YYYY-MM-DDTHH:MM:SS`）
+    modified: Option<String>,
+}
+
+fn fallback_database(app_handle: &AppHandle, current: &Path) -> Option<FallbackDatabase> {
+    let path = dbfile::locate(&app_handle.path().app_data_dir().ok()?);
+    if path == current || !path.exists() {
+        return None;
+    }
+    let modified = fs::metadata(&path).and_then(|m| m.modified()).ok();
+    Some(FallbackDatabase {
+        path: path.to_string_lossy().to_string(),
+        modified: modified.map(|time| {
+            DateTime::<Local>::from(time)
+                .format("%Y-%m-%dT%H:%M:%S")
+                .to_string()
+        }),
+    })
+}
+
+/// 還沒登入而檔案不在時，重新判斷資料庫的位置。啟動時硬碟還沒接上的話，那時分辨不出
+/// 裡面是 `.tndb` 還是舊版的 `.db`。
+fn refresh_database_path(app_handle: &AppHandle) -> PathBuf {
+    let state = app_handle.state::<DbPath>();
+    let path = state.0.lock().unwrap().clone();
+    if path.exists() {
+        return path;
+    }
+    let connection = app_handle.state::<DbConnection>();
+    let connection = connection.0.lock().unwrap();
+    let saved = saved_database_path(app_handle);
+    if connection.is_some() || !saved.exists() {
+        return path;
+    }
+    *state.0.lock().unwrap() = saved.clone();
+    saved
 }
 
 /// 目前設定的資料庫位置。不需要登入，也不會開啟資料庫。
-#[tauri::command]
-fn database_location(db_path: State<DbPath>) -> DatabaseLocation {
-    let path = db_path.0.lock().unwrap().clone();
+#[tauri::command(async)]
+fn database_location(app_handle: AppHandle) -> DatabaseLocation {
+    let path = refresh_database_path(&app_handle);
     let recovery_available = dbfile::has_tndb_extension(&path)
         && recovery::read_header_file(&path)
             .is_ok_and(|(header, _)| header.slots.iter().any(Option::is_some));
+    let exists = path.exists();
     DatabaseLocation {
-        exists: path.exists(),
+        exists,
+        fallback: if exists {
+            None
+        } else {
+            fallback_database(&app_handle, &path)
+        },
         path: path.to_string_lossy().to_string(),
         recovery_available,
     }
@@ -723,6 +776,7 @@ fn unlock_database(
         _ => None,
     };
 
+    read_database_id(&current_path);
     *db_conn.0.lock().unwrap() = Some(conn);
     println!("資料庫連線已存入全域狀態。");
     remember_database_file(&app_handle, &current_path);
@@ -2008,23 +2062,31 @@ fn remember_database_file(app_handle: &AppHandle, path: &Path) {
     }
 }
 
-/// 目前資料庫的識別碼。檔案暫時讀不到（例如外接硬碟被拔除）時用上次讀到的，
-/// 備份失敗的紀錄才會記在正確的資料庫。
+/// 目前資料庫的識別碼。登入與還原時由 [`read_database_id`] 讀一次，之後都用記下來的：
+/// macOS 與 Linux 上，使用中另外開啟再關閉同一個檔案會解除 SQLite 的鎖；而且外接硬碟被拔除時
+/// 仍要知道是哪一個資料庫，備份失敗才能記在正確的地方。
 fn current_database_id(app_handle: &AppHandle) -> Option<String> {
-    static LAST: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
     let path = app_handle.state::<DbPath>().0.lock().unwrap().clone();
-    let found = dbfile::database_id(&path);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    match found {
-        Some(id) => {
-            *last = Some((path, id.clone()));
-            Some(id)
-        }
-        None => last
-            .as_ref()
-            .filter(|(known, _)| *known == path)
-            .map(|(_, id)| id.clone()),
+    let known = DATABASE_ID
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .filter(|(known, _)| *known == path);
+    match known {
+        Some((_, id)) => Some(id),
+        None => read_database_id(&path),
     }
+}
+
+/// 資料庫的路徑與識別碼
+static DATABASE_ID: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
+
+/// 由檔案讀出識別碼並記下來。只在沒有進行中的讀寫時呼叫。
+fn read_database_id(path: &Path) -> Option<String> {
+    let id = dbfile::database_id(path);
+    *DATABASE_ID.lock().unwrap_or_else(|e| e.into_inner()) =
+        id.clone().map(|id| (path.to_path_buf(), id));
+    id
 }
 
 /// 目前資料庫的備份設定與紀錄
@@ -2097,7 +2159,7 @@ fn database_in(dir: &Path, current: &Path) -> PathBuf {
 /// 變更後會改用那個資料庫，目前的資料庫不會複製過去。
 #[tauri::command]
 fn database_in_folder(dir: String, db_path: State<DbPath>) -> Option<String> {
-    let dir = PathBuf::from(dir.trim());
+    let dir = PathBuf::from(dbfile::folder_path(&dir));
     if dir.as_os_str().is_empty() || !dir.is_dir() {
         return None;
     }
@@ -2117,6 +2179,7 @@ fn set_custom_db_dir(
     db_path: State<DbPath>,
     db_conn: State<DbConnection>,
 ) -> Result<(), String> {
+    let new_dir = dbfile::folder_path(&new_dir);
     let new_dir_buf = PathBuf::from(&new_dir);
 
     // 驗證是否為有效的資料夾，如果不存在則建立
@@ -2214,26 +2277,30 @@ fn set_existing_db_path(
     // 關閉現有連線，更新全域路徑（使用完整檔案路徑）
     *connection = None;
     let old_path = std::mem::replace(&mut *db_path.0.lock().unwrap(), db_file_buf.clone());
-    carry_settings(&old_path, parent_dir);
+    if let Err(e) = carry_settings(&old_path, &db_file_buf) {
+        eprintln!("沿用設定失敗: {}", e);
+    }
     Ok(())
 }
 
 /// 改用另一個資料夾的資料庫時，那裡還沒有設定檔（備份、表單欄位）就沿用原本的。
 /// 否則在檔案總管把資料庫搬走再開啟，自動備份會不知不覺停用。失敗不影響使用。
-fn carry_settings(old_path: &Path, new_dir: &Path) {
-    let Some(old_dir) = old_path.parent() else {
-        return;
+///
+/// 新的檔案若是原本那一個的複本，另外記下來：開啟舊的複本不可影響原本的備份。
+fn carry_settings(old_path: &Path, new_path: &Path) -> std::io::Result<()> {
+    let (Some(old_dir), Some(new_dir)) = (old_path.parent(), new_path.parent()) else {
+        return Ok(());
     };
-    let old_system = old_dir.join("system");
-    let claimed = match dbfile::database_id(old_path) {
-        Some(id) => backup_settings::claim_records(&old_system, &id),
-        None => Ok(()),
-    };
-    let carried = claimed.and_then(|_| {
-        theranotes_lib::relocate::copy_settings(&old_system, &new_dir.join("system"))
-    });
-    if let Err(e) = carried {
-        eprintln!("沿用設定失敗: {}", e);
+    let (old_system, new_system) = (old_dir.join("system"), new_dir.join("system"));
+    let old_id = dbfile::database_id(old_path);
+    // 認不出原本是哪一個時也先記在別處，最多只是多備份一次
+    backup_settings::claim_records(&old_system, old_id.as_deref().unwrap_or("unknown"))?;
+    theranotes_lib::relocate::copy_settings(&old_system, &new_system)?;
+    match dbfile::database_id(new_path) {
+        Some(id) if old_id.as_ref() == Some(&id) && !open_file::is_same(old_path, new_path) => {
+            backup_settings::mark_copy(&new_system, &id, old_path)
+        }
+        _ => Ok(()),
     }
 }
 
@@ -2390,11 +2457,13 @@ fn while_database_idle(app_handle: &AppHandle, action: &mut dyn FnMut()) {
 
 /// 建一份備份，放在 `backup_dir/backups/`。備份期間仍可讀寫資料庫。
 /// 進度以 backup-progress 事件回報（0 到 100）。
+///
+/// 呼叫前要先取得 [`begin_whole_file_work`]，記下結果後才放開：
+/// 中途若改用另一個資料庫，結果會記到別的資料庫。
 fn create_backup(app_handle: &AppHandle, backup_dir: &Path) -> Result<PathBuf, String> {
     if !backup_dir.is_dir() {
         return Err(BACKUP_FOLDER_MISSING.to_string());
     }
-    let _work = begin_whole_file_work();
     let backups_dir = backup_dir.join(theranotes_lib::backups::SUBDIR);
     let current_db_path = app_handle.state::<DbPath>().0.lock().unwrap().clone();
     if !current_db_path.exists() {
@@ -2427,6 +2496,7 @@ fn create_backup(app_handle: &AppHandle, backup_dir: &Path) -> Result<PathBuf, S
 /// 立即備份，回傳備份檔的位置。檔案大時需要一段時間，所以不在主執行緒上執行。
 #[tauri::command(async)]
 fn backup_database(backup_dir: String, app_handle: AppHandle) -> Result<String, String> {
+    let _work = begin_whole_file_work();
     let path = create_backup(&app_handle, Path::new(&backup_dir))?;
     // 備份已經完成，時間記不下來時不算失敗。先前自動備份失敗的說明也不再需要，
     // 問題若還在，下一次自動備份會再記錄。
@@ -2480,18 +2550,22 @@ struct BackupInfo {
     sessions: Option<i64>,
     /// 備份來自另一個資料庫，還原後目前的資料庫會換成它的內容
     other_database: bool,
+    /// 原本的資料夾不在，還原後會改放在這個位置
+    new_location: Option<String>,
 }
 
 /// 還原前先看備份檔的內容。不能用來還原的檔案回傳錯誤代碼。
 #[tauri::command(async)]
 fn inspect_backup(
     path: String,
-    db_path: State<DbPath>,
+    app_handle: AppHandle,
     db_conn: State<DbConnection>,
 ) -> Result<BackupInfo, String> {
     let backup = PathBuf::from(&path);
-    let current = db_path.0.lock().unwrap().clone();
+    let current = refresh_database_path(&app_handle);
     restore::check(&backup, &current).map_err(|e| e.code().to_string())?;
+    let target = restore_destination(&app_handle, &current, is_signed_in(&app_handle))
+        .map_err(|e| e.code().to_string())?;
     let counts = match db_conn.0.lock().unwrap().as_ref() {
         Some(conn) => restore::counts(conn, &backup).map_err(|e| e.code().to_string())?,
         None => None,
@@ -2502,10 +2576,21 @@ fn inspect_backup(
         cases: counts.map(|(cases, _)| cases),
         sessions: counts.map(|(_, sessions)| sessions),
         other_database: matches!(
-            (dbfile::database_id(&backup), dbfile::database_id(&current)),
+            (dbfile::database_id(&backup), current_database_id(&app_handle)),
             (Some(backup), Some(current)) if backup != current
         ),
+        new_location: (target.parent() != current.parent())
+            .then(|| target.to_string_lossy().to_string()),
     })
+}
+
+fn restore_destination(
+    app_handle: &AppHandle,
+    current: &Path,
+    signed_in: bool,
+) -> Result<PathBuf, restore::RestoreError> {
+    let default_dir = app_handle.path().app_data_dir().unwrap();
+    restore::destination(current, signed_in, &default_dir)
 }
 
 /// 還原沒有完成的原因。任何一種情況下，目前的資料庫都沒有被更動。
@@ -2541,11 +2626,18 @@ fn restore_database(
     let failed = |e: std::io::Error| RestoreFailure::before_closing(e.into());
     let backup = PathBuf::from(&backup_path);
     let _work = begin_whole_file_work();
-    let current = db_path.0.lock().unwrap().clone();
+    let current = refresh_database_path(&app_handle);
     restore::check(&backup, &current).map_err(RestoreFailure::before_closing)?;
+    let target = restore_destination(&app_handle, &current, is_signed_in(&app_handle))
+        .map_err(RestoreFailure::before_closing)?;
+    // 還原的可能是另一個資料庫，先把目前的備份紀錄記在目前的資料庫
+    if let Some(id) = current_database_id(&app_handle) {
+        if let Err(e) = backup_settings::claim_records(&get_system_dir(&app_handle), &id) {
+            eprintln!("整理備份紀錄失敗: {}", e);
+        }
+    }
 
     // 1. 先把備份的內容準備好，這時還沒有動到目前的資料庫
-    let target = current.with_extension("tndb");
     let staged = restore::stage(&backup, &target).map_err(failed)?;
 
     // 2. 從這裡開始不讓其他指令讀寫資料庫，備份目前的資料
@@ -2571,7 +2663,22 @@ fn restore_database(
             signed_out: was_open,
         });
     }
+    if target.parent() != current.parent() {
+        // 改放在預設的資料夾，之後都用這裡。記不下來就當作沒有還原，下次才不會找不到
+        let mut settings = load_settings(&app_handle);
+        settings.custom_db_dir = None;
+        settings.custom_db_file = None;
+        if let Err(detail) = save_settings(&app_handle, &settings) {
+            let _ = fs::remove_file(&target);
+            return Err(RestoreFailure {
+                code: "RESTORE_FAILED",
+                detail,
+                signed_out: was_open,
+            });
+        }
+    }
     remember_database_file(&app_handle, &target);
+    read_database_id(&target);
     *db_path.0.lock().unwrap() = target;
     drop(connection);
     println!("資料庫還原完成");
@@ -2667,6 +2774,7 @@ fn backup_summary(backup_dir: String) -> Result<BackupSummary, String> {
 }
 
 /// 執行一次自動備份並記下結果。成功後才清理，最多只留設定的份數。
+/// 與 [`create_backup`] 相同，呼叫前要先取得 [`begin_whole_file_work`]。
 fn run_automatic_backup(app_handle: &AppHandle, settings: &BackupSettings) -> Result<(), String> {
     let folder = settings
         .backup_dir
@@ -2689,6 +2797,9 @@ fn run_automatic_backup(app_handle: &AppHandle, settings: &BackupSettings) -> Re
         }
     });
     let created = result?;
+    if !settings.may_prune() {
+        return Ok(());
+    }
     let backups_dir = created.parent().unwrap_or(Path::new("."));
     match theranotes_lib::backups::prune(backups_dir, settings.keep_count, &created) {
         Ok(removed) => {
@@ -2702,9 +2813,23 @@ fn run_automatic_backup(app_handle: &AppHandle, settings: &BackupSettings) -> Re
     Ok(())
 }
 
+fn is_signed_in(app_handle: &AppHandle) -> bool {
+    app_handle
+        .state::<DbConnection>()
+        .0
+        .lock()
+        .unwrap()
+        .is_some()
+}
+
 /// 登入後檢查是否該自動備份。有備份時回傳 true。
 #[tauri::command(async)]
 fn check_and_auto_backup(app_handle: AppHandle) -> Result<bool, String> {
+    let _work = begin_whole_file_work();
+    // 等待期間可能已改用另一個資料庫，要等它登入
+    if !is_signed_in(&app_handle) {
+        return Ok(false);
+    }
     let settings = load_backup_settings(&app_handle);
     if !settings.due_on_startup(Local::now()) {
         return Ok(false);
@@ -2716,13 +2841,7 @@ fn check_and_auto_backup(app_handle: AppHandle) -> Result<bool, String> {
 /// 關閉時是否要自動備份。這次沒有登入過就沒有新的內容，不必再備份一次。
 #[tauri::command(async)]
 fn backup_due_on_exit(app_handle: AppHandle) -> bool {
-    let signed_in = app_handle
-        .state::<DbConnection>()
-        .0
-        .lock()
-        .unwrap()
-        .is_some();
-    signed_in && load_backup_settings(&app_handle).due_on_exit()
+    is_signed_in(&app_handle) && load_backup_settings(&app_handle).due_on_exit()
 }
 
 /// 這次關閉的自動備份是否已經開始（完成、失敗或被使用者略過都算）
@@ -2736,6 +2855,7 @@ fn auto_backup_on_exit(app_handle: AppHandle) -> Result<(), String> {
         .state::<ExitBackupStarted>()
         .0
         .store(true, std::sync::atomic::Ordering::SeqCst);
+    let _work = begin_whole_file_work();
     let settings = load_backup_settings(&app_handle);
     run_automatic_backup(&app_handle, &settings)
 }

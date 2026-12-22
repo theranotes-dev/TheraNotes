@@ -174,6 +174,8 @@ describe('從檔案總管或 Finder 開啟 .tndb', () => {
     render(OpenedFile);
     await waitFor(() => expect(problems).toHaveLength(1));
     expect(problems[0].body).toContain('請先複製至其他地方');
+    // 看完說明、關閉訊息之後再開啟一次也要能繼續
+    problems.length = 0;
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     opened = file({ refusal: 'BACKUP' });
     arrive();

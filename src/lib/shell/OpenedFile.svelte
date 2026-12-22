@@ -19,7 +19,7 @@
   import Button from '#lib/ui/Button.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
   import Loader from '#lib/ui/Loader.svelte';
-  import { problems, showProblem } from '#lib/ui/toast.svelte.ts';
+  import { showProblem } from '#lib/ui/toast.svelte.ts';
   import { isClosingHeld } from './closeGuard.ts';
   import { startOver } from './startOver.ts';
 
@@ -45,6 +45,8 @@
   let backup = $state('');
   let restoring = $state(false);
   let hasCurrent = $state(true);
+  /** 已經說明過草稿存不進去，再開啟一次備份就繼續 */
+  let draftWarned = false;
 
   let busy = $state(false);
   let failure = $state<{ title: MessageKey; next: MessageKey } | null>(null);
@@ -105,13 +107,12 @@
     }
     // 還原前會先保留目前的資料，剛輸入的內容也要在裡面。存不進去時先說明；
     // 可能就是因為資料庫損毀才要還原，所以再開啟一次就繼續
-    if ($isAuthenticated && !(await flushDrafts())) {
-      const next = t('openFile.backupDraftFailed.next');
-      if (!problems.some((problem) => problem.body === next)) {
-        showProblem(t('record.draftFailed'), next);
-        return;
-      }
+    if ($isAuthenticated && !(await flushDrafts()) && !draftWarned) {
+      draftWarned = true;
+      showProblem(t('record.draftFailed'), t('openFile.backupDraftFailed.next'));
+      return;
     }
+    draftWarned = false;
     // 已經開著另一個備份時先關閉，讓視窗重新讀取這一個
     restoring = false;
     await tick();

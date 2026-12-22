@@ -39,6 +39,9 @@ pub struct BackupRecord {
     pub last_manual_backup_time: Option<String>,
     #[serde(default)]
     pub last_failure: Option<BackupFailure>,
+    /// 見 [`BackupSettings::copy_of`]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -61,6 +64,10 @@ pub struct BackupSettings {
     /// 自動備份沒有完成時記在這裡，下一次成功後清掉
     #[serde(default)]
     pub last_failure: Option<BackupFailure>,
+    /// 目前的資料庫是另一個檔案的複本時，那個檔案的位置。兩者的識別碼相同，備份分辨不出
+    /// 屬於哪一個，所以另一個檔案還在時不清理舊備份，見 [`BackupSettings::may_prune`]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<String>,
     /// 各資料庫的紀錄，只存在檔案裡；讀出時已經把目前資料庫的紀錄放到上面三項
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub databases: BTreeMap<String, BackupRecord>,
@@ -85,6 +92,7 @@ impl Default for BackupSettings {
             last_backup_time: None,
             last_manual_backup_time: None,
             last_failure: None,
+            copy_of: None,
             databases: BTreeMap::new(),
         }
     }
@@ -109,6 +117,7 @@ pub fn load(system_dir: &Path, database: Option<&str>) -> BackupSettings {
         settings.last_backup_time = record.last_backup_time;
         settings.last_manual_backup_time = record.last_manual_backup_time;
         settings.last_failure = record.last_failure;
+        settings.copy_of = record.copy_of;
     }
     settings
 }
@@ -148,6 +157,7 @@ pub fn update(
             last_backup_time: settings.last_backup_time.clone(),
             last_manual_backup_time: settings.last_manual_backup_time.clone(),
             last_failure: settings.last_failure.clone(),
+            copy_of: settings.copy_of.clone(),
         };
         databases.insert(id.to_owned(), record);
     }
@@ -162,6 +172,18 @@ pub fn update(
 pub fn claim_records(system_dir: &Path, database: &str) -> io::Result<()> {
     if system_dir.join(FILE_NAME).exists() && load_file(system_dir).databases.is_empty() {
         update(system_dir, Some(database), |_| {})?;
+    }
+    Ok(())
+}
+
+/// 改用了 `original` 的複本（兩個檔案都還在）：記下來，並視為還沒有備份過。
+/// 沒有設定檔時不建立，那時自動備份本來就沒有開。
+pub fn mark_copy(system_dir: &Path, database: &str, original: &Path) -> io::Result<()> {
+    if system_dir.join(FILE_NAME).exists() {
+        update(system_dir, Some(database), |settings| {
+            settings.copy_of = Some(original.to_string_lossy().into_owned());
+            settings.last_backup_time = None;
+        })?;
     }
     Ok(())
 }
@@ -215,6 +237,15 @@ impl BackupSettings {
             "weekly" => !(0..7).contains(&days),
             _ => false,
         }
+    }
+
+    /// 能不能清理舊備份。另一個內容相近的檔案還在（或所在的硬碟沒接，無法確定）時不清理，
+    /// 否則開啟一份舊的複本，就會把原本那一個的備份逐一清掉。
+    pub fn may_prune(&self) -> bool {
+        let Some(original) = self.copy_of.as_deref().map(Path::new) else {
+            return true;
+        };
+        !original.exists() && original.parent().is_some_and(Path::is_dir)
     }
 
     /// 關閉視窗時是否該自動備份

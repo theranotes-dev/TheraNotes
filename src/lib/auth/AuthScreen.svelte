@@ -39,7 +39,13 @@
     type UnlockFailure
   } from './unlockFailure.ts';
 
-  type DatabaseLocation = { path: string; exists: boolean; recoveryAvailable: boolean };
+  type DatabaseLocation = {
+    path: string;
+    exists: boolean;
+    recoveryAvailable: boolean;
+    /** 檔案不在時，預設的資料夾裡另有的資料庫 */
+    fallback?: { path: string; modified: string | null } | null;
+  };
   type View =
     'loading' | 'setup' | 'login' | 'notFound' | 'recoverCode' | 'recoverPassword' | 'saveCode';
 
@@ -112,6 +118,20 @@
     recoveryCode = '';
     await refreshLocation();
     view = location.exists ? 'login' : 'notFound';
+  }
+
+  async function openFallback() {
+    if (!location.fallback || busy) return;
+    busy = true;
+    error = '';
+    try {
+      await invoke('set_existing_db_path', { dbFilePath: location.fallback.path });
+      await showLogin();
+    } catch (e) {
+      console.error('變更資料庫位置失敗:', e);
+      error = t('openFile.failed.next');
+      busy = false;
+    }
   }
 
   function enter() {
@@ -297,6 +317,9 @@
 {:else if view === 'notFound'}
   <DatabaseNotFound
     path={location.path}
+    fallback={location.fallback}
+    {error}
+    onusefallback={() => void openFallback()}
     onretry={showLogin}
     onchoose={() => go('setup')}
     onrestore={() => (showRestore = true)}

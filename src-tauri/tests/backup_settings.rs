@@ -4,8 +4,8 @@ use std::fs;
 
 use chrono::{DateTime, FixedOffset};
 use theranotes_lib::backup_settings::{
-    apply_choices, claim_records, load, update, BackupChoices, BackupFailure, BackupSettings,
-    FILE_NAME,
+    apply_choices, claim_records, load, mark_copy, update, BackupChoices, BackupFailure,
+    BackupSettings, FILE_NAME,
 };
 
 fn time(text: &str) -> DateTime<FixedOffset> {
@@ -223,4 +223,42 @@ fn claiming_records_does_not_create_a_settings_file() {
     let dir = tempfile::tempdir().unwrap();
     claim_records(dir.path(), "a").unwrap();
     assert!(!dir.path().join(FILE_NAME).exists());
+}
+
+#[test]
+fn a_copy_of_a_database_does_not_prune_the_backups_of_the_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("TheraNotes.tndb");
+    fs::write(&original, "原本的資料庫").unwrap();
+
+    // 沒有設定檔時自動備份本來就沒有開，不建立
+    mark_copy(dir.path(), "a", &original).unwrap();
+    assert!(!dir.path().join(FILE_NAME).exists());
+
+    update(dir.path(), Some("a"), |s| {
+        s.enabled = true;
+        s.last_backup_time = Some("2026-12-22T08:00:00+08:00".into());
+    })
+    .unwrap();
+    assert!(load(dir.path(), Some("a")).may_prune());
+
+    // 開啟了複本：現在就該備份，但原本的檔案還在時不清理
+    mark_copy(dir.path(), "a", &original).unwrap();
+    let copy = load(dir.path(), Some("a"));
+    assert!(copy.due_on_startup(time("2026-12-22T09:00:00+08:00")));
+    assert!(!copy.may_prune());
+    // 備份之後仍然記得，其他資料庫不受影響
+    update(dir.path(), Some("a"), |s| {
+        s.last_backup_time = Some("2026-12-22T09:00:00+08:00".into())
+    })
+    .unwrap();
+    assert!(!load(dir.path(), Some("a")).may_prune());
+    assert!(load(dir.path(), Some("b")).may_prune());
+
+    // 原本的檔案刪除後恢復清理；所在的硬碟沒接時無法確定，不清理
+    fs::remove_file(&original).unwrap();
+    assert!(load(dir.path(), Some("a")).may_prune());
+    let away = dir.path().join("外接硬碟").join("TheraNotes.tndb");
+    mark_copy(dir.path(), "a", &away).unwrap();
+    assert!(!load(dir.path(), Some("a")).may_prune());
 }

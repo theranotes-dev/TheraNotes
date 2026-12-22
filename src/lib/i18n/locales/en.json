@@ -949,5 +949,10 @@
   "restoreDialog.opened": "This file is a backup. To use its data, restore it.",
   "openFile.refused.UNREADABLE": "This file cannot be read. If it is on a cloud or network drive, make sure it is downloaded and the connection works, then open it again.",
   "openFile.backupDraftFailed.next": "What you just typed is still on this screen. Copy it somewhere else first. To restore anyway, open the backup file once more.",
-  "restoreDialog.notice.otherDatabase": "This backup comes from another database. Restoring it replaces the contents of the current database. The current data is backed up first, so you can go back to it."
+  "restoreDialog.notice.otherDatabase": "This backup comes from another database. Restoring it replaces the contents of the current database. The current data is backed up first, so you can go back to it.",
+  "notFound.fallback": "There is another database in the default folder",
+  "notFound.fallback.modified": "Last changed: {time}",
+  "notFound.fallback.help": "If an external drive or cloud folder is not connected yet, connect it and try again first, so that you do not open older data.",
+  "restoreDialog.notice.newLocation": "The original folder is not available, so the data will be restored to {path}, which will be used from now on. If an external drive or cloud folder is just not connected yet, cancel, connect it and try again.",
+  "restoreDialog.error.DATABASE_FOLDER_MISSING": "The folder of the database is not available. Connect the external drive or cloud folder, or choose the database location again, and then restore."
 }

@@ -17,6 +17,7 @@ let info: {
   cases: number | null;
   sessions: number | null;
   otherDatabase?: boolean;
+  newLocation?: string;
 };
 let inspectError: string | null;
 let restoreError: unknown;
@@ -71,6 +72,13 @@ describe('還原資料庫（畫布 A29）', () => {
     await fireEvent.click(button('還原'));
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     expect(invoke).toHaveBeenCalledWith('restore_database', { backupPath: FILE });
+  });
+
+  it('原本的資料夾不在時，先說明將還原至哪裡', async () => {
+    info = { ...info, cases: null, sessions: null, newLocation: 'C:\\預設\\TheraNotes.tndb' };
+    render(RestoreDialog, { open: true, signedIn: false, hasCurrent: false });
+    await fireEvent.click(button('瀏覽'));
+    expect(await screen.findByText(/資料將還原至 C:\\預設\\TheraNotes.tndb/)).toBeInTheDocument();
   });
 
   it('備份來自另一個資料庫時先說明', async () => {

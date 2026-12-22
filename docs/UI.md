@@ -53,11 +53,14 @@ _English summary at the end._
   - 不能做到一半的工作（備份、匯出、還原、修改密碼、變更資料庫位置、加入附件）用 `src/lib/shell/closeGuard.ts` 的 `withoutClosing()` 包起來，期間不接受關閉視窗。在背景進行、畫面上看不出來的（加入附件），第二個參數給一句說明，按關閉時會顯示。
   - macOS 按 Command+Q 不會經過關閉視窗，「每次關閉時」的備份改在程式結束的事件裡執行（沒有畫面）。
   - 同一個資料夾可以有好幾個資料庫，共用設定檔（`system/`）與備份資料夾。備份的選擇共用，時間與失敗紀錄依資料庫的識別碼分開記（`backup_settings.rs`），清理舊備份也只算同一個資料庫的（`convert.rs` 的 `database_id`）。還原的備份來自另一個資料庫時會說明。
+  - 開啟的檔案若是目前資料庫的複本（識別碼相同、兩個檔案都在），記在 `copy_of`，另一個檔案還在時不清理舊備份。
+  - 備份與記下結果要在同一次 `begin_whole_file_work()` 裡完成，中途才不會換成另一個資料庫。
+  - 還原時資料庫所在的資料夾已不在：尚未登入且預設的資料夾沒有資料庫時改放在那裡，還原前先說明（`restore.rs` 的 `destination`）。
 - 從檔案總管或 Finder 對 `.tndb` 點兩下：`src/lib/shell/OpenedFile.svelte` 處理，後端在 `src-tauri/src/open_file.rs`（判斷檔案能不能直接使用）與 `main.rs` 的 `take_opened_file`。
   - 還沒登入時直接改用那個檔案，已登入時先詢問。解鎖與升級（`authFlow.occupied`）、還原碼等只顯示一次的內容還在畫面上（`holdScreen()`）、`withoutClosing()` 的工作進行時先等。
   - 改用之後，資料庫位置就是那個檔案，資料夾與檔名都記在設定裡。所以備份檔改用還原，暫存資料夾裡的檔案（例如直接從壓縮檔開啟）與不能寫入的檔案不開啟，並說明原因。
   - 新的資料夾沒有設定檔時，沿用原本資料夾的備份與表單欄位設定。
-  - 選過的資料夾或檔案不在時顯示「找不到資料庫」，不改用預設位置的另一個資料庫（`convert.rs` 的 `saved_path`）。1.x 的設定沒有檔名，登入成功後補記。
+  - 選過的資料夾或檔案不在時顯示「找不到資料庫」，不改用預設位置的另一個資料庫（`convert.rs` 的 `saved_path`）。1.x 的設定沒有檔名，登入成功後補記。 預設的資料夾裡另有資料庫時，在同一個畫面列出位置與最後修改時間，由使用者決定（1.x 會不加說明地改用那裡）。
   - 同時只開一個 TheraNotes（single-instance plugin），再次啟動時把檔案交給已開著的那一個。
   - 檔案類型的登記在 `tauri.conf.json` 的 `fileAssociations`（Windows 安裝檔、macOS）與 `packaging/msix/AppxManifest.template.xml`（Microsoft Store），兩處要一致。
 - 介面縮放、紀錄內文字級、減少動態效果記在這台電腦（`src/lib/appearance/display.svelte.ts`，登入前的畫面也套用），日期格式跟著資料庫。縮放用 webview 本身的縮放（後端指令 `set_interface_zoom`），macOS 11 以前不支援時改用 CSS 縮放。顯示諮商紀錄內文的地方，字級寫成 `calc(原本的字級 + var(--record-text-step))`。程式捲動畫面時用 `scrollBehavior()`，開了減少動態效果就不做平滑捲動。

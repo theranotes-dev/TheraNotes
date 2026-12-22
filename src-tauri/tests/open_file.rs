@@ -232,3 +232,12 @@ fn a_database_keeps_its_id_in_copies_and_after_a_password_change() {
     .unwrap();
     assert_eq!(convert::database_id(&plain), None);
 }
+
+#[test]
+fn the_top_of_a_drive_keeps_its_separator() {
+    assert_eq!(convert::folder_path("E:"), "E:\\");
+    assert_eq!(convert::folder_path(" e: "), "e:\\");
+    for unchanged in ["E:\\", "E:\\資料", "/data", "", "資料:"] {
+        assert_eq!(convert::folder_path(unchanged), unchanged);
+    }
+}

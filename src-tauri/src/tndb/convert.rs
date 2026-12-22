@@ -66,11 +66,23 @@ pub fn locate_named(dir: &Path, name: &str) -> PathBuf {
 /// 設定裡記的資料庫位置。`file` 是舊設定沒有記的檔名，這時用預設的檔名。
 /// 使用者選過資料夾時，即使資料夾暫時不在（例如外接硬碟沒接）也回傳那裡的路徑，
 /// 不可改用 `default_dir` 裡的資料庫：那可能是搬移前留下的舊資料。
+///
+/// 每次都要重新判斷，不可只在啟動時算一次：硬碟晚一點才接上時，那裡可能是舊版的 `.db`。
 pub fn saved_path(dir: Option<&str>, file: Option<&str>, default_dir: &Path) -> PathBuf {
     match (dir, file) {
         (Some(dir), Some(name)) => locate_named(Path::new(dir), name),
         (Some(dir), None) => locate(Path::new(dir)),
         (None, _) => locate(default_dir),
+    }
+}
+
+/// 資料夾路徑只有磁碟代號（`E:`）時補上斜線。少了斜線，Windows 會當成「E 槽目前的資料夾」，
+/// 而從檔案總管開啟檔案時，那會是被開啟的檔案所在的資料夾，不是磁碟的最上層。
+pub fn folder_path(dir: &str) -> String {
+    let dir = dir.trim();
+    match dir.as_bytes() {
+        [letter, b':'] if letter.is_ascii_alphabetic() => format!("{dir}\\"),
+        _ => dir.to_owned(),
     }
 }
 

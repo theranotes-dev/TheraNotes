@@ -49,7 +49,9 @@ describe('贊助提示（畫布 A40）', () => {
     await waitFor(() => expect(heart()).toBeInTheDocument());
     await fireEvent.click(heart()!);
     // 瀏覽器按 Esc 會自己關掉 <dialog> 並觸發 close
-    await fireEvent(screen.getByRole('dialog'), new Event('close'));
+    const dialog = screen.getByRole('dialog');
+    dialog.removeAttribute('open');
+    await fireEvent(dialog, new Event('close'));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('set_donation_prompt_shown'));
     expect(heart()).not.toBeInTheDocument();
   });

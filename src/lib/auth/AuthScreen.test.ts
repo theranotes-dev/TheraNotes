@@ -19,6 +19,7 @@ import AuthScreen from './AuthScreen.svelte';
 type Backend = {
   firstRun: boolean;
   exists: boolean;
+  fallback: { path: string; modified: string } | null;
   recoveryAvailable: boolean;
   hasCode: boolean;
   password: string;
@@ -38,6 +39,7 @@ beforeEach(() => {
   backend = {
     firstRun: false,
     exists: true,
+    fallback: null,
     recoveryAvailable: true,
     hasCode: true,
     password: 'correct',
@@ -54,7 +56,8 @@ beforeEach(() => {
         return {
           path: '/data/TheraNotes.tndb',
           exists: backend.exists,
-          recoveryAvailable: backend.recoveryAvailable
+          recoveryAvailable: backend.recoveryAvailable,
+          fallback: backend.fallback
         };
       case 'unlock_database':
         if (!backend.exists && !args.createIfNotExists) throw unlockError('DB_FILE_NOT_FOUND');
@@ -261,6 +264,23 @@ describe('找不到資料庫', () => {
     await fireEvent.click(screen.getByRole('button', { name: '重新嘗試' }));
     expect(await screen.findByLabelText('資料庫密碼')).toBeInTheDocument();
     expect(authFlow).toMatchObject({ occupied: false, missing: false });
+  });
+});
+
+describe('找不到資料庫，但預設的資料夾裡另有一個', () => {
+  it('說明位置與最後修改時間，確認後改用', async () => {
+    backend.exists = false;
+    backend.fallback = { path: '/預設/TheraNotes.tndb', modified: '2026-12-21T18:40:00' };
+    render(AuthScreen);
+    expect(await screen.findByText('預設的資料夾中另有一個資料庫')).toBeInTheDocument();
+    expect(screen.getByText('/預設/TheraNotes.tndb')).toBeInTheDocument();
+    expect(screen.getByText('最後修改：2026-12-21 18:40')).toBeInTheDocument();
+    backend.exists = true;
+    await fireEvent.click(screen.getByRole('button', { name: '改用此資料庫' }));
+    expect(await screen.findByLabelText('資料庫密碼')).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith('set_existing_db_path', {
+      dbFilePath: '/預設/TheraNotes.tndb'
+    });
   });
 });
 
