@@ -1073,5 +1073,8 @@
   "error.databaseEmpty": "The database file is empty.",
   "error.databaseAlreadyExists": "Another .tndb database has appeared in this folder.",
   "error.databaseVersionUnknown": "The version of this database is not recognized.",
-  "files.field.choose": "Choose file"
+  "files.field.choose": "Choose file",
+  "case.hiddenFilled.one": "{count} filled-in field is not shown because it is turned off in Settings, Form fields.",
+  "case.hiddenFilled.other": "{count} filled-in fields are not shown because they are turned off in Settings, Form fields.",
+  "backup.never": "Not backed up yet"
 }

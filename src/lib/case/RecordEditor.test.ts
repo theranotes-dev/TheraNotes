@@ -270,6 +270,26 @@ describe('撰寫紀錄', () => {
     );
   });
 
+  it('按「新增標籤」後按鈕消失所引發的失去焦點不算離開（Windows）；真的離開才加入並收起', async () => {
+    await renderEditor(4);
+    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const row = within(screen.getByRole('group', { name: '標籤' }));
+    const chip = row.getByRole('button', { name: '新增標籤' });
+    chip.focus();
+    chip.click();
+    // Chromium 移除有焦點的按鈕時會送出這個事件，jsdom 不會
+    chip.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const input = row.getByRole('textbox', { name: '新標籤' });
+    expect(input).toHaveFocus();
+
+    await fireEvent.input(input, { target: { value: '夢' } });
+    input.blur();
+    await waitFor(() => expect(row.queryByRole('textbox')).not.toBeInTheDocument());
+    expect(row.getByText('#夢')).toBeInTheDocument();
+    focused.mockRestore();
+  });
+
   it('標籤打到一半：按 Ctrl S 會一併儲存，切換到其他程式時不加入，按 Esc 收起', async () => {
     await renderEditor(4);
     const row = within(screen.getByRole('group', { name: '標籤' }));

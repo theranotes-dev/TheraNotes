@@ -75,4 +75,31 @@ describe('Dialog', () => {
     expect(dialogElement()).toHaveAttribute('open');
     expect(onclose).not.toHaveBeenCalled();
   });
+
+  // Mac 的 WebKit 在組字時按 Esc，會取消組字，也會要求關閉對話框
+  describe('用輸入法組字時按 Esc', () => {
+    const input = createRawSnippet(() => ({ render: () => '<input aria-label="關鍵字" />' }));
+    function pressEscape(init: KeyboardEventInit = {}) {
+      const field = screen.getByLabelText('關鍵字');
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, ...init }));
+      const cancel = new Event('cancel', { cancelable: true });
+      dialogElement().dispatchEvent(cancel);
+      return cancel.defaultPrevented;
+    }
+
+    it('只取消組字，再按一次才關閉', () => {
+      render(Dialog, { open: true, title: '搜尋', children: input });
+      expect(pressEscape({ isComposing: true })).toBe(true);
+      expect(pressEscape({ keyCode: 229 })).toBe(true);
+      expect(pressEscape()).toBe(false);
+    });
+
+    it('輸入法先結束組字才送出 Esc 時也不關閉', async () => {
+      render(Dialog, { open: true, title: '搜尋', children: input });
+      await fireEvent.compositionEnd(screen.getByLabelText('關鍵字'));
+      expect(pressEscape()).toBe(true);
+      await new Promise((done) => setTimeout(done, 80));
+      expect(pressEscape()).toBe(false);
+    });
+  });
 });

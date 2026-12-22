@@ -653,12 +653,14 @@
   .writing :global(.date) {
     width: 170px;
   }
+  /* Windows 的時間欄位會加上「上午／下午」，太窄時看不到分鐘 */
   .writing :global(.time) {
-    width: 120px;
+    width: 150px;
   }
-  /* 與輸入框的中線對齊（標籤加間距約 27px，輸入框高 40px） */
+  /* 與高 40px 的輸入框中線對齊；放不下而換到下一行時，上方也不會空一大段 */
   .time-hint {
-    padding-top: 37px;
+    align-self: flex-end;
+    padding-bottom: 11px;
   }
   .grow {
     flex: 1;

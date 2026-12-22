@@ -165,15 +165,17 @@
     width: 100%;
     min-width: 0;
   }
+  /* Windows 的時間欄位會加上「上午／下午」，三欄並排時看不到時間，所以日期自成一列 */
   .when {
     align-items: flex-start;
+    flex-wrap: wrap;
   }
   .when :global(.date) {
-    flex: 2;
+    flex: 1 1 100%;
     min-width: 0;
   }
   .when :global(.time) {
-    flex: 1;
+    flex: 1 1 150px;
     min-width: 0;
   }
   .field {

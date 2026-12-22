@@ -716,8 +716,9 @@
   .fields :global(.narrow) {
     flex: 0 0 170px;
   }
+  /* Windows 的時間欄位會加上「上午／下午」，太窄時看不到分鐘 */
   .tiny {
-    flex: 0 0 120px;
+    flex: 0 0 150px;
   }
   .wide {
     flex: 1 1 180px;

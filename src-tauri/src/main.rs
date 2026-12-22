@@ -1,6 +1,8 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app_menu;
+
 use chrono::{DateTime, Local};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -781,6 +783,9 @@ fn unlock_database(
     };
 
     read_database_id(&current_path);
+    app_handle
+        .state::<theranotes_lib::drafts::Unwritten>()
+        .clear();
     *db_conn.0.lock().unwrap() = Some(conn);
     println!("資料庫連線已存入全域狀態。");
     remember_database_file(&app_handle, &current_path);
@@ -1379,6 +1384,19 @@ fn load_draft(
     theranotes_lib::drafts::load(conn, target).map_err(|e| e.to_string())
 }
 
+/// 每次輸入都呼叫，只放進記憶體；真正寫入由 save_draft 進行
+#[tauri::command]
+fn keep_draft(
+    kind: String,
+    case_id: Option<i64>,
+    session_id: Option<i64>,
+    content: String,
+    unwritten: State<theranotes_lib::drafts::Unwritten>,
+) -> Result<(), String> {
+    let target = theranotes_lib::drafts::Target::new(&kind, case_id, session_id);
+    unwritten.keep(target, content).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn save_draft(
     kind: String,
@@ -1386,11 +1404,14 @@ fn save_draft(
     session_id: Option<i64>,
     content: String,
     db_conn: State<DbConnection>,
+    unwritten: State<theranotes_lib::drafts::Unwritten>,
 ) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     let target = theranotes_lib::drafts::Target::new(&kind, case_id, session_id);
-    theranotes_lib::drafts::save(conn, target, &content).map_err(|e| e.to_string())
+    theranotes_lib::drafts::save(conn, target, &content).map_err(|e| e.to_string())?;
+    unwritten.written(target, &content);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1399,11 +1420,28 @@ fn discard_draft(
     case_id: Option<i64>,
     session_id: Option<i64>,
     db_conn: State<DbConnection>,
+    unwritten: State<theranotes_lib::drafts::Unwritten>,
 ) -> Result<(), String> {
+    let target = theranotes_lib::drafts::Target::new(&kind, case_id, session_id);
+    unwritten.forget(target);
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
-    let target = theranotes_lib::drafts::Target::new(&kind, case_id, session_id);
     theranotes_lib::drafts::discard(conn, target).map_err(|e| e.to_string())
+}
+
+/// 程式結束前，把還沒寫入的草稿寫進資料庫
+fn write_unwritten_drafts(app_handle: &AppHandle) {
+    let db_conn = app_handle.state::<DbConnection>();
+    let conn_lock = db_conn.0.lock().unwrap();
+    let Some(conn) = conn_lock.as_ref() else {
+        return;
+    };
+    let failed = app_handle
+        .state::<theranotes_lib::drafts::Unwritten>()
+        .write_all(conn);
+    if failed > 0 {
+        eprintln!("結束時有 {} 份草稿寫不進去", failed);
+    }
 }
 
 /// 把舊版留在 localStorage 的草稿（鍵名與內容）移進資料庫，回傳移入的份數。
@@ -3654,10 +3692,25 @@ fn keep_legacy_attachment_originals(db_conn: State<DbConnection>) -> Result<(), 
         .map_err(|e| e.to_string())
 }
 
+/// macOS 選單列的文字跟著介面語言切換；其他平台沒有選單列
+#[tauri::command]
+fn set_menu_language(app_handle: AppHandle, zh: bool) -> Result<(), String> {
+    if cfg!(target_os = "macos") {
+        let menu = app_menu::build(&app_handle, zh).map_err(|e| e.to_string())?;
+        app_handle.set_menu(menu).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 // --- 程式主入口 (保持不變) ---
 fn main() {
     // ... 內容不變 ...
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(|app| app_menu::build(app, true))
+        .on_menu_event(app_menu::on_event);
+    builder
         // 必須是第一個 plugin。同時只開一個 TheraNotes：再次啟動時把檔案交給已開著的這一個
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             if let Some(path) = open_file::from_args(args, Path::new(&cwd)) {
@@ -3704,6 +3757,7 @@ fn main() {
 
             app.manage(DbPath(Mutex::new(db_path.clone())));
             app.manage(DbConnection(Mutex::new(None)));
+            app.manage(theranotes_lib::drafts::Unwritten::default());
             app.manage(ExitBackupStarted::default());
             app.manage(RecoveryHealth(Mutex::new("unknown")));
             app.manage(CopiedRecoveryCode(Mutex::new((0, None))));
@@ -3712,6 +3766,16 @@ fn main() {
             clear_opened_attachments(app.handle());
 
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // 主視窗關閉就是結束程式，另外開啟的視窗（貢獻者宇宙）一起關閉
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                for (label, other) in window.app_handle().webview_windows() {
+                    if label != "main" {
+                        let _ = other.destroy();
+                    }
+                }
+            }
         })
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
@@ -3730,6 +3794,8 @@ fn main() {
             update_session,
             delete_session,
             load_draft,
+            set_menu_language,
+            keep_draft,
             save_draft,
             discard_draft,
             import_legacy_drafts,
@@ -3844,7 +3910,9 @@ fn main() {
             if let tauri::RunEvent::Exit = event {
                 // 若是重新啟動，接下來就會帶著同樣的啟動參數開啟新的程序
                 std::env::set_var(RESTARTED_ENV, "1");
-                // macOS 按 Command+Q 時不經過關閉視窗，「每次關閉時」的備份在這裡補做
+                // 不經過關閉視窗就結束時，剛輸入的草稿在這裡補寫（備份之前，備份才會包含它）
+                write_unwritten_drafts(app_handle);
+                // macOS 從 Dock 結束、登出或關機時不經過關閉視窗，「每次關閉時」的備份在這裡補做
                 if cfg!(target_os = "macos") {
                     let started = &app_handle.state::<ExitBackupStarted>().0;
                     let started = started.load(std::sync::atomic::Ordering::SeqCst);

@@ -121,6 +121,8 @@ describe('ClientList', () => {
     await fireEvent.input(search, { target: { value: '#睡眠' } });
     expect(names()).toEqual(['測試丁']);
     expect(screen.getByText('搜尋全部個案')).toBeTruthy();
+    await fireEvent.keyDown(search, { key: 'Enter', keyCode: 229 });
+    expect(goto).not.toHaveBeenCalled();
     await fireEvent.keyDown(search, { key: 'Enter' });
     expect(goto).toHaveBeenCalledWith(expect.stringMatching(/cases\/4$/));
   });

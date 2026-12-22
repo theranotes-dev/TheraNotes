@@ -32,6 +32,12 @@
   animation: tn-ld-fade 2.4s ease-in-out infinite !important;
 }
 
+/* 選單項目選取時是粗體，英文的「Backup & encryption」會因此折成兩行，下面的項目跟著往下跳。
+   不折行：放不下的幾個像素用右側的內距。 */
+.tn-nav {
+  white-space: nowrap;
+}
+
 /* 英文介面的引號：中文字型把 “ ” ‘ ’ 畫成全形，夾在英文裡會空出一大格。
    只有這四個字元改用系統的西文字型，其他字仍用設計系統的字型。 */
 @font-face {

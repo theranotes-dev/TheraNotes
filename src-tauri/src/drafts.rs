@@ -12,7 +12,13 @@
 //!
 //! 草稿內容是表單自己的 JSON 字串，這裡不解讀欄位。
 
+//!
+//! 前端停止輸入一小段時間後才寫入資料庫。還沒寫入的先放在記憶體（[`Unwritten`]），
+//! 程式不經過關閉視窗就結束時（例如 macOS 從 Dock 結束或登出），由後端補寫。
+
 use rusqlite::{params, Connection, OptionalExtension};
+use std::collections::HashMap;
+use std::sync::Mutex;
 
 /// 單一草稿的大小上限。表單內容是純文字，遠小於這個數字；
 /// 上限只是避免異常的呼叫把資料庫撐大。
@@ -145,6 +151,58 @@ pub fn discard(conn: &Connection, target: Target<'_>) -> Result<(), DraftError> 
         ],
     )?;
     Ok(())
+}
+
+type TargetKey = (String, Option<i64>, Option<i64>);
+
+/// 還沒寫入資料庫的草稿，每個目標只留最新的一份。只在記憶體裡，不寫進任何檔案。
+#[derive(Default)]
+pub struct Unwritten(Mutex<HashMap<TargetKey, String>>);
+
+impl Unwritten {
+    fn key(target: Target<'_>) -> TargetKey {
+        (target.kind.to_string(), target.case_id, target.session_id)
+    }
+
+    /// 記下剛輸入的內容
+    pub fn keep(&self, target: Target<'_>, content: String) -> Result<(), DraftError> {
+        target.validate()?;
+        if content.len() > MAX_CONTENT_BYTES {
+            return Err(DraftError::TooLarge);
+        }
+        self.0.lock().unwrap().insert(Self::key(target), content);
+        Ok(())
+    }
+
+    /// 這份內容已經寫入資料庫。之後又輸入了別的內容時，較新的那一份留著
+    pub fn written(&self, target: Target<'_>, content: &str) {
+        let mut drafts = self.0.lock().unwrap();
+        let key = Self::key(target);
+        if drafts.get(&key).is_some_and(|kept| kept == content) {
+            drafts.remove(&key);
+        }
+    }
+
+    /// 草稿已捨棄
+    pub fn forget(&self, target: Target<'_>) {
+        self.0.lock().unwrap().remove(&Self::key(target));
+    }
+
+    /// 開啟資料庫時呼叫：之前留下的屬於另一個資料庫，或還原前的內容
+    pub fn clear(&self) {
+        self.0.lock().unwrap().clear();
+    }
+
+    /// 程式結束前補寫。回傳寫不進去的份數
+    pub fn write_all(&self, conn: &Connection) -> usize {
+        let drafts = std::mem::take(&mut *self.0.lock().unwrap());
+        drafts
+            .iter()
+            .filter(|((kind, case_id, session_id), content)| {
+                save(conn, Target::new(kind, *case_id, *session_id), content).is_err()
+            })
+            .count()
+    }
 }
 
 /// 個案被刪除時，連同它與它底下紀錄的草稿一起刪除。

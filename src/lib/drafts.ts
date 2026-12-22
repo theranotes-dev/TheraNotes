@@ -150,6 +150,8 @@ export function createDraft(
     },
     save(content: string) {
       pending = content;
+      // 等待寫入的期間程式若直接結束（macOS 從 Dock 結束或登出），由後端補寫
+      invoke<void>('keep_draft', { ...args, content }).catch(() => undefined);
       unwritten.add(draft);
       cancelTimer();
       timer = setTimeout(() => void flush(), delayMs);

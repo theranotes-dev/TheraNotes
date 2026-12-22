@@ -10,7 +10,7 @@
 
 <span class="status">
   <span class={['dot', (!last || stale) && 'never']} aria-hidden="true"></span>
-  {last ? t('backup.last', { when: backupWhen(last) }) : t('today.backup.never')}
+  {last ? t('backup.last', { when: backupWhen(last) }) : t('backup.never')}
 </span>
 
 <style>

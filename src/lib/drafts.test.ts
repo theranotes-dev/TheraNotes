@@ -161,6 +161,7 @@ describe('createDraft', () => {
 
     const draft = createDraft({ kind: 'new_case' });
     draft.save('{"name":"甲"}');
+    expect(order.splice(0)).toEqual(['keep_draft']);
     const saving = draft.flush();
     const discarding = draft.discard();
     await Promise.resolve();
@@ -174,8 +175,8 @@ describe('createDraft', () => {
   it('寫入失敗時回報，內容留著，下次再試；捨棄後不再重試', async () => {
     const onresult = vi.fn();
     const draft = createDraft({ kind: 'new_case' }, onresult);
-    invoke.mockRejectedValueOnce('database is locked');
     draft.save('{"name":"甲"}');
+    invoke.mockRejectedValueOnce('database is locked');
     expect(await draft.flush()).toBe(false);
     expect(onresult).toHaveBeenLastCalledWith(false);
 
@@ -184,14 +185,31 @@ describe('createDraft', () => {
     expect(onresult).toHaveBeenLastCalledWith(true);
     expect(calls('save_draft').at(-1)?.[1]).toMatchObject({ content: '{"name":"甲"}' });
 
-    invoke.mockRejectedValueOnce('database is locked');
     draft.save('{"name":"乙"}');
+    invoke.mockRejectedValueOnce('database is locked');
     const saving = draft.flush();
     await draft.discard();
     await saving;
     const before = calls('save_draft').length;
     expect(await draft.flush()).toBe(true);
     expect(calls('save_draft')).toHaveLength(before);
+  });
+
+  it('每次輸入都先交給後端留著，程式直接結束時才補得回來；不影響真正寫入的時機', async () => {
+    vi.useFakeTimers();
+    invoke.mockImplementation((command: string) =>
+      command === 'keep_draft' ? Promise.reject(new Error('失敗')) : Promise.resolve(null)
+    );
+    const draft = createDraft({ kind: 'new_session', caseId: 5 });
+    draft.save('{"notes":"一"}');
+    draft.save('{"notes":"一二"}');
+    expect(calls('keep_draft').map(([, payload]) => payload)).toEqual([
+      { kind: 'new_session', caseId: 5, sessionId: null, content: '{"notes":"一"}' },
+      { kind: 'new_session', caseId: 5, sessionId: null, content: '{"notes":"一二"}' }
+    ]);
+    expect(calls('save_draft')).toHaveLength(0);
+    expect(await draft.flush()).toBe(true);
+    expect(calls('save_draft')).toHaveLength(1);
   });
 
   it('寫入到一半時離開，等它寫完並回報結果', async () => {

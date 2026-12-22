@@ -1045,5 +1045,7 @@
   "error.databaseEmpty": "資料庫檔案沒有內容。",
   "error.databaseAlreadyExists": "此資料夾已出現另一個 .tndb 資料庫。",
   "error.databaseVersionUnknown": "無法辨識此資料庫的版本。",
-  "files.field.choose": "選擇檔案"
+  "files.field.choose": "選擇檔案",
+  "case.hiddenFilled.other": "另有 {count} 個已填寫的欄位未顯示，因為在設定的「表單欄位」中已關閉。",
+  "backup.never": "尚未備份"
 }
