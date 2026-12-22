@@ -11,6 +11,7 @@
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
+  import { menuKeys } from '#lib/ui/menuKeys.ts';
   import { dismissProblem, showProblem } from '#lib/ui/toast.svelte.ts';
   import {
     createGroup,
@@ -363,21 +364,47 @@
             </button>
           {/if}
           {#if menuFor === group.id}
-            <div class="menu" role="menu">
-              <button type="button" role="menuitem" onclick={() => void startRenaming(group)}>
+            <div
+              class="menu"
+              role="menu"
+              aria-label={t('sidebar.group.more', { name: group.name })}
+              {@attach menuKeys({ close: () => (menuFor = null) })}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                onclick={() => void startRenaming(group)}
+              >
                 {t('sidebar.group.rename')}
               </button>
               {#if visibleIndex > 0}
-                <button type="button" role="menuitem" onclick={() => void move(group, -1)}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  tabindex="-1"
+                  onclick={() => void move(group, -1)}
+                >
                   {t('sidebar.group.moveUp')}
                 </button>
               {/if}
               {#if visibleIndex < visibleGroups.length - 1}
-                <button type="button" role="menuitem" onclick={() => void move(group, 1)}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  tabindex="-1"
+                  onclick={() => void move(group, 1)}
+                >
                   {t('sidebar.group.moveDown')}
                 </button>
               {/if}
-              <button type="button" role="menuitem" class="danger" onclick={() => askDelete(group)}>
+              <button
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                class="danger"
+                onclick={() => askDelete(group)}
+              >
                 {t('sidebar.group.delete')}
               </button>
             </div>

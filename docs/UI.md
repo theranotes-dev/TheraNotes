@@ -128,6 +128,7 @@ _English summary at the end._
 | `DeleteButton` | 圓形的刪除鈕，只用在無法復原的動作；`label` 是給螢幕閱讀器的說明。 |
 | `PathField` | 檔案或資料夾的路徑：可以直接輸入，也可以按「瀏覽」（`onbrowse` 裡開系統的檔案視窗）。 |
 | `ProgressBar` | 進度條，`value` 是 0 到 100，沒給時表示不知道進度。放在 `Loader` 下方。 |
+| `menuKeys()` | 選單（`role="menu"`）的鍵盤操作，以 `{@attach menuKeys({ close })}` 加在選單上：開啟時焦點在第一項，上下鍵移動，Esc 或 Tab 關閉，之後焦點回到開啟選單的按鈕。 |
 
 ```svelte
 <script lang="ts">
@@ -158,6 +159,18 @@ _English summary at the end._
 
 介面文字一律來自字串檔，寫法見 [I18N.md](I18N.md)。
 
+## 無障礙
+
+新增或修改畫面時檢查以下幾點（2.0 beta 前以 axe-core 與鍵盤走過所有畫面，見 #83）：
+
+- 每一頁有一個 `<main>` 與一個 `<h1>`；標題依層級往下，不跳級。畫布上沒有標題的頁面（撰寫紀錄）用 `tn-sr-only` 的 `<h1>`。
+- 所有功能只用鍵盤也能完成。需要拖曳的操作（群組排序、時間不固定的個案）另外提供選單。
+- 焦點要看得見；視窗或選單關閉後，焦點回到原本的按鈕。
+- 有文字的按鈕另外加 `aria-label` 時，開頭要包含畫面上看得到的文字，用語音操作的人才能照著念。
+- 文字與底色的對比至少 4.5:1：次要文字用 `--ink-muted`，不要再加 `opacity` 變淡。
+- 狀態不能只靠顏色區分，要有文字（例如「改期」「請假」）。
+- 視窗較窄或介面放大時不可蓋住內容或讓按鈕跑出畫面。
+
 ## English summary
 
 - After sign-in, `src/routes/+layout.svelte` wraps every page in `AppShell` (sidebar on the left, the page on the right). Pages are chosen from the part of the URL after `#` (SvelteKit hash routing), so Tauri only serves `index.html`.
@@ -169,6 +182,7 @@ _English summary at the end._
 - Record tags (`sessions.session_tags`) use the same `#tag` format as client tags; read and write them with `tagUtils.ts`. They are left out of exports except the copy kept before a client is deleted.
 - Ctrl F searches clients, every record (private notes included) and actions; the client list's own box only finds clients. Records are matched in `src-tauri/src/search.rs` without an index, and the search text is never logged.
 - Keyboard shortcuts are defined once in `src/lib/shortcuts.ts`; the settings page, the F1 window, the key hints on screen and the key matching all read it. Windows and Linux use Ctrl and Alt; macOS uses Command only, because Option is how special and full-width characters are typed there.
+- Accessibility: one `<main>` and one `<h1>` per page, no skipped heading levels, everything reachable by keyboard (menus use `menuKeys()`), focus returns to the opener, accessible names start with the visible text, text contrast of at least 4.5:1, and state is never shown by colour alone.
 - The guided tour lives in `src/lib/tour/`. Steps point at elements marked with `data-tour`; add the attribute only once the content has loaded, and check all six steps when moving or renaming those elements.
 - Undo writes the previous state back instead of doing the opposite action. Drafts are reported as saved only when they really reached the database, and they are written before the window closes; if that fails, the first attempt to close is refused with an explanation.
 - Build links with `resolve()` from `$app/paths` (lint enforces it), and navigate from code with the helpers in `src/lib/navigation.ts`. Route parameter matchers live in `src/params.ts`.

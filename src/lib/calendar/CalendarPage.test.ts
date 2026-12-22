@@ -133,9 +133,9 @@ describe('行事曆', () => {
     await renderPage();
     expect(screen.getByText('第 51 週', { selector: '.tn-tag' })).toBeTruthy();
     expect(screen.getByText('本週')).toBeTruthy();
-    expect(block(/^測試甲，週二 13:00 至 13:50$/)).toBeTruthy();
-    expect(block(/^測試乙，週六 14:00 至 14:50，下一場$/)).toBeTruthy();
-    expect(block(/^行政會議，週三 13:00 至 14:00$/)).toBeTruthy();
+    expect(block(/^測試甲 13:00，週二，至 13:50$/)).toBeTruthy();
+    expect(block(/^測試乙 14:00 下一場，週六，至 14:50$/)).toBeTruthy();
+    expect(block(/^行政會議 13:00，週三，至 14:00$/)).toBeTruthy();
     // 回到本週在本週時不能按
     expect((screen.getByRole('button', { name: '回到本週' }) as HTMLButtonElement).disabled).toBe(
       true
@@ -175,7 +175,7 @@ describe('行事曆', () => {
     await fireEvent.click(block(/^測試甲/));
     await fireEvent.click(screen.getByRole('menuitem', { name: '本週請假' }));
 
-    await waitFor(() => expect(block(/^測試甲，週二 13:00 至 13:50，請假$/)).toBeTruthy());
+    await waitFor(() => expect(block(/^測試甲 13:00 請假，週二，至 13:50$/)).toBeTruthy());
     expect(replaced[0]).toMatchObject({
       caseId: 1,
       from: '2026-12-14',
@@ -188,7 +188,7 @@ describe('行事曆', () => {
 
     // 復原：把原本的資料寫回去（原本沒有調整，所以是空的）
     await runToastAction(toasts[toasts.length - 1]);
-    await waitFor(() => expect(block(/^測試甲，週二 13:00 至 13:50$/)).toBeTruthy());
+    await waitFor(() => expect(block(/^測試甲 13:00，週二，至 13:50$/)).toBeTruthy());
     expect(replaced[1]).toMatchObject({ caseId: 1, rows: [] });
   });
 
@@ -214,7 +214,7 @@ describe('行事曆', () => {
     expect(within(dialog).queryByText(/重疊/)).toBeNull();
     await fireEvent.click(within(dialog).getByRole('button', { name: '改期' }));
 
-    await waitFor(() => expect(block(/^測試甲，週三 15:00 至 16:20，改期$/)).toBeTruthy());
+    await waitFor(() => expect(block(/^測試甲 15:00 改期，週三，至 16:20$/)).toBeTruthy());
     expect(replaced[0].rows).toEqual([
       {
         appointment_date: '2026-12-16',
@@ -229,7 +229,7 @@ describe('行事曆', () => {
 
     // 本週調整的「還原成固定時段」
     await fireEvent.click(screen.getByRole('button', { name: '還原成固定時段' }));
-    await waitFor(() => expect(block(/^測試甲，週二 13:00 至 13:50$/)).toBeTruthy());
+    await waitFor(() => expect(block(/^測試甲 13:00，週二，至 13:50$/)).toBeTruthy());
     expect(screen.getByText('本週沒有調整。')).toBeTruthy();
   });
 
@@ -249,7 +249,8 @@ describe('行事曆', () => {
   it('時間不固定的個案可以用選單排定本週時間', async () => {
     await renderPage();
     const item = screen.getByRole('button', { name: /測試丙/ });
-    await fireEvent.keyDown(item, { key: 'Enter' });
+    // 鍵盤的 Enter 與空白鍵由瀏覽器轉成 click
+    await fireEvent.click(item);
     await fireEvent.click(screen.getByRole('menuitem', { name: '排定本週時間' }));
 
     const dialog = screen.getByRole('dialog', { name: '排定本週時間' });
@@ -285,7 +286,7 @@ describe('行事曆', () => {
     });
     await fireEvent.click(within(dialog).getByRole('button', { name: '每週' }));
     await fireEvent.click(within(dialog).getByRole('button', { name: '新增行程' }));
-    await waitFor(() => expect(block(/^團體督導，週六 13:00 至 14:00$/)).toBeTruthy());
+    await waitFor(() => expect(block(/^團體督導 13:00，週六，至 14:00$/)).toBeTruthy());
     expect(invoke).toHaveBeenCalledWith('add_event', {
       event: {
         title: '團體督導',
@@ -305,7 +306,7 @@ describe('行事曆', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: /^行政會議/ })).toBeNull());
     expect(toasts.map((toast) => toast.message)).toContain('已刪除「行政會議」');
     await runToastAction(toasts[toasts.length - 1]);
-    await waitFor(() => expect(block(/^行政會議，週三 13:00 至 14:00$/)).toBeTruthy());
+    await waitFor(() => expect(block(/^行政會議 13:00，週三，至 14:00$/)).toBeTruthy());
   });
 
   it('讀取失敗時顯示原因與重新讀取', async () => {

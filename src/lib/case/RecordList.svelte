@@ -56,7 +56,7 @@
         {#if compact}
           <b>{titleOf(session)}</b>
         {:else}
-          <h3 class="cp-t3 title">{titleOf(session)}</h3>
+          <h2 class="cp-t3 title">{titleOf(session)}</h2>
         {/if}
         <span class="cp-mono">{sessionStamp(session)}</span>
       </button>

@@ -148,12 +148,15 @@
 
   // 格線往前延伸時（有 08:00 以前的行程），一開始仍捲到 08:00
   let scroller = $state<HTMLDivElement>();
+  let body = $state<HTMLDivElement>();
   let scrolledFor = '';
   $effect(() => {
     const key = `${toYmd(firstDay)}|${model.startHour}`;
     if (!loaded || !scroller || scrolledFor === key) return;
     scrolledFor = key;
-    scroller.scrollTop = Math.max(0, (8 - model.startHour) * HOUR_HEIGHT);
+    // 視窗較窄時格線不自己捲動，由外層一起捲
+    const target = scroller.scrollHeight > scroller.clientHeight ? scroller : body;
+    target?.scrollTo?.({ top: Math.max(0, (8 - model.startHour) * HOUR_HEIGHT) });
   });
 
   function goWeek(offset: number) {
@@ -492,15 +495,14 @@
   }
 
   function blockLabel(block: Placed): string {
+    // 開頭與畫面上的文字相同，用語音操作的人才能照著念
     const name = block.type === 'event' ? block.event.title : block.name;
-    let label = t('calendar.block.label', {
-      name,
-      slot: slotText(block.date, block.time),
+    const text = [name, block.time, blockState(block)].filter(Boolean).join(' ');
+    return t('calendar.block.label', {
+      text,
+      weekday: formatWeekday(block.date),
       end: endTime(block.time, block.duration)
     });
-    const state = blockState(block);
-    if (state) label += `，${state}`;
-    return label;
   }
 
   function blockState(block: Placed): string {
@@ -561,46 +563,48 @@
     <span class="tn-tag">{t('calendar.week', { week: week.week })}</span>
     {#if isThisWeek}<span class="tn-tag tn-tag-brand">{t('calendar.thisWeek')}</span>{/if}
     <span class="cp-sp"></span>
-    <button
-      type="button"
-      class="tn-expand tn-expand-primary"
-      aria-label={t('calendar.newEvent')}
-      title={t('calendar.newEvent')}
-      onclick={newEvent}
-    >
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2.25"
-        stroke-linecap="round"
-        aria-hidden="true"
+    <div class="cp-row">
+      <button
+        type="button"
+        class="tn-expand tn-expand-primary"
+        aria-label={t('calendar.newEvent')}
+        title={t('calendar.newEvent')}
+        onclick={newEvent}
       >
-        <path d="M12 5v14M5 12h14" />
-      </svg>
-      <span class="tn-expand-label">{t('calendar.newEvent')}</span>
-    </button>
-    <button
-      type="button"
-      class="cp-ibtn"
-      aria-label={t('calendar.prevWeek')}
-      title={t('calendar.prevWeek')}
-      onclick={() => goWeek(-1)}
-    >
-      <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
-    </button>
-    <Button disabled={isThisWeek} onclick={() => (firstDay = startOfWeek(new Date()))}>
-      {t('calendar.backToThisWeek')}
-    </Button>
-    <button
-      type="button"
-      class="cp-ibtn"
-      aria-label={t('calendar.nextWeek')}
-      title={t('calendar.nextWeek')}
-      onclick={() => goWeek(1)}
-    >
-      <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
-    </button>
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.25"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        <span class="tn-expand-label">{t('calendar.newEvent')}</span>
+      </button>
+      <button
+        type="button"
+        class="cp-ibtn"
+        aria-label={t('calendar.prevWeek')}
+        title={t('calendar.prevWeek')}
+        onclick={() => goWeek(-1)}
+      >
+        <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+      </button>
+      <Button disabled={isThisWeek} onclick={() => (firstDay = startOfWeek(new Date()))}>
+        {t('calendar.backToThisWeek')}
+      </Button>
+      <button
+        type="button"
+        class="cp-ibtn"
+        aria-label={t('calendar.nextWeek')}
+        title={t('calendar.nextWeek')}
+        onclick={() => goWeek(1)}
+      >
+        <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+      </button>
+    </div>
   </div>
 
   {#if actionFailed}
@@ -623,7 +627,7 @@
   {:else if !loaded}
     <div class="waiting"><Loader label={t('calendar.loading')} /></div>
   {:else}
-    <div class="body">
+    <div class="body" bind:this={body}>
       <div class="cp-col grid-wrap" data-tour="calendar">
         <div class="days">
           <span></span>
@@ -721,11 +725,9 @@
                 onpointermove={onDragMove}
                 onpointerup={(event) => onDragEnd(event, entry)}
                 onpointercancel={onDragCancel}
-                onkeydown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    flexibleMenu(event.currentTarget as HTMLElement, entry);
-                  }
+                onclick={(event) => {
+                  // 鍵盤與螢幕閱讀器觸發的 click 沒有點擊次數；滑鼠由 onDragEnd 處理
+                  if (event.detail === 0) flexibleMenu(event.currentTarget, entry);
                 }}
               >
                 <b>{entry.name}</b>
@@ -791,6 +793,7 @@
     box-sizing: border-box;
   }
   .head {
+    flex-wrap: wrap;
     padding-right: 24px;
   }
   .head h1 {
@@ -885,6 +888,7 @@
     font: inherit;
     font-size: 13px;
     line-height: 1.35;
+    word-break: keep-all;
     text-align: left;
     overflow: hidden;
     cursor: pointer;
@@ -1027,5 +1031,59 @@
     font-size: 13px;
     font-weight: 700;
     pointer-events: none;
+  }
+  /* 欄寬變小時縮小留白，「改期」「請假」才放得下 */
+  @media (max-width: 1240px) {
+    .ev {
+      padding: 5px 6px;
+      font-size: 12px;
+    }
+  }
+  /* 視窗較窄或介面放大時，右邊的欄位移到格線下方，兩者一起捲動 */
+  @media (max-width: 1040px) {
+    .body {
+      flex-direction: column;
+      gap: 16px;
+      overflow: auto;
+    }
+    .days,
+    .week-grid {
+      min-width: 472px;
+    }
+    .hours {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      background: var(--bg);
+    }
+    .grid-wrap {
+      flex: none;
+    }
+    .days {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--bg);
+      border-bottom: 1px solid var(--line);
+    }
+    .scroll {
+      flex: none;
+      overflow: visible;
+      border-top: 0;
+      padding-bottom: 0;
+    }
+    .ev {
+      padding: 2px 5px;
+      line-height: 1.25;
+    }
+    .ev b {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .side {
+      width: auto;
+      padding: 0 24px 24px 0;
+      overflow-y: visible;
+    }
   }
 </style>

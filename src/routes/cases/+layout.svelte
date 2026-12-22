@@ -20,7 +20,13 @@
   let total = $state<number | null>(null);
 </script>
 
-<div class="workspace" class:index={onIndex} class:open={onCase}>
+<!-- 個案頁與表單自己有 <main>，只有清單頁由這裡提供 -->
+<div
+  class="workspace"
+  class:index={onIndex}
+  class:open={onCase}
+  role={onIndex ? 'main' : undefined}
+>
   <div class="list" hidden={!onIndex && !onCase}>
     <ClientList {activeId} onloaded={(count) => (total = count)} />
   </div>

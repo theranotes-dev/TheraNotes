@@ -80,7 +80,7 @@
 {#if fields.length > 0 || subFields.length > 0}
   <section class="cp-pane cp-col panel">
     {#if fields.length > 0}
-      <h3 class="cp-lbl">{panelTitle(panel.id)}</h3>
+      <h2 class="cp-lbl">{panelTitle(panel.id)}</h2>
       {#if panel.prose}
         {#each fields as field (field)}
           <p class="prose">{fieldText(item, field)}</p>

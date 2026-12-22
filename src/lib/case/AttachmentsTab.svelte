@@ -173,9 +173,9 @@
 {#if items.length > 0}
   <section class="cp-pane cp-col">
     <div class="cp-row list-head">
-      <h3 class="cp-lbl">
+      <h2 class="cp-lbl">
         {t('case.tab.count', { label: t('case.tab.files'), count: items.length })}
-      </h3>
+      </h2>
       <span class="cp-sp"></span>
       <span class="cp-cap">{t('files.order')}</span>
     </div>
@@ -184,7 +184,6 @@
         <button
           type="button"
           class="cp-row cp-sp opener"
-          aria-label={t('case.files.viewLabel', { name: item.fileName })}
           disabled={item.size === null}
           onclick={() => onopen(item)}
         >

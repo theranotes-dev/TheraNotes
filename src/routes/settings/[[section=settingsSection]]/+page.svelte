@@ -26,7 +26,7 @@
   const label = (s: SettingsSection) => t(labelKeys[s]);
 </script>
 
-<div class="screen">
+<main class="screen">
   <nav class="crumb" aria-label={t('settings.breadcrumb')}>
     <a href={resolve('/settings/[[section=settingsSection]]', { section: 'general' })}>
       {t('settings.title')}
@@ -63,7 +63,7 @@
       {/if}
     </div>
   </div>
-</div>
+</main>
 
 <style>
   .screen {

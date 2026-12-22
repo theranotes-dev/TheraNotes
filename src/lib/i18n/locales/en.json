@@ -463,7 +463,7 @@
   "calendar.block.leave": "Leave",
   "calendar.block.moved": "Moved",
   "calendar.block.next": "Next",
-  "calendar.block.label": "{name}, {slot} to {end}",
+  "calendar.block.label": "{text}, {weekday}, until {end}",
   "calendar.menu.open": "Open client",
   "calendar.menu.record": "Write a record",
   "calendar.menu.reschedule": "Move this week",

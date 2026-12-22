@@ -463,7 +463,7 @@
   "calendar.block.leave": "請假",
   "calendar.block.moved": "改期",
   "calendar.block.next": "下一場",
-  "calendar.block.label": "{name}，{slot} 至 {end}",
+  "calendar.block.label": "{text}，{weekday}，至 {end}",
   "calendar.menu.open": "開啟個案詳情",
   "calendar.menu.record": "寫紀錄",
   "calendar.menu.reschedule": "本週改期",
