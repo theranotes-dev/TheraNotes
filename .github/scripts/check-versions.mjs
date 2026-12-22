@@ -25,11 +25,7 @@ const versions = {
   // [package] 區段裡的第一個 version
   'src-tauri/Cargo.toml': match('src-tauri/Cargo.toml', /^\[package\][^[]*?^version\s*=\s*"([^"]+)"/ms),
   // Cargo.lock 裡 theranotes 自己的那一筆；不一致時 `cargo --locked` 會失敗
-  'src-tauri/Cargo.lock': match('src-tauri/Cargo.lock', /^name = "theranotes"\nversion = "([^"]+)"/m),
-  'src/lib/components/About.svelte': match(
-    'src/lib/components/About.svelte',
-    /(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)[^\n]*x-release-please-version/
-  )
+  'src-tauri/Cargo.lock': match('src-tauri/Cargo.lock', /^name = "theranotes"\nversion = "([^"]+)"/m)
 };
 
 const expected = versions['.github/.release-please-manifest.json'];

@@ -1,6 +1,8 @@
 // 操作訊息（畫布 A44）：操作完成後在右下角出現，數秒後自動消失，或點擊畫面其他地方時消失。
-// 可以反悔的操作附「復原」按鈕。失敗不要用這個，改用留在畫面上的 <Alert tone="danger">。
-// 畫面由 <Toaster />（放在 AppShell）負責顯示，任何地方都可以呼叫 showToast()。
+// 可以反悔的操作附「復原」按鈕。
+// 失敗不要用 showToast()：頁面或對話框裡有位置時用留在畫面上的 <Alert tone="danger">，
+// 沒有固定位置的（例如側欄、在背景加入附件）用 showProblem()，同樣留到使用者關閉為止。
+// 畫面由 <Toaster />（放在 AppShell）負責顯示，任何地方都可以呼叫。
 
 export type ToastAction = {
   label: string;
@@ -42,6 +44,23 @@ export function dismissToast(id: number) {
   timers.delete(id);
   const index = toasts.findIndex((toast) => toast.id === id);
   if (index !== -1) toasts.splice(index, 1);
+}
+
+/** 失敗訊息：標題說結果，內文說下一步 */
+export type Problem = { id: number; title: string; body?: string };
+
+export const problems = $state<Problem[]>([]);
+
+/** 顯示失敗訊息，留到使用者關閉。標題相同的只留最新的一則。 */
+export function showProblem(title: string, body?: string) {
+  dismissProblem(title);
+  problems.push({ id: nextId++, title, body });
+}
+
+/** 收起標題相同的失敗訊息：使用者按關閉，或再做一次同樣的操作時 */
+export function dismissProblem(title: string) {
+  const index = problems.findIndex((problem) => problem.title === title);
+  if (index !== -1) problems.splice(index, 1);
 }
 
 export function dismissAllToasts() {

@@ -8,9 +8,10 @@
   import { tick } from 'svelte';
   import { resolve } from '$app/paths';
   import { t } from '#lib/i18n/index.svelte.ts';
+  import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
-  import { showToast } from '#lib/ui/toast.svelte.ts';
+  import { dismissProblem, showProblem } from '#lib/ui/toast.svelte.ts';
   import {
     createGroup,
     deleteGroup,
@@ -158,6 +159,7 @@
   let deleting = $state<SidebarGroup | null>(null);
   let deleteOpen = $state(false);
   let deleteBusy = $state(false);
+  let deleteFailed = $state(false);
 
   function onWindowClick(event: MouseEvent) {
     if (menuFor !== null && !(event.target as HTMLElement).closest('.actions')) menuFor = null;
@@ -175,10 +177,11 @@
   }
 
   async function saveOrder(ids: number[]) {
+    dismissProblem(t('sidebar.group.orderFailed'));
     try {
       await reorderGroups(ids);
     } catch (error) {
-      showToast(t('sidebar.failed'));
+      showProblem(t('sidebar.group.orderFailed'), t('common.tryAgainLater'));
       console.error('調整群組順序失敗:', error);
     }
   }
@@ -186,17 +189,19 @@
   function askDelete(group: SidebarGroup) {
     menuFor = null;
     deleting = group;
+    deleteFailed = false;
     deleteOpen = true;
   }
 
   async function confirmDelete() {
     if (!deleting) return;
     deleteBusy = true;
+    deleteFailed = false;
     try {
       await deleteGroup(deleting.id);
       deleteOpen = false;
     } catch (error) {
-      showToast(t('sidebar.failed'));
+      deleteFailed = true;
       console.error('刪除群組失敗:', error);
     } finally {
       deleteBusy = false;
@@ -451,6 +456,9 @@
   dismissible={!deleteBusy}
 >
   <p class="body">{t('sidebar.group.delete.body')}</p>
+  {#if deleteFailed}
+    <Alert tone="danger" title={t('sidebar.failed')}>{t('common.tryAgainLater')}</Alert>
+  {/if}
   {#snippet actions()}
     <Button onclick={() => (deleteOpen = false)} disabled={deleteBusy}>
       {t('common.cancel')}

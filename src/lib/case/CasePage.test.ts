@@ -39,6 +39,9 @@ function session(id: number, date: string, title: string, notes: string): Sessio
   };
 }
 
+/** 變更釘選前在側欄上的位置 */
+const SPOT = { pin_order: null, groups: [[1, 2]] };
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   // 2026-12-19（週六）10:00
@@ -111,6 +114,8 @@ beforeEach(() => {
         return [];
       case 'export_sessions':
         return 3;
+      case 'case_sidebar_spot':
+        return SPOT;
       case 'sidebar_data':
         return { pinned: [], groups: [], recent: [] };
       default:
@@ -182,6 +187,21 @@ describe('個案頁', () => {
       expect(screen.getByRole('tab', { name: '諮商紀錄 2' })).toBeInTheDocument()
     );
     expect(toasts.map((toast) => toast.message)).toContain('已刪除紀錄');
+  });
+
+  it('紀錄刪除失敗時，確認視窗留著並說明', async () => {
+    await renderPage();
+    const usual = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === 'delete_session') throw 'database is locked';
+      return usual(command, args);
+    });
+    await fireEvent.click(screen.getByRole('button', { name: '刪除第 4 次晤談的紀錄' }));
+    const dialog = screen.getByRole('alertdialog');
+    await fireEvent.click(within(dialog).getByRole('button', { name: '刪除紀錄' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('無法刪除紀錄');
+    expect(within(dialog).getByText('紀錄仍保留，請再試一次。')).toBeInTheDocument();
+    expect(toasts).toHaveLength(0);
   });
 
   it('基本資料：敏感欄位預設遮住，按顯示才看得到；沒填的欄位不列', async () => {
@@ -354,6 +374,9 @@ describe('個案頁', () => {
       expect(invoke).toHaveBeenCalledWith('set_case_pinned', { caseId: 1, pinned: true })
     );
     await waitFor(() => expect(toasts.map((toast) => toast.message)).toContain('已釘選於側欄'));
+    // 復原會把變更前的位置原樣送回
+    await toasts.find((toast) => toast.message === '已釘選於側欄')?.action?.run();
+    expect(invoke).toHaveBeenCalledWith('restore_case_sidebar_spot', { caseId: 1, spot: SPOT });
     expect(screen.queryByRole('menu')).toBeNull();
   });
 

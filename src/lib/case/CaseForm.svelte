@@ -21,7 +21,7 @@
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Loader from '#lib/ui/Loader.svelte';
-  import { showToast } from '#lib/ui/toast.svelte.ts';
+  import { showProblem, showToast } from '#lib/ui/toast.svelte.ts';
   import AttachmentField from './AttachmentField.svelte';
   import { addAttachment, attachmentErrorText, type NewFile } from './attachments.ts';
   import {
@@ -61,9 +61,13 @@
   let saveError = $state('');
   let errors = $state<{ client_id?: string; name?: string }>({});
   let draftSaved = $state(false);
+  /** 草稿寫不進去，要讓使用者知道內容還沒有存下來 */
+  let draftFailed = $state(false);
   // 帶入草稿前的內容；有值代表這次開啟時帶入了先前的草稿
   let restoredOver = $state<CaseFormValues | null>(null);
   let left = false;
+  /** 這次開啟後送過草稿；改回原本的內容時要捨棄 */
+  let unsavedDraft = false;
   let activeSection = $state('basic');
 
   const uid = $props.id();
@@ -118,6 +122,11 @@
     return options.includes(current) ? options : [current, ...options];
   }
 
+  function draftResult(saved: boolean) {
+    draftFailed = !saved;
+    if (saved) draftSaved = true;
+  }
+
   async function restoreDraft(start: CaseFormValues) {
     if (!draft) return;
     const saved = await draft.load();
@@ -129,6 +138,7 @@
     }
     form = restored;
     draftSaved = true;
+    unsavedDraft = true;
     // 提示放在下方的狀態列：畫面右下角的操作訊息會蓋住儲存按鈕
     restoredOver = start;
   }
@@ -136,8 +146,10 @@
   function discardRestored() {
     if (!restoredOver) return;
     void draft?.discard();
+    unsavedDraft = false;
     form = JSON.parse(serialize(restoredOver)) as CaseFormValues;
     draftSaved = false;
+    draftFailed = false;
     restoredOver = null;
   }
 
@@ -156,11 +168,11 @@
         const details = await invoke<Case>('get_case_details', { id: caseId });
         original = details;
         start = fromCase(details);
-        draft = createDraft({ kind: 'edit_case', caseId });
+        draft = createDraft({ kind: 'edit_case', caseId }, draftResult);
       } else {
         const now = new Date();
         start = emptyForm(toYmd(now), suggestClientId(list.length, now));
-        draft = createDraft({ kind: 'new_case' });
+        draft = createDraft({ kind: 'new_case' }, draftResult);
       }
       initial = serialize(start);
       form = start;
@@ -186,7 +198,10 @@
 
   // 離開時把還沒寫入的草稿寫進資料庫（已儲存或已取消的不再寫）
   onDestroy(() => {
-    if (!left) void draft?.flush();
+    if (left) return;
+    void draft?.flush().then((saved) => {
+      if (!saved) showProblem(t('record.draftFailed'), t('record.draftFailed.left'));
+    });
   });
 
   // 自動儲存草稿；改回原本的內容時不留草稿
@@ -195,9 +210,11 @@
     if (!ready || !draft || left) return;
     if (content !== initial) {
       draft.save(content);
-      draftSaved = true;
-    } else if (draftSaved) {
+      unsavedDraft = true;
+    } else if (unsavedDraft) {
+      unsavedDraft = false;
       draftSaved = false;
+      draftFailed = false;
       void draft.discard();
     }
   });
@@ -262,11 +279,13 @@
       left = true;
       await draft?.discard();
       notifyCasesChanged();
-      showToast(
-        failedUploads.length > 0
-          ? t('caseForm.uploadFailed', { list: failedUploads.join('、') })
-          : t(original ? 'caseForm.updated' : 'caseForm.created')
-      );
+      showToast(t(original ? 'caseForm.updated' : 'caseForm.created'));
+      if (failedUploads.length > 0) {
+        showProblem(
+          t('caseForm.uploadFailed'),
+          t('caseForm.uploadFailed.next', { list: failedUploads.join('、') })
+        );
+      }
       void openCase(savedId);
     } catch (error) {
       console.error('儲存個案資料失敗:', error);
@@ -528,6 +547,8 @@
             {t('record.draftDiscard')}
           </button>
         </span>
+      {:else if draftFailed && (!original || dirty)}
+        <span class="cp-cap status" role="status">{t('record.draftFailed')}</span>
       {:else if original ? dirty || hasPending : draftSaved}
         <span class="cp-row cp-cap status" role="status">
           <span class="dot"></span>

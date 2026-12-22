@@ -2,9 +2,12 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Toaster from './Toaster.svelte';
-import { dismissAllToasts, showToast, toasts } from './toast.svelte.ts';
+import { dismissAllToasts, problems, showProblem, showToast, toasts } from './toast.svelte.ts';
 
-afterEach(() => dismissAllToasts());
+afterEach(() => {
+  dismissAllToasts();
+  problems.length = 0;
+});
 
 describe('Toaster', () => {
   it('顯示訊息，點畫面其他地方時收起', async () => {
@@ -26,5 +29,23 @@ describe('Toaster', () => {
     await fireEvent.click(button);
     expect(undo).toHaveBeenCalledOnce();
     expect(toasts).toHaveLength(0);
+  });
+
+  it('失敗訊息不會自己消失，點畫面其他地方也留著，要按關閉', async () => {
+    vi.useFakeTimers();
+    try {
+      render(Toaster);
+      flushSync(() => showProblem('無法儲存變更', '請再試一次。'));
+      // 同一個訊息不重複顯示
+      flushSync(() => showProblem('無法儲存變更', '請再試一次。'));
+      vi.advanceTimersByTime(60_000);
+      await fireEvent.pointerDown(document.body);
+      expect(screen.getByRole('alert')).toHaveTextContent('無法儲存變更');
+      expect(screen.getByRole('alert')).toHaveTextContent('請再試一次。');
+      await fireEvent.click(screen.getByRole('button', { name: '關閉' }));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

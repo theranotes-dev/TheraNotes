@@ -22,7 +22,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 }));
 
 import type { Session } from '#lib/types.ts';
-import { toasts } from '#lib/ui/toast.svelte.ts';
+import { problems, toasts } from '#lib/ui/toast.svelte.ts';
 import type { Attachment } from './attachments.ts';
 import AttachmentsTab from './AttachmentsTab.svelte';
 import { forgetUploads, uploadsOf } from './uploads.svelte.ts';
@@ -61,6 +61,7 @@ const onchanged = vi.fn();
 beforeEach(() => {
   refuse = {};
   toasts.length = 0;
+  problems.length = 0;
   for (const mock of [invoke, pick, save, onopen, onchanged, unlisten]) mock.mockReset();
   invoke.mockImplementation(async (command: string, args: Record<string, unknown>) => {
     const reason = refuse[String(args.path ?? command)];
@@ -225,13 +226,15 @@ describe('附件分頁', () => {
       await waitFor(() => expect(release).toHaveLength(count));
     }
     release.at(-1)?.();
-    await waitFor(() => expect(toasts).toHaveLength(2));
+    await waitFor(() => expect(problems).toHaveLength(1));
     const cases = invoke.mock.calls.map(([, args]) => (args as { caseId: number }).caseId);
     expect(cases).toEqual([21, 21, 21]);
-    expect(toasts.map((toast) => toast.message)).toEqual([
-      '已為「葉○珍」加入 2 個附件',
-      '「葉○珍」有 1 個檔案未加入附件'
-    ]);
+    expect(toasts.map((toast) => toast.message)).toEqual(['已為「葉○珍」加入 2 個附件']);
+    // 沒有加入的留在畫面上，不會自己消失
+    expect(problems[0]).toMatchObject({
+      title: '「葉○珍」有 1 個檔案未加入附件',
+      body: '可於該個案的「附件」分頁查看原因。'
+    });
     expect(onchanged).not.toHaveBeenCalled();
 
     // 回到原本的個案時仍看得到沒有加入的檔案

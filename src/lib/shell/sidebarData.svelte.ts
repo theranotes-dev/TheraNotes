@@ -3,6 +3,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
+import { showProblem } from '#lib/ui/toast.svelte.ts';
 import { arrangeBlocks, groupIdsIn, withGroupOrder } from './sidebarLayout.ts';
 
 export type SidebarCase = { id: number; name: string; client_id: string };
@@ -91,9 +92,30 @@ export async function loadSidebar(): Promise<void> {
   }
 }
 
-export async function setPinned(caseId: number, pinned: boolean): Promise<void> {
+/** 一位個案的釘選與群組位置，內容只有後端看得懂，復原時原樣送回 */
+type CaseSpot = { pin_order: number | null; groups: [number, number][] };
+
+/** 復原剛才的釘選或群組變更；做不到時說明 */
+export type UndoSidebarChange = () => Promise<void>;
+
+function undoWith(caseId: number, spot: CaseSpot): UndoSidebarChange {
+  return async () => {
+    try {
+      await invoke('restore_case_sidebar_spot', { caseId, spot });
+      await loadSidebar();
+    } catch (error) {
+      console.error('復原側欄的變更失敗:', error);
+      showProblem(t('common.undoFailed'), t('sidebar.undoFailed.next'));
+    }
+  };
+}
+
+/** 釘選或取消釘選，回傳復原的動作（放回原本的位置） */
+export async function setPinned(caseId: number, pinned: boolean): Promise<UndoSidebarChange> {
+  const spot = await invoke<CaseSpot>('case_sidebar_spot', { caseId });
   await invoke('set_case_pinned', { caseId, pinned });
   await loadSidebar();
+  return undoWith(caseId, spot);
 }
 
 export async function createGroup(name: string): Promise<number> {
@@ -166,9 +188,15 @@ export function casePlacement(caseId: number): Promise<CasePlacement> {
   return invoke<CasePlacement>('case_placement', { caseId });
 }
 
-export async function setCaseGroups(caseId: number, groupIds: number[]): Promise<void> {
+/** 設定個案所屬的群組，回傳復原的動作 */
+export async function setCaseGroups(
+  caseId: number,
+  groupIds: number[]
+): Promise<UndoSidebarChange> {
+  const spot = await invoke<CaseSpot>('case_sidebar_spot', { caseId });
   await invoke('set_case_groups', { caseId, groupIds });
   await loadSidebar();
+  return undoWith(caseId, spot);
 }
 
 /** 記下剛開啟的個案。失敗不影響使用，只留在主控台 */

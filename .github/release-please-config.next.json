@@ -29,10 +29,6 @@
           "jsonpath": "$.packages[''].version"
         },
         {
-          "type": "generic",
-          "path": "src/lib/components/About.svelte"
-        },
-        {
           "type": "json",
           "path": "src-tauri/tauri.conf.json",
           "jsonpath": "$.version"

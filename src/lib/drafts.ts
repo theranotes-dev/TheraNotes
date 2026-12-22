@@ -17,8 +17,8 @@ export interface Draft {
   load(): Promise<string | null>;
   /** 排入儲存，停止輸入一小段時間後才真正寫入 */
   save(content: string): void;
-  /** 把還沒寫入的內容立刻寫入 */
-  flush(): Promise<void>;
+  /** 把還沒寫入的內容立刻寫入。回傳 false 表示寫不進去，內容留著，下次再試 */
+  flush(): Promise<boolean>;
   /** 刪除草稿，並取消還沒寫入的內容 */
   discard(): Promise<void>;
 }
@@ -68,8 +68,15 @@ export function resetLegacyMoveForTests(): void {
   legacyMove = null;
 }
 
-/** 建立一份表單的草稿存取。同一份草稿的讀寫會依呼叫順序執行。 */
-export function createDraft(target: DraftTarget, delayMs: number = SAVE_DELAY_MS): Draft {
+/**
+ * 建立一份表單的草稿存取。同一份草稿的讀寫會依呼叫順序執行。
+ * onresult 在每次寫入後呼叫，讓畫面照實顯示草稿存了沒有。
+ */
+export function createDraft(
+  target: DraftTarget,
+  onresult?: (saved: boolean) => void,
+  delayMs: number = SAVE_DELAY_MS
+): Draft {
   const args = {
     kind: target.kind,
     caseId: target.caseId ?? null,
@@ -78,6 +85,8 @@ export function createDraft(target: DraftTarget, delayMs: number = SAVE_DELAY_MS
   let pending: string | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let queue: Promise<unknown> = Promise.resolve();
+  /** 捨棄過幾次：捨棄前送出的內容寫入失敗時，不再留著重試 */
+  let discards = 0;
 
   function enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const result = queue.then(operation, operation);
@@ -92,14 +101,23 @@ export function createDraft(target: DraftTarget, delayMs: number = SAVE_DELAY_MS
     }
   }
 
-  function flush(): Promise<void> {
+  async function flush(): Promise<boolean> {
     cancelTimer();
-    if (pending === null) return Promise.resolve();
+    if (pending === null) return true;
     const content = pending;
+    const generation = discards;
     pending = null;
-    return enqueue(() => invoke<void>('save_draft', { ...args, content })).catch(() => {
+    let saved = true;
+    try {
+      await enqueue(() => invoke<void>('save_draft', { ...args, content }));
+    } catch {
+      // 不印出錯誤內容：可能帶有草稿的文字
       console.error('草稿暫存失敗');
-    });
+      saved = false;
+      if (pending === null && generation === discards) pending = content;
+    }
+    if (generation === discards) onresult?.(saved);
+    return saved;
   }
 
   return {
@@ -110,12 +128,13 @@ export function createDraft(target: DraftTarget, delayMs: number = SAVE_DELAY_MS
     save(content: string) {
       pending = content;
       cancelTimer();
-      timer = setTimeout(flush, delayMs);
+      timer = setTimeout(() => void flush(), delayMs);
     },
     flush,
     discard() {
       cancelTimer();
       pending = null;
+      discards += 1;
       return enqueue(() => invoke<void>('discard_draft', args)).catch(() => {
         console.error('草稿清除失敗');
       });

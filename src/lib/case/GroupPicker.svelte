@@ -70,8 +70,8 @@
     if (busy) return;
     busy = true;
     try {
-      await setCaseGroups(caseId, selected);
-      showToast(t('groupPicker.saved'));
+      const undo = await setCaseGroups(caseId, selected);
+      showToast(t('groupPicker.saved'), { action: { label: t('common.undo'), run: undo } });
       open = false;
     } catch (error) {
       console.error('儲存個案的群組失敗:', error);

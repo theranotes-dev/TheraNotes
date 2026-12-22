@@ -137,6 +137,27 @@ describe('撰寫紀錄', () => {
     expect(invoke).not.toHaveBeenCalledWith('add_session', expect.anything());
   });
 
+  it('儲存失敗時說明留在畫面上，內容還在，再存成功後消失', async () => {
+    await renderEditor();
+    const usual = invoke.getMockImplementation()!;
+    let broken = true;
+    invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (broken && command === 'add_session') throw 'database is locked';
+      return usual(command, args);
+    });
+    await fireEvent.input(screen.getByLabelText('諮商紀錄'), { target: { value: '今天的內容' } });
+    await fireEvent.click(screen.getByRole('button', { name: '儲存紀錄' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('無法儲存紀錄');
+    expect(screen.getByText('內容仍保留於此畫面，請再儲存一次。')).toBeInTheDocument();
+    expect((screen.getByLabelText('諮商紀錄') as HTMLTextAreaElement).value).toBe('今天的內容');
+    expect(toasts).toHaveLength(0);
+
+    broken = false;
+    await fireEvent.click(screen.getByRole('button', { name: '儲存紀錄' }));
+    await waitFor(() => expect(toasts.map((toast) => toast.message)).toContain('紀錄已儲存'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('打了無法辨識的日期時不儲存，並說明寫法', async () => {
     await renderEditor();
     const field = screen.getByLabelText('諮商日期');
@@ -164,6 +185,32 @@ describe('撰寫紀錄', () => {
         sessionData: expect.objectContaining({ id: 4, title: '第二次', session_date: '2026-12-12' })
       })
     );
+  });
+
+  it('草稿寫不進去時照實說明，按「暫存為草稿」也不離開', async () => {
+    await renderEditor();
+    const usual = invoke.getMockImplementation()!;
+    let broken = true;
+    invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (broken && command === 'save_draft') throw 'database is locked';
+      return usual(command, args);
+    });
+    await fireEvent.input(screen.getByLabelText('諮商紀錄'), { target: { value: '寫到一半' } });
+    expect(await screen.findByText('草稿無法儲存')).toBeInTheDocument();
+    expect(screen.queryByText(/草稿已自動儲存/)).not.toBeInTheDocument();
+
+    goto.mockClear();
+    await fireEvent.click(screen.getByRole('button', { name: '暫存為草稿' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('草稿無法儲存');
+    expect(goto).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('諮商紀錄') as HTMLTextAreaElement).value).toBe('寫到一半');
+
+    broken = false;
+    await fireEvent.click(screen.getByRole('button', { name: '暫存為草稿' }));
+    await waitFor(() =>
+      expect(goto).toHaveBeenLastCalledWith(expect.stringMatching(/\/cases\/1$/))
+    );
+    expect(drafts.size).toBe(1);
   });
 
   it('暫存為草稿後再開啟會自動帶入，並可捨棄', async () => {

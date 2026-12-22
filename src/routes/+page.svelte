@@ -39,7 +39,8 @@
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Loader from '#lib/ui/Loader.svelte';
-  import { showToast } from '#lib/ui/toast.svelte.ts';
+  import { tourStore } from '#lib/stores/tourStore.ts';
+  import { dismissProblem, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
 
   let now = $state(new Date());
   let cases = $state<Case[]>([]);
@@ -47,6 +48,8 @@
   let data = $state<TodayData | null>(null);
   let backupDate = $state.raw<Date | null>(null);
   let backupFailed = $state(false);
+  /** 讀到備份狀態之前不顯示這一塊 */
+  let backupKnown = $state(false);
   let failed = $state('');
   // 下一場的個案的上次晤談（給心理師在開始前回顧）
   let lastSession = $state<{ caseId: number; session: Session | null } | null>(null);
@@ -99,6 +102,7 @@
       const settings = await invoke<BackupSettings>('get_backup_settings');
       backupDate = lastBackupAt(settings);
       backupFailed = settings.enabled && settings.last_failure !== null;
+      backupKnown = true;
     } catch (error) {
       console.error('讀取備份狀態失敗:', error);
     }
@@ -198,22 +202,36 @@
     return t('today.week.summary', { total });
   }
 
+  async function unhide(caseId: number, sessionDate: string) {
+    try {
+      await invoke('restore_pending_record', { caseId, sessionDate });
+      await load();
+    } catch (error) {
+      console.error('復原隱藏失敗:', error);
+      showProblem(t('common.undoFailed'), t('common.tryAgainLater'));
+    }
+  }
+
   async function hide(slot: Slot) {
     if (!model) return;
     // 永久隱藏時不設期限
     const { hideForever, hideHours } = generalPreferences;
     const until = hideForever ? null : new Date(Date.now() + hideHours * 3_600_000);
+    dismissProblem(t('today.hideFailed'));
     try {
       await invoke('dismiss_pending_record', {
         caseId: slot.caseId,
         sessionDate: model.date,
         hiddenUntil: until && toLocalStamp(until)
       });
-      showToast(hideForever ? t('today.hiddenForever') : t('today.hidden', { hours: hideHours }));
+      const sessionDate = model.date;
+      showToast(hideForever ? t('today.hiddenForever') : t('today.hidden', { hours: hideHours }), {
+        action: { label: t('common.undo'), run: () => unhide(slot.caseId, sessionDate) }
+      });
       await load();
     } catch (error) {
       console.error('隱藏待補紀錄失敗:', error);
-      failed = String(error);
+      showProblem(t('today.hideFailed'), t('common.tryAgainLater'));
     }
   }
 </script>
@@ -266,6 +284,48 @@
         {#if !failed}
           <div class="pane waiting"><Loader label={t('today.loading')} /></div>
         {/if}
+      {:else if cases.length === 0}
+        <!-- 第一次使用，還沒有任何個案（畫布 A34） -->
+        <div class="pane empty">
+          <span class="empty-icon">
+            <svg
+              viewBox="0 0 24 24"
+              width="26"
+              height="26"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="9" cy="8" r="3.5" />
+              <path
+                d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"
+              />
+            </svg>
+          </span>
+          <h2>{t('today.noCases.title')}</h2>
+          <p class="cap">{t('today.noCases.body')}</p>
+          <div class="empty-actions">
+            <Button variant="primary" onclick={startNewCase}>
+              <svg
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              {t('cases.new')}
+            </Button>
+            <Button onclick={() => tourStore.startTour()}>{t('today.noCases.tour')}</Button>
+          </div>
+        </div>
       {:else if model.slots.length === 0}
         <div class="pane empty">
           <span class="empty-icon">
@@ -464,23 +524,32 @@
           </div>
         {/if}
 
-        <div class="pane backup">
-          <span class="dot" class:never={!backupDate || backupFailed}></span>
-          <b>
+        {#if backupKnown && !backupDate && !backupFailed}
+          <!-- 從未備份過（畫布 A34） -->
+          <div class="pane panel">
+            <h2>{t('today.backup.title')}</h2>
+            <p class="cap">{t('today.backup.never')}</p>
+            <div>
+              <Button onclick={() => goToSettings('backup')}>{t('today.backup.settings')}</Button>
+            </div>
+          </div>
+        {:else if backupKnown}
+          <div class="pane backup">
+            <span class="dot" class:never={backupFailed}></span>
+            <b>
+              {#if backupFailed}
+                {t('today.backup.failed')}
+              {:else if backupDate}
+                {t('today.backup.done', { when: when(backupDate, formatTime(backupDate)) })}
+              {/if}
+            </b>
             {#if backupFailed}
-              {t('today.backup.failed')}
-            {:else if backupDate}
-              {t('today.backup.done', { when: when(backupDate, formatTime(backupDate)) })}
-            {:else}
-              {t('today.backup.never')}
+              <button type="button" class="cp-link" onclick={() => goToSettings('backup')}>
+                {t('today.backup.view')}
+              </button>
             {/if}
-          </b>
-          {#if backupFailed}
-            <button type="button" class="cp-link" onclick={() => goToSettings('backup')}>
-              {t('today.backup.view')}
-            </button>
-          {/if}
-        </div>
+          </div>
+        {/if}
       </aside>
     {/if}
   </main>
@@ -690,6 +759,10 @@
     max-width: 420px;
   }
   .empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
     margin-top: 8px;
   }
 

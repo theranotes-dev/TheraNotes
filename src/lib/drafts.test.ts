@@ -95,7 +95,7 @@ describe('createDraft', () => {
 
   it('連續輸入只在停下來後寫入一次，內容是最後一版', async () => {
     vi.useFakeTimers();
-    const draft = createDraft({ kind: 'new_session', caseId: 5 }, 400);
+    const draft = createDraft({ kind: 'new_session', caseId: 5 }, undefined, 400);
 
     draft.save('{"notes":"一"}');
     await vi.advanceTimersByTimeAsync(300);
@@ -171,11 +171,34 @@ describe('createDraft', () => {
     expect(order).toEqual(['save 完成', 'discard_draft']);
   });
 
+  it('寫入失敗時回報，內容留著，下次再試；捨棄後不再重試', async () => {
+    const onresult = vi.fn();
+    const draft = createDraft({ kind: 'new_case' }, onresult);
+    invoke.mockRejectedValueOnce('database is locked');
+    draft.save('{"name":"甲"}');
+    expect(await draft.flush()).toBe(false);
+    expect(onresult).toHaveBeenLastCalledWith(false);
+
+    invoke.mockResolvedValue(null);
+    expect(await draft.flush()).toBe(true);
+    expect(onresult).toHaveBeenLastCalledWith(true);
+    expect(calls('save_draft').at(-1)?.[1]).toMatchObject({ content: '{"name":"甲"}' });
+
+    invoke.mockRejectedValueOnce('database is locked');
+    draft.save('{"name":"乙"}');
+    const saving = draft.flush();
+    await draft.discard();
+    await saving;
+    const before = calls('save_draft').length;
+    expect(await draft.flush()).toBe(true);
+    expect(calls('save_draft')).toHaveLength(before);
+  });
+
   it('寫入失敗不會丟出例外，也不把內容印到記錄', async () => {
     invoke.mockRejectedValue(new Error('{"notes":"不可外流"}'));
     const draft = createDraft({ kind: 'new_case' });
     draft.save('{"notes":"不可外流"}');
-    await expect(draft.flush()).resolves.toBeUndefined();
+    await expect(draft.flush()).resolves.toBe(false);
     await expect(draft.discard()).resolves.toBeUndefined();
     const printed = JSON.stringify((console.error as ReturnType<typeof vi.fn>).mock.calls);
     expect(printed).not.toContain('不可外流');

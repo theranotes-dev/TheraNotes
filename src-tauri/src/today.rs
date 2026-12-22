@@ -109,6 +109,15 @@ pub fn dismiss(
     Ok(())
 }
 
+/// 復原隱藏：這筆待補紀錄重新列出
+pub fn restore(conn: &Connection, case_id: i64, session_date: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM pending_record_dismissals WHERE case_id = ?1 AND session_date = ?2",
+        params![case_id, session_date],
+    )?;
+    Ok(())
+}
+
 /// 刪除個案時一併清掉它的隱藏紀錄（資料庫沒有開啟外鍵的連帶刪除）
 pub fn forget_case(conn: &Connection, case_id: i64) -> rusqlite::Result<()> {
     conn.execute(

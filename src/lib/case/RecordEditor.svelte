@@ -21,7 +21,7 @@
   import { firstInvalidDate } from '#lib/ui/dateGrid.ts';
   import TextField from '#lib/ui/TextField.svelte';
   import Loader from '#lib/ui/Loader.svelte';
-  import { showToast } from '#lib/ui/toast.svelte.ts';
+  import { showProblem, showToast } from '#lib/ui/toast.svelte.ts';
   import CaseSummary from './CaseSummary.svelte';
   import { newestFirst } from './caseView.ts';
   import RecordList from './RecordList.svelte';
@@ -43,6 +43,8 @@
   let visibility = $state<Record<string, boolean> | null>(null);
   let editingSession = $state<Session | null>(null);
   let failed = $state('');
+  /** 紀錄或草稿存不了的說明，留在畫面上直到關閉或存成功 */
+  let saveFailed = $state.raw<{ title: string; detail: string } | null>(null);
 
   let form = $state<Fields>({
     sessionDate: '',
@@ -55,6 +57,8 @@
   // 讀完資料與草稿後才開始自動儲存
   let ready = $state(false);
   let draftSavedAt = $state<Date | null>(null);
+  /** 草稿寫不進去，要讓使用者知道內容還沒有存下來 */
+  let draftFailed = $state(false);
   let dateError = $state('');
   let writing = $state<HTMLElement>();
   let saving = $state(false);
@@ -78,6 +82,11 @@
 
   function changed(a: Fields, b: Fields): boolean {
     return (Object.keys(a) as (keyof Fields)[]).some((key) => a[key] !== b[key]);
+  }
+
+  function draftResult(saved: boolean) {
+    draftFailed = !saved;
+    if (saved) draftSavedAt = new Date();
   }
 
   async function restoreDraft(start: Fields) {
@@ -112,9 +121,9 @@
     }
     form = restored;
     if (source !== own) {
-      // 取自共用草稿時，改存成這位個案自己的草稿
-      await source.discard();
+      // 取自共用草稿時，改存成這位個案自己的草稿；存成功才刪除共用的那一份
       own.save(JSON.stringify(restored));
+      if (await own.flush()) await source.discard();
     }
     showToast(t('record.draftRestored'), {
       action: {
@@ -123,6 +132,7 @@
           void own.discard();
           form = { ...start };
           draftSavedAt = null;
+          draftFailed = false;
         }
       }
     });
@@ -152,7 +162,7 @@
           notes: existing.notes ?? '',
           psychologistNotes: existing.psychologist_notes ?? ''
         };
-        draft = createDraft({ kind: 'edit_session', caseId, sessionId: existing.id });
+        draft = createDraft({ kind: 'edit_session', caseId, sessionId: existing.id }, draftResult);
       } else {
         // 從今日頁按「寫紀錄」過來時帶入那一場的日期與時間；否則是今天與固定時段
         const request = takeRecordRequest(caseId);
@@ -167,7 +177,7 @@
           notes: t('record.template.notes'),
           psychologistNotes: t('record.template.psychologist')
         };
-        draft = createDraft({ kind: 'new_session', caseId });
+        draft = createDraft({ kind: 'new_session', caseId }, draftResult);
       }
       initial = start;
       form = { ...start };
@@ -205,7 +215,10 @@
 
   // 離開時把還沒寫入的草稿寫進資料庫（已儲存或已捨棄的不再寫）
   onDestroy(() => {
-    if (!left) void draft?.flush();
+    if (left) return;
+    void draft?.flush().then((saved) => {
+      if (!saved) showProblem(t('record.draftFailed'), t('record.draftFailed.left'));
+    });
   });
 
   // 自動儲存草稿
@@ -214,7 +227,6 @@
     if (!ready || !initial || !draft || left) return;
     if (changed(snapshot, initial)) {
       draft.save(JSON.stringify(snapshot));
-      draftSavedAt = new Date();
     }
   });
 
@@ -231,6 +243,7 @@
     }
     dateError = '';
     saving = true;
+    saveFailed = null;
     try {
       if (editingSession) {
         const updated: Session = {
@@ -259,7 +272,7 @@
       void openCase(caseId);
     } catch (error) {
       console.error('儲存紀錄失敗:', error);
-      showToast(`${t('record.failed')}：${error}`);
+      saveFailed = { title: t('record.failed'), detail: String(error) };
     } finally {
       saving = false;
     }
@@ -267,9 +280,13 @@
 
   async function keepDraft() {
     if (!ready || !initial || !draft) return;
+    saveFailed = null;
     if (changed({ ...form }, initial)) {
       draft.save(JSON.stringify(form));
-      await draft.flush();
+      if (!(await draft.flush())) {
+        saveFailed = { title: t('record.draftFailed'), detail: '' };
+        return;
+      }
       showToast(t('record.draftKept'));
     }
     left = true;
@@ -322,7 +339,9 @@
         </span>
       {/if}
       <span class="cp-sp"></span>
-      {#if draftSavedAt}
+      {#if draftFailed}
+        <span class="cp-cap" role="status">{t('record.draftFailed')}</span>
+      {:else if draftSavedAt}
         <span class="cp-row cp-cap saved" role="status">
           <span class="dot"></span>{t('record.draftSaved', { time: formatTime(draftSavedAt) })}
         </span>
@@ -332,6 +351,15 @@
         {t('record.save')}
       </Button>
     </div>
+
+    {#if saveFailed}
+      <div class="save-failed">
+        <Alert tone="danger" title={saveFailed.title} onclose={() => (saveFailed = null)}>
+          <span>{t('record.failed.next')}</span>
+          {#if saveFailed.detail}<span class="cp-cap">{saveFailed.detail}</span>{/if}
+        </Alert>
+      </div>
+    {/if}
 
     <div class="split">
       <section bind:this={writing} class="cp-col writing" aria-label={t('record.writing')}>
@@ -443,6 +471,10 @@
     border-bottom: 1px solid var(--line);
     flex: none;
     flex-wrap: wrap;
+  }
+  .save-failed {
+    padding: 12px 32px 0;
+    flex: none;
   }
   .saved {
     gap: 6px;

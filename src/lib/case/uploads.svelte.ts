@@ -1,7 +1,7 @@
 // 加入附件的進度，依個案分開。放在分頁之外：檔案多時使用者可能先去看另一位個案，
 // 剩下的檔案仍要存到原本的個案，回到該個案時也看得到進度與結果。
-import { plural } from '#lib/i18n/index.svelte.ts';
-import { showToast } from '#lib/ui/toast.svelte.ts';
+import { plural, t } from '#lib/i18n/index.svelte.ts';
+import { showProblem, showToast } from '#lib/ui/toast.svelte.ts';
 import { addAttachment, attachmentErrorText, type NewFile } from './attachments.ts';
 
 export type Rejected = { name: string; reason: string };
@@ -85,14 +85,16 @@ export class CaseUploads {
     }
   }
 
-  /** 沒有加入的檔案由分頁說明；使用者已離開附件分頁時改用附上姓名的操作訊息 */
+  /** 沒有加入的檔案由分頁說明；使用者已離開附件分頁時改用附上姓名的訊息 */
   #report(added: number, refused: number, name: string) {
     if (this.#tabs > 0) {
       if (added > 0) showToast(plural('files.added', added));
       return;
     }
     if (added > 0) showToast(plural('files.away.added', added, { name }));
-    if (refused > 0) showToast(plural('files.away.rejected', refused, { name }));
+    if (refused > 0) {
+      showProblem(plural('files.away.rejected', refused, { name }), t('files.away.rejected.next'));
+    }
   }
 }
 

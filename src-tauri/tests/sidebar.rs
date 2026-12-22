@@ -3,8 +3,8 @@
 use rusqlite::{params, Connection};
 use theranotes_lib::sidebar::{
     clear_recent, create_group, delete_group, forget_case, load, placement_of, record_recent,
-    rename_group, reorder_groups, set_case_groups, set_group_collapsed, set_pinned, SidebarError,
-    RECENT_MAX,
+    rename_group, reorder_groups, restore_spot, set_case_groups, set_group_collapsed, set_pinned,
+    spot_of, SidebarError, RECENT_MAX,
 };
 
 fn db() -> Connection {
@@ -251,4 +251,48 @@ fn clearing_recent_cases_keeps_pins_and_groups() {
     assert!(data.recent.is_empty());
     assert_eq!(ids(&data.pinned), vec![a]);
     assert_eq!(ids(&data.groups[0].members), vec![a]);
+}
+
+#[test]
+fn undoing_puts_a_case_back_where_it_was() {
+    let mut conn = db();
+    let a = add_case(&conn, "T001");
+    let b = add_case(&conn, "T002");
+    let c = add_case(&conn, "T003");
+    for id in [a, b, c] {
+        set_pinned(&conn, id, true).unwrap();
+    }
+    let kept = create_group(&conn, "週六個案").unwrap();
+    let gone = create_group(&conn, "督導討論").unwrap();
+    for id in [a, b, c] {
+        set_case_groups(&conn, id, &[kept, gone]).unwrap();
+    }
+
+    // 取消釘選並移出群組，復原後回到原本的位置，不是排到最後
+    let spot = spot_of(&conn, b).unwrap();
+    set_pinned(&conn, b, false).unwrap();
+    set_case_groups(&conn, b, &[]).unwrap();
+    // 期間刪除的群組不會因為復原而出現
+    delete_group(&conn, gone).unwrap();
+    restore_spot(&mut conn, b, &spot).unwrap();
+
+    let data = load(&conn).unwrap();
+    assert_eq!(ids(&data.pinned), vec![a, b, c]);
+    assert_eq!(data.groups.len(), 1);
+    assert_eq!(ids(&data.groups[0].members), vec![a, b, c]);
+    assert_eq!(placement_of(&conn, b).unwrap().group_ids, vec![kept]);
+}
+
+#[test]
+fn undoing_on_a_deleted_case_is_reported() {
+    let mut conn = db();
+    let a = add_case(&conn, "T001");
+    let spot = spot_of(&conn, a).unwrap();
+    conn.execute("DELETE FROM cases WHERE id = ?1", params![a])
+        .unwrap();
+    assert!(matches!(
+        restore_spot(&mut conn, a, &spot),
+        Err(SidebarError::NotFound)
+    ));
+    assert!(matches!(spot_of(&conn, a), Err(SidebarError::NotFound)));
 }
