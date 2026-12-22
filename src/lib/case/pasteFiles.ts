@@ -7,11 +7,6 @@ type Options = {
   accepts: (target: Element | null) => boolean;
 };
 
-/** 貼上的快捷鍵，寫在說明文字裡 */
-export function pasteKeys(): string {
-  return /^Mac/.test(navigator.platform) ? 'Command V' : 'Ctrl V';
-}
-
 const elementOf = (event: Event) => (event.target instanceof Element ? event.target : null);
 
 /**

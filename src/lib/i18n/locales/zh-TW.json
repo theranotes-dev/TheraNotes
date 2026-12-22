@@ -550,7 +550,7 @@
   "settings.section.appearance": "外觀與語言",
   "settings.appearance.text": "文字與縮放",
   "settings.appearance.zoom": "介面縮放",
-  "settings.appearance.zoom.help": "亦可按住 Ctrl 並捲動滑鼠滾輪。",
+  "settings.appearance.zoom.help": "亦可按住 {key} 並捲動滑鼠滾輪。",
   "settings.appearance.recordText": "紀錄內文字級",
   "settings.appearance.recordText.help": "僅影響諮商紀錄的閱讀與撰寫區。",
   "settings.appearance.recordText.standard": "標準",
@@ -939,5 +939,15 @@
   "notFound.fallback.modified": "最後修改：{time}",
   "notFound.fallback.help": "若外接硬碟或雲端資料夾尚未連接，請先連接後重新嘗試，以免開啟較舊的資料。",
   "restoreDialog.notice.newLocation": "原本的資料夾無法使用，資料將還原至 {path}，之後也將使用此位置。若只是外接硬碟或雲端資料夾尚未連接，請先取消，連接後重新嘗試。",
-  "restoreDialog.error.DATABASE_FOLDER_MISSING": "資料庫所在的資料夾無法使用。請先連接外接硬碟或雲端資料夾，或重新選擇資料庫位置，再進行還原。"
+  "restoreDialog.error.DATABASE_FOLDER_MISSING": "資料庫所在的資料夾無法使用。請先連接外接硬碟或雲端資料夾，或重新選擇資料庫位置，再進行還原。",
+  "settings.section.shortcuts": "快捷鍵",
+  "shortcuts.navigation": "導覽",
+  "shortcuts.editing": "編輯",
+  "shortcuts.view": "檢視",
+  "shortcuts.findClient": "搜尋個案清單",
+  "shortcuts.save": "儲存",
+  "shortcuts.paste": "貼上附件",
+  "shortcuts.zoom": "放大或縮小介面",
+  "shortcuts.wheel": "滾輪",
+  "shortcuts.help": "顯示快捷鍵說明"
 }

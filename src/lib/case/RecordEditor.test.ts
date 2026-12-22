@@ -111,6 +111,17 @@ describe('撰寫紀錄', () => {
     expect(screen.getByRole('tab', { name: '全部紀錄 2' })).toBeInTheDocument();
   });
 
+  it('新增時游標放在範本第一段的標題後面，直接就能打字；修改既有紀錄時不移動焦點', async () => {
+    const { unmount } = render(RecordEditor, { caseId: 1 });
+    const notes = await screen.findByLabelText<HTMLTextAreaElement>('諮商紀錄');
+    await waitFor(() => expect(notes).toHaveFocus());
+    expect(notes.value.slice(0, notes.selectionStart)).toBe('晤談內容：');
+    unmount();
+
+    render(RecordEditor, { caseId: 1, sessionId: 4 });
+    expect(await screen.findByLabelText('諮商紀錄')).not.toHaveFocus();
+  });
+
   it('從今日頁過來時帶入那一場的日期與時間', async () => {
     void startRecord(1, { date: '2026-12-17', time: '19:00' });
     await renderEditor();

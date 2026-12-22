@@ -57,43 +57,49 @@ try {
   $proc | Stop-Process -Force
   Start-Sleep -Seconds 3
 
-  # 以 .tndb 檔案啟動，確認檔案路徑放在啟動參數（App 由此得知要開啟哪個檔案）
+  # 以 .tndb 檔案啟動，確認檔案路徑放在啟動參數（App 由此得知要開啟哪個檔案）。
+  # 做法與檔案總管點兩下相同：以套件為 .tndb 登記的 ProgID 呼叫 ShellExecuteEx。
+  # IApplicationActivationManager.ActivateForFile 只支援 UWP，這種套件會回報 0x80270254。
   Add-Type -TypeDefinition @'
 using System;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
-public static class FileActivation {
-  [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IApplicationActivationManager {
-    [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.LPWStr)] string args, int options, out uint pid);
-    [PreserveSig] int ActivateForFile([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr items, [MarshalAs(UnmanagedType.LPWStr)] string verb, out uint pid);
+public static class ShellOpen {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct Info {
+    public int cbSize; public uint fMask; public IntPtr hwnd;
+    public string lpVerb; public string lpFile; public string lpParameters; public string lpDirectory;
+    public int nShow; public IntPtr hInstApp; public IntPtr lpIDList;
+    public string lpClass; public IntPtr hkeyClass; public uint dwHotKey; public IntPtr hIcon; public IntPtr hProcess;
   }
-  [ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")]
-  class ApplicationActivationManager { }
-  [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
-  static extern void SHCreateItemFromParsingName(string path, IntPtr context, ref Guid iid, out IntPtr item);
-  [DllImport("shell32.dll", PreserveSig = false)]
-  static extern void SHCreateShellItemArrayFromShellItem(IntPtr item, ref Guid iid, out IntPtr items);
-  public static uint Open(string appId, string path) {
-    Guid itemId = new Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe");
-    Guid arrayId = new Guid("b63ea76d-1f85-456f-a19c-48159efa858b");
-    IntPtr item, items;
-    uint pid;
-    SHCreateItemFromParsingName(path, IntPtr.Zero, ref itemId, out item);
-    SHCreateShellItemArrayFromShellItem(item, ref arrayId, out items);
-    var manager = (IApplicationActivationManager)new ApplicationActivationManager();
-    Marshal.ThrowExceptionForHR(manager.ActivateForFile(appId, items, null, out pid));
-    return pid;
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool ShellExecuteExW(ref Info info);
+  public static void Open(string path, string progId) {
+    var info = new Info();
+    info.cbSize = Marshal.SizeOf(typeof(Info));
+    // SEE_MASK_CLASSNAME | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI
+    info.fMask = 0x1 | 0x100 | 0x400;
+    info.lpFile = path;
+    info.lpClass = progId;
+    info.nShow = 1;
+    if (!ShellExecuteExW(ref info)) throw new Win32Exception(Marshal.GetLastWin32Error());
   }
 }
 '@
+  $progIds = (Get-Item 'HKCU:\Software\Classes\.tndb\OpenWithProgids').Property | Where-Object { $_ -like 'AppX*' }
+  Write-Host ".tndb 登記的 ProgID：$($progIds -join ', ')"
+  if (@($progIds).Count -ne 1) { throw '套件沒有為 .tndb 登記檔案類型。' }
   $file = Join-Path $env:USERPROFILE '測試 資料庫.tndb'
   Set-Content -Path $file -Value 'test'
   try {
-    $opened = [FileActivation]::Open("$($pkg.PackageFamilyName)!$appId", $file)
-    $commandLine = (Get-CimInstance Win32_Process -Filter "ProcessId = $opened").CommandLine
+    [ShellOpen]::Open($file, @($progIds)[0])
+    Start-Sleep -Seconds 5
+    $opened = @(Get-CimInstance Win32_Process -Filter "Name = '$exeName.exe'")
+    if ($opened.Count -eq 0) { throw '以檔案啟動後找不到程序。' }
+    $commandLine = $opened.CommandLine -join "`n"
     Write-Host "以檔案啟動：$commandLine"
-    if (-not $commandLine -or -not $commandLine.Contains($file)) { throw '啟動參數裡沒有檔案路徑，對 .tndb 點兩下時無法開啟該檔案。' }
-    Stop-Process -Id $opened -Force
+    if (-not $commandLine.Contains($file)) { throw '啟動參數裡沒有檔案路徑，對 .tndb 點兩下時無法開啟該檔案。' }
+    $opened | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
   } finally {
     Remove-Item $file -Force -ErrorAction SilentlyContinue
   }

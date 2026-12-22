@@ -4,27 +4,17 @@
   import '#lib/design/tokens.css';
   import '#lib/design/theranotes.css';
   import '#lib/appearance/appearance.css';
-  import { loadDisplay, stepZoom } from '#lib/appearance/display.svelte.ts';
+  import { loadDisplay } from '#lib/appearance/display.svelte.ts';
   import { isAuthenticated } from '#lib/stores/authStore.ts';
   import AuthScreen from '#lib/auth/AuthScreen.svelte';
   import AppShell from '#lib/shell/AppShell.svelte';
   import ClosingBackup from '#lib/shell/ClosingBackup.svelte';
   import LegacyAttachmentMove from '#lib/shell/LegacyAttachmentMove.svelte';
   import OpenedFile from '#lib/shell/OpenedFile.svelte';
-  import { t } from '#lib/i18n/index.svelte.ts';
-  import {
-    focusCaseSearch,
-    goToCalendar,
-    goToCases,
-    goToToday,
-    startNewCase
-  } from '#lib/navigation.ts';
-  import { openSearch } from '#lib/shell/search.svelte.ts';
+  import Shortcuts from '#lib/shell/Shortcuts.svelte';
   import { moveLegacyDrafts } from '#lib/drafts.ts';
   import { onMount, type Snippet } from 'svelte';
   let { children }: { children: Snippet } = $props();
-
-  const shortcutsDialogTitleId = `shortcuts-dialog-title-${Math.random().toString(36).slice(2)}`;
 
   // 登入後，把舊版留在 localStorage 的明文草稿移進加密資料庫並清除
   $effect(() => {
@@ -36,149 +26,7 @@
   onMount(() => {
     // 介面縮放、紀錄字級、減少動態效果（存在這台電腦，登入前就套用）
     loadDisplay();
-
-    // 監聽切換快捷鍵說明的事件
-    function handleToggleShortcuts() {
-      showShortcutsHelp = !showShortcutsHelp;
-    }
-    window.addEventListener('toggle-shortcuts-help', handleToggleShortcuts);
-
-    // Ctrl + 滑鼠滾輪：在設定頁的幾個縮放級距間切換。觸控板一次會送出很多事件，
-    // 換一級後稍等一下才接受下一次，免得一下子跳到底
-    let lastZoomStep = 0;
-    function handleZoom(event: WheelEvent) {
-      if (!event.ctrlKey) return;
-      event.preventDefault();
-      if (event.deltaY === 0 || event.timeStamp - lastZoomStep < 150) return;
-      lastZoomStep = event.timeStamp;
-      // deltaY > 0 表示向下滾動（縮小），< 0 表示向上滾動（放大）
-      stepZoom(event.deltaY > 0 ? -1 : 1);
-    }
-
-    // 全域快捷鍵處理
-    function handleKeyboard(event: KeyboardEvent) {
-      // 開著 Caps Lock 時字母是大寫
-      const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-      // Windows 的 WebView 預設按 F5 或 Ctrl+R 會重新載入，還沒保存的內容會消失。開發時保留
-      const reload = key === 'F5' || ((event.ctrlKey || event.metaKey) && key === 'r');
-      if (reload && import.meta.env.PROD) {
-        event.preventDefault();
-        return;
-      }
-
-      // 對話框開著時不換頁也不觸發背景的功能：還原碼只顯示一次，還原也不能中途離開
-      if (document.querySelector('dialog[open]')) {
-        const shortcut =
-          key === 'F1' ||
-          (event.altKey && ['1', '2', '3', 'n', 'f'].includes(key)) ||
-          ((event.ctrlKey || event.metaKey) && ['s', 'f', '/'].includes(key));
-        if (shortcut) event.preventDefault();
-        return;
-      }
-
-      // Ctrl+S 或 Cmd+S - 快速存檔
-      if ((event.ctrlKey || event.metaKey) && key === 's') {
-        event.preventDefault();
-        triggerSave();
-        return;
-      }
-
-      // Ctrl+F 或 Cmd+F - 搜尋個案、紀錄內容或功能。登入前也攔下，不出現 WebView 內建的尋找列
-      if ((event.ctrlKey || event.metaKey) && key === 'f') {
-        event.preventDefault();
-        if ($isAuthenticated) openSearch();
-        return;
-      }
-
-      // Alt+1 今日、Alt+2 個案、Alt+3 行事曆（畫布 A24）
-      if (event.altKey && ['1', '2', '3'].includes(key)) {
-        event.preventDefault();
-        if (key === '1') void goToToday();
-        else if (key === '2') void goToCases();
-        else void goToCalendar();
-        return;
-      }
-
-      // Alt+N - 新增個案（捲動到新增表單）
-      if (event.altKey && key === 'n') {
-        event.preventDefault();
-        triggerNewCase();
-        return;
-      }
-
-      // Alt+F - 搜尋個案
-      if (event.altKey && key === 'f') {
-        event.preventDefault();
-        triggerSearch();
-        return;
-      }
-
-      // Esc - 關閉彈窗/取消操作
-      if (key === 'Escape') {
-        if (showShortcutsHelp) {
-          showShortcutsHelp = false;
-        } else {
-          triggerEscape();
-        }
-        return;
-      }
-
-      // F1 或 Ctrl+/ - 顯示快捷鍵說明
-      if (key === 'F1' || ((event.ctrlKey || event.metaKey) && key === '/')) {
-        event.preventDefault();
-        showShortcutsHelp = !showShortcutsHelp;
-        return;
-      }
-    }
-
-    // 添加事件監聽器
-    window.addEventListener('wheel', handleZoom, { passive: false });
-    window.addEventListener('keydown', handleKeyboard);
-
-    // 清理函式（同步返回）
-    return () => {
-      window.removeEventListener('wheel', handleZoom);
-      window.removeEventListener('keydown', handleKeyboard);
-      window.removeEventListener('toggle-shortcuts-help', handleToggleShortcuts);
-    };
   });
-
-  function triggerSave() {
-    // 觸發自定義的存檔事件，讓各元件可以監聽
-    const saveEvent = new CustomEvent('app-save-trigger', {
-      detail: { timestamp: Date.now() }
-    });
-    window.dispatchEvent(saveEvent);
-  }
-
-  let showShortcutsHelp = $state(false);
-
-  function handleShortcutsOverlayKey(event: KeyboardEvent) {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      showShortcutsHelp = false;
-      return;
-    }
-
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      showShortcutsHelp = false;
-    }
-  }
-
-  // 快捷鍵觸發函式
-  function triggerNewCase() {
-    void startNewCase();
-  }
-
-  function triggerSearch() {
-    void focusCaseSearch();
-  }
-
-  function triggerEscape() {
-    const event = new CustomEvent('app-escape');
-    window.dispatchEvent(event);
-  }
 </script>
 
 <!-- 升級後把 1.x 的附件移入資料庫 -->
@@ -191,112 +39,8 @@
 <!-- 從檔案總管或 Finder 開啟 .tndb 檔案 -->
 <OpenedFile />
 
-<!-- 快捷鍵說明彈窗 -->
-{#if showShortcutsHelp}
-  <div
-    class="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4"
-    role="button"
-    tabindex="0"
-    onclick={(event) => {
-      if (event.target === event.currentTarget) {
-        showShortcutsHelp = false;
-      }
-    }}
-    onkeydown={handleShortcutsOverlayKey}
-  >
-    <div
-      class="bg-cream-50 rounded-xl shadow-2xl max-w-2xl w-full p-6 border border-warm-gray-300"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={shortcutsDialogTitleId}
-      tabindex="-1"
-    >
-      <div class="flex justify-between items-center mb-6">
-        <h2 id={shortcutsDialogTitleId} class="text-2xl font-bold text-warm-gray-900">
-          鍵盤快捷鍵
-        </h2>
-        <button
-          onclick={() => (showShortcutsHelp = false)}
-          class="text-warm-gray-500 hover:text-warm-gray-700 transition"
-          aria-label="關閉快捷鍵說明"
-        >
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M6 18L18 6M6 6l12 12"
-            ></path>
-          </svg>
-        </button>
-      </div>
-
-      <div class="space-y-4">
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div class="bg-cream-100 p-3 rounded-lg">
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Ctrl</kbd> +
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">滾輪</kbd>
-            <p class="text-sm text-warm-gray-700 mt-1">縮放畫面 (50%-200%)</p>
-          </div>
-
-          <div class="bg-cream-100 p-3 rounded-lg">
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Ctrl</kbd> +
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">S</kbd>
-            <p class="text-sm text-warm-gray-700 mt-1">快速儲存表單</p>
-          </div>
-
-          <div class="bg-cream-100 p-3 rounded-lg">
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Ctrl</kbd> +
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">F</kbd>
-            <p class="text-sm text-warm-gray-700 mt-1">{t('search.placeholder')}</p>
-          </div>
-
-          <div class="bg-cream-100 p-3 rounded-lg">
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Alt</kbd> +
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">1</kbd>
-            <p class="text-sm text-warm-gray-700 mt-1">{t('nav.today')}</p>
-          </div>
-          <div class="bg-cream-100 p-3 rounded-lg">
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Alt</kbd> +
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">2</kbd>
-            <p class="text-sm text-warm-gray-700 mt-1">{t('nav.cases')}</p>
-          </div>
-          <div class="bg-cream-100 p-3 rounded-lg">
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Alt</kbd> +
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">3</kbd>
-            <p class="text-sm text-warm-gray-700 mt-1">{t('nav.calendar')}</p>
-          </div>
-
-          <div class="bg-cream-100 p-3 rounded-lg">
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Alt</kbd> +
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">N</kbd>
-            <p class="text-sm text-warm-gray-700 mt-1">跳轉到新增個案</p>
-          </div>
-
-          <div class="bg-cream-100 p-3 rounded-lg">
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Alt</kbd> +
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">F</kbd>
-            <p class="text-sm text-warm-gray-700 mt-1">搜尋個案</p>
-          </div>
-
-          <div class="bg-cream-100 p-3 rounded-lg">
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">F1</kbd> 或
-            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Ctrl</kbd>
-            + <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">/</kbd>
-            <p class="text-sm text-warm-gray-700 mt-1">顯示/隱藏此快捷鍵說明</p>
-          </div>
-        </div>
-
-        <div class="mt-6 p-4 bg-brand-secondary rounded-lg">
-          <h3 class="font-semibold text-warm-gray-900 mb-2">💡 自動儲存功能</h3>
-          <p class="text-sm text-warm-gray-700">
-            所有表單內容都會自動儲存到本機，即使意外關閉也不會遺失資料。下次開啟時會詢問是否恢復未完成的內容。
-          </p>
-        </div>
-      </div>
-    </div>
-  </div>
-{/if}
+<!-- 鍵盤快捷鍵與 F1 的說明 -->
+<Shortcuts />
 
 {#if $isAuthenticated}
   <AppShell>

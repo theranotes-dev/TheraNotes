@@ -550,7 +550,7 @@
   "settings.section.appearance": "Appearance and language",
   "settings.appearance.text": "Text and zoom",
   "settings.appearance.zoom": "Interface zoom",
-  "settings.appearance.zoom.help": "You can also hold Ctrl and scroll the mouse wheel.",
+  "settings.appearance.zoom.help": "You can also hold {key} and scroll the mouse wheel.",
   "settings.appearance.recordText": "Record text size",
   "settings.appearance.recordText.help": "Only affects reading and writing counselling records.",
   "settings.appearance.recordText.standard": "Standard",
@@ -954,5 +954,15 @@
   "notFound.fallback.modified": "Last changed: {time}",
   "notFound.fallback.help": "If an external drive or cloud folder is not connected yet, connect it and try again first, so that you do not open older data.",
   "restoreDialog.notice.newLocation": "The original folder is not available, so the data will be restored to {path}, which will be used from now on. If an external drive or cloud folder is just not connected yet, cancel, connect it and try again.",
-  "restoreDialog.error.DATABASE_FOLDER_MISSING": "The folder of the database is not available. Connect the external drive or cloud folder, or choose the database location again, and then restore."
+  "restoreDialog.error.DATABASE_FOLDER_MISSING": "The folder of the database is not available. Connect the external drive or cloud folder, or choose the database location again, and then restore.",
+  "settings.section.shortcuts": "Shortcuts",
+  "shortcuts.navigation": "Navigation",
+  "shortcuts.editing": "Editing",
+  "shortcuts.view": "View",
+  "shortcuts.findClient": "Search the client list",
+  "shortcuts.save": "Save",
+  "shortcuts.paste": "Paste an attachment",
+  "shortcuts.zoom": "Zoom in or out",
+  "shortcuts.wheel": "Wheel",
+  "shortcuts.help": "Show keyboard shortcuts"
 }

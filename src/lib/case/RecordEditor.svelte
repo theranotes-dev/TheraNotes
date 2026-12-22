@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
   import './case.css';
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { open as pickFiles } from '@tauri-apps/plugin-dialog';
   import { resolve } from '$app/paths';
@@ -65,6 +65,7 @@
   let initial: Fields | null = null;
   // 讀完資料與草稿後才開始自動儲存
   let ready = $state(false);
+  let notesInput = $state<HTMLTextAreaElement>();
   let draftSavedAt = $state<Date | null>(null);
   /** 草稿寫不進去，要讓使用者知道內容還沒有存下來 */
   let draftFailed = $state(false);
@@ -226,10 +227,20 @@
         console.error('讀取草稿失敗:', error);
       }
       ready = true;
+      if (!editingSession) await startTyping(start);
     } catch (error) {
       console.error('讀取紀錄失敗:', error);
       failed = String(error);
     }
+  }
+
+  /** 寫新的紀錄時直接就能打字：游標放在範本第一段的標題後面，接續草稿時放在最後 */
+  async function startTyping(start: Fields) {
+    await tick();
+    const firstLine = form.notes === start.notes ? form.notes.indexOf('\n') : -1;
+    const at = firstLine < 0 ? form.notes.length : firstLine;
+    notesInput?.focus({ preventScroll: true });
+    notesInput?.setSelectionRange(at, at);
   }
 
   async function loadVisibility() {
@@ -465,6 +476,7 @@
           <span>{t('record.notes')}</span>
           <textarea
             class="tn-input notes"
+            bind:this={notesInput}
             placeholder={t('record.notes.placeholder')}
             bind:value={form.notes}></textarea>
         </label>

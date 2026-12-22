@@ -2,6 +2,7 @@
 <script lang="ts">
   import '#lib/case/case.css';
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
+  import { shortcutText } from '#lib/shortcuts.ts';
   import Button from '#lib/ui/Button.svelte';
   import { tourStore } from '#lib/stores/tourStore.ts';
   // 版本號由 release-please 更新 package.json，這裡只讀取
@@ -117,7 +118,7 @@
         </div>
         <div class="cp-row">
           <span class="cp-sp">{t('about.help.shortcuts')}</span>
-          <kbd class="tn-kbd">F1</kbd>
+          <kbd class="tn-kbd">{shortcutText('help')}</kbd>
         </div>
       </section>
     </aside>

@@ -72,6 +72,10 @@
       // 舊的 WebView 或測試環境沒有 showModal 時，至少把對話框顯示出來
       if (typeof dialog.showModal === 'function') dialog.showModal();
       else dialog.setAttribute('open', '');
+      // 焦點會落在第一個可以操作的項目；它在最下面時（只有「關閉」），視窗會捲到底而看不到標題。
+      // 瀏覽器到畫面更新時才捲動，所以下一個畫面再捲回來
+      const opened = dialog;
+      requestAnimationFrame(() => (opened.scrollTop = 0));
     } else if (!open && dialog.open) {
       if (typeof dialog.close === 'function') dialog.close();
       else dialog.removeAttribute('open');

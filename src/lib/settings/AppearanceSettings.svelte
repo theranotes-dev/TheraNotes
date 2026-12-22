@@ -24,6 +24,7 @@
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
   import '#lib/case/case.css';
+  import { shortcutKeys } from '#lib/shortcuts.ts';
   import SettingRow from './SettingRow.svelte';
   import SettingsPane from './SettingsPane.svelte';
 
@@ -99,7 +100,7 @@
   <SettingsPane title={t('settings.appearance.text')}>
     <SettingRow
       label={t('settings.appearance.zoom')}
-      hint={t('settings.appearance.zoom.help')}
+      hint={t('settings.appearance.zoom.help', { key: shortcutKeys('zoom')[0] })}
       labelId="zoom-{uid}"
     >
       <div class="cp-seg" role="group" aria-labelledby="zoom-{uid}">
