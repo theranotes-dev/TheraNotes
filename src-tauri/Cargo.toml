@@ -1,6 +1,6 @@
 [package]
 name = "theranotes"
-version = "2.0.0-alpha.2"
+version = "2.0.0-beta.1"
 description = "TheraNotes: 安全、本機優先的個人諮商紀錄系統"
 authors = ["Ori_Lee <contact@theranotes.net>"]
 homepage = "https://theranotes.net/"
