@@ -1,5 +1,5 @@
 <!--
-  設定（畫布 A15 至 A19）：左邊是分類，右邊是該分類的內容。
+  設定（畫布 A15 至 A19、A24）：左邊是分類，右邊是該分類的內容。
 -->
 <script lang="ts">
   import { page } from '$app/state';
@@ -11,6 +11,7 @@
   import SidebarSettings from '#lib/settings/SidebarSettings.svelte';
   import FormFieldSettings from '#lib/settings/FormFieldSettings.svelte';
   import BackupSettings from '#lib/settings/BackupSettings.svelte';
+  import ShortcutSettings from '#lib/settings/ShortcutSettings.svelte';
 
   let section = $derived((page.params.section ?? 'general') as SettingsSection);
 
@@ -19,7 +20,8 @@
     appearance: 'settings.section.appearance',
     sidebar: 'settings.section.sidebar',
     form: 'settings.section.form',
-    backup: 'settings.section.backup'
+    backup: 'settings.section.backup',
+    shortcuts: 'settings.section.shortcuts'
   } satisfies Record<SettingsSection, MessageKey>;
   const label = (s: SettingsSection) => t(labelKeys[s]);
 </script>
@@ -54,6 +56,8 @@
         <SidebarSettings />
       {:else if section === 'form'}
         <FormFieldSettings />
+      {:else if section === 'shortcuts'}
+        <ShortcutSettings />
       {:else}
         <BackupSettings />
       {/if}

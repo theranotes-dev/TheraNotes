@@ -20,6 +20,7 @@
     type Occurrence,
     type TodayData
   } from '#lib/today/schedule.ts';
+  import { shortcutText } from '#lib/shortcuts.ts';
   import type { Appointment, Case } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -256,7 +257,7 @@
         autocomplete="off"
         spellcheck="false"
       />
-      <span class="tn-kbd">Alt F</span>
+      <span class="tn-kbd">{shortcutText('findClient')}</span>
     </label>
     {#if tags.length > 0}
       <div class="cp-row tag-row" role="group" aria-label={t('clientList.tags')}>

@@ -23,6 +23,7 @@
     showRecord,
     startNewCase
   } from '#lib/navigation.ts';
+  import { shortcutText } from '#lib/shortcuts.ts';
   import type { Case } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Loader from '#lib/ui/Loader.svelte';
@@ -44,14 +45,24 @@
   type Command = { id: string; label: string; keys?: string; run: () => unknown };
 
   const commands: Command[] = [
-    { id: 'new-case', label: t('cases.new'), keys: 'Alt N', run: () => startNewCase() },
+    {
+      id: 'new-case',
+      label: t('cases.new'),
+      keys: shortcutText('newCase'),
+      run: () => startNewCase()
+    },
     // 匯出要先有個案，開著個案頁時才列出
     ...(page.route.id === '/cases/[id=integer]'
       ? [{ id: 'export', label: t('case.export'), run: () => requestExport() }]
       : []),
-    { id: 'today', label: t('nav.today'), keys: 'Alt 1', run: () => goToToday() },
-    { id: 'cases', label: t('nav.cases'), keys: 'Alt 2', run: () => goToCases() },
-    { id: 'calendar', label: t('nav.calendar'), keys: 'Alt 3', run: () => goToCalendar() },
+    { id: 'today', label: t('nav.today'), keys: shortcutText('today'), run: () => goToToday() },
+    { id: 'cases', label: t('nav.cases'), keys: shortcutText('cases'), run: () => goToCases() },
+    {
+      id: 'calendar',
+      label: t('nav.calendar'),
+      keys: shortcutText('calendar'),
+      run: () => goToCalendar()
+    },
     { id: 'backup', label: t('nav.backup'), run: () => goToSettings('backup') },
     ...SETTINGS_SECTIONS.filter((section) => section !== 'backup').map((section) => ({
       id: `settings-${section}`,

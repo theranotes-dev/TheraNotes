@@ -35,6 +35,7 @@
     type Slot,
     type TodayData
   } from '#lib/today/schedule.ts';
+  import { shortcutText } from '#lib/shortcuts.ts';
   import type { Appointment, Case, Session } from '#lib/types.ts';
   import { openSearch } from '#lib/shell/search.svelte.ts';
   import Alert from '#lib/ui/Alert.svelte';
@@ -253,7 +254,7 @@
         <circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" />
       </svg>
       <span class="find-text">{t('search.placeholder')}</span>
-      <span class="tn-kbd" aria-hidden="true">Ctrl F</span>
+      <span class="tn-kbd" aria-hidden="true">{shortcutText('search')}</span>
     </button>
     <span class="sp"></span>
     <button

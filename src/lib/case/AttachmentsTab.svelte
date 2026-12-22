@@ -10,6 +10,7 @@
   import { onMount, untrack } from 'svelte';
 
   import { plural, t } from '#lib/i18n/index.svelte.ts';
+  import { shortcutText } from '#lib/shortcuts.ts';
   import type { Session } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -29,7 +30,7 @@
   } from './attachments.ts';
   import AttachmentThumbnail from './AttachmentThumbnail.svelte';
   import DeleteAttachmentDialog from './DeleteAttachmentDialog.svelte';
-  import { listenForPaste, pasteKeys } from './pasteFiles.ts';
+  import { listenForPaste } from './pasteFiles.ts';
   import SaveAttachmentButton from './SaveAttachmentButton.svelte';
   import { uploadsOf } from './uploads.svelte.ts';
 
@@ -146,7 +147,7 @@
         <path d="M12 16V5M7.5 9.5 12 5l4.5 4.5M5 19.5h14" />
       </svg>
     </span>
-    <b>{t('files.drop', { keys: pasteKeys() })}</b>
+    <b>{t('files.drop', { keys: shortcutText('paste') })}</b>
     <span class="cp-cap">{t('files.drop.hint')}</span>
     <Button class="choose" onclick={() => void choose()}>{t('files.choose')}</Button>
   {/if}

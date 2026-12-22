@@ -8,9 +8,10 @@
   import { onMount } from 'svelte';
 
   import { t } from '#lib/i18n/index.svelte.ts';
+  import { shortcutText } from '#lib/shortcuts.ts';
   import { fromPath, isStored, UPLOAD_EXTENSIONS, type NewFile } from './attachments.ts';
   import { fileName } from './caseView.ts';
-  import { listenForPaste, pasteKeys } from './pasteFiles.ts';
+  import { listenForPaste } from './pasteFiles.ts';
 
   type Props = {
     id: string;
@@ -82,7 +83,7 @@
           ? ''
           : removed
             ? t(removed === 'stored' ? 'files.field.removed' : 'files.field.removedLegacy')
-            : t('files.field.hint', { keys: pasteKeys() }))
+            : t('files.field.hint', { keys: shortcutText('paste') }))
   );
 </script>
 
