@@ -191,7 +191,8 @@ mod format {
     use super::db;
     use rusqlite::params;
     use theranotes_lib::preferences::{
-        load_format, save_format, DateFormat, FormatPreferences, DATE_FORMAT_KEY,
+        load_format, save_format, DateFormat, FormatPreferences, WeekStart, DATE_FORMAT_KEY,
+        WEEK_START_KEY,
     };
 
     #[test]
@@ -205,6 +206,7 @@ mod format {
         for wanted in [DateFormat::Roc, DateFormat::Slash, DateFormat::Iso] {
             let preferences = FormatPreferences {
                 date_format: wanted,
+                week_start: WeekStart::Monday,
             };
             assert_eq!(save_format(&conn, preferences).unwrap(), preferences);
             assert_eq!(load_format(&conn).date_format, wanted);
@@ -226,8 +228,36 @@ mod format {
     fn serialises_as_lowercase_names() {
         let json = serde_json::to_string(&FormatPreferences {
             date_format: DateFormat::Roc,
+            week_start: WeekStart::Sunday,
         })
         .unwrap();
-        assert_eq!(json, r#"{"dateFormat":"roc"}"#);
+        assert_eq!(json, r#"{"dateFormat":"roc","weekStart":"sunday"}"#);
+    }
+
+    #[test]
+    fn week_starts_on_monday_by_default() {
+        assert_eq!(load_format(&db()).week_start, WeekStart::Monday);
+    }
+
+    #[test]
+    fn saved_week_start_is_read_back_with_the_date_format() {
+        let conn = db();
+        let preferences = FormatPreferences {
+            date_format: DateFormat::Roc,
+            week_start: WeekStart::Sunday,
+        };
+        save_format(&conn, preferences).unwrap();
+        assert_eq!(load_format(&conn), preferences);
+    }
+
+    #[test]
+    fn unknown_week_start_falls_back_to_monday() {
+        let conn = db();
+        conn.execute(
+            "INSERT INTO app_meta (key, value) VALUES (?1, 'friday')",
+            params![WEEK_START_KEY],
+        )
+        .unwrap();
+        assert_eq!(load_format(&conn).week_start, WeekStart::Monday);
     }
 }

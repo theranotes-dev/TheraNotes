@@ -18,8 +18,9 @@
   import {
     addDays,
     buildToday,
+    dayIndex,
     excerpt,
-    mondayOf,
+    startOfWeek,
     todayRange,
     toLocalStamp,
     toYmd,
@@ -54,7 +55,7 @@
       : null
   );
   let nextSlot = $derived(model?.slots.find((slot) => slot.state === 'next') ?? null);
-  let weekDays = $derived(Array.from({ length: 7 }, (_, i) => addDays(mondayOf(now), i)));
+  let weekDays = $derived(Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(now), i)));
   let busiestDay = $derived(Math.max(1, ...(model?.week.perDay ?? [])));
 
   async function load() {
@@ -166,8 +167,8 @@
     if (days === 0) return t('today.when.today', { time });
     if (days === -1) return t('today.when.yesterday', { time });
     // 只有本週之內與接下來幾天用星期幾表示；上週的要寫出日期，才不會和本週的同一天混淆
-    const sinceMonday = (now.getDay() || 7) - 1;
-    if (days >= -sinceMonday && days < 7) {
+    const sinceWeekStart = dayIndex(now, startOfWeek(now));
+    if (days >= -sinceWeekStart && days < 7) {
       return t('today.when.weekday', { weekday: formatWeekday(date), time });
     }
     return t('today.when.date', { month: date.getMonth() + 1, day: date.getDate(), time });

@@ -5,12 +5,18 @@
 <script lang="ts">
   import { t } from '#lib/i18n/index.svelte.ts';
   import { formatWeekday } from '#lib/i18n/format.ts';
-  import { hasFixedSlot, minutesOfDay, normalizeTime } from '#lib/today/schedule.ts';
+  import {
+    hasFixedSlot,
+    minutesOfDay,
+    normalizeTime,
+    weekdaysInOrder
+  } from '#lib/today/schedule.ts';
   import type { Case } from '#lib/types.ts';
   import Button from '#lib/ui/Button.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
   import '#lib/case/case.css';
   import {
+    dateOfWeekday,
     DURATION_MAX,
     DURATION_MIN,
     overlapping,
@@ -24,7 +30,7 @@
     item: Case | null;
     /** 這一場目前在這一週的時間；還沒排定時是 null */
     current: (Slot & { duration: number }) | null;
-    /** 這一週週一到週日的日期 */
+    /** 這一週七天的日期（從設定的每週起始日開始） */
     dates: string[];
     /** 這一週的行程，用來提醒時間重疊 */
     days: Placed[][];
@@ -43,8 +49,8 @@
     onsave
   }: Props = $props();
 
-  // 2024-01-01 是星期一，用來取得一到日的寫法
-  const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7].map((day) => ({
+  // 2024-01-01 是星期一，用來取得一到日的寫法；按鈕依每週起始日排列
+  const WEEKDAYS = weekdaysInOrder().map((day) => ({
     day,
     short: formatWeekday(new Date(2024, 0, day), 'narrow'),
     long: formatWeekday(new Date(2024, 0, day), 'long')
@@ -77,7 +83,7 @@
   let originalText = $derived.by(() => {
     if (!item) return '';
     if (!fixed) return t('reschedule.flexibleType');
-    const date = dates[(item.recurr_day_of_week ?? 1) - 1] ?? dates[0];
+    const date = dateOfWeekday(dates, item.recurr_day_of_week ?? 1);
     return t('reschedule.original', {
       slot: slotText(date, normalizeTime(item.recurr_start_time ?? ''))
     });
@@ -88,7 +94,7 @@
     if (!item || minutesOfDay(time) === null || !Number.isFinite(minutes) || minutes <= 0) {
       return '';
     }
-    const date = dates[weekday - 1];
+    const date = dateOfWeekday(dates, weekday);
     const hits = overlapping(days, { date, time, duration: minutes }, item.id);
     if (hits.length === 0) return '';
     const names = hits.map((hit) => (hit.type === 'event' ? hit.event.title : hit.name));
@@ -110,7 +116,7 @@
     if (next.time || next.duration) return;
     saving = true;
     const saved = await onsave({
-      date: dates[weekday - 1],
+      date: dateOfWeekday(dates, weekday),
       time: normalizeTime(time),
       duration: minutes
     });

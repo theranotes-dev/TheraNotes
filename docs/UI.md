@@ -28,6 +28,7 @@ _English summary at the end._
 - 設定頁的新畫面在 `src/lib/settings/`：每個分類由幾個 `SettingsPane`（標題加幾列）組成，一列用 `SettingRow`（左邊名稱與說明，右邊控制項）。設定改了就存，沒有「儲存」按鈕，存不了時在上方說明。跟著資料庫走的設定在後端 `preferences.rs`（存在 `app_meta`），前端從 `src/lib/preferences.svelte.ts` 讀寫。開啟程式後先顯示哪一頁由 `AppShell` 在登入後決定，「上次離開的畫面」記在這台電腦（`settings/startPage.ts`）。
 - 介面縮放、紀錄內文字級、減少動態效果記在這台電腦（`src/lib/appearance/display.svelte.ts`，登入前的畫面也套用），日期格式跟著資料庫。縮放用 webview 本身的縮放（後端指令 `set_interface_zoom`），macOS 11 以前不支援時改用 CSS 縮放。顯示諮商紀錄內文的地方，字級寫成 `calc(原本的字級 + var(--record-text-step))`。程式捲動畫面時用 `scrollBehavior()`，開了減少動態效果就不做平滑捲動。
 - 畫面上年月日都寫出來的日期用 `formatYmd()`，依設定頁的日期格式（2026-12-19、2026/12/19、115/12/19）。日期欄位一律用 `DateField`，不用系統內建的 `type="date"`。
+- 「一週」從設定的每週起始日（週一或週日）算起：要找某天所在那一週用 `today/schedule.ts` 的 `startOfWeek()`，不要自己寫死週一；固定時段（`recurr_day_of_week`，1 是週一、7 是週日）在某一週的日期用 `weekdayDate()`，星期按鈕的排列用 `weekdaysInOrder()`。個案每週一筆的調整也以這一週為單位，所以改到週日或從週日改出的改期，換起始日後會歸到相鄰的一週，設定頁會提醒使用者確認。
 - 使用導覽仍從個案頁開始，導覽開啟時會先切到個案頁（`AppShell.svelte`），到 #81 更新。
 
 ## 登入前的畫面（`src/lib/auth/`）

@@ -4,6 +4,9 @@
 import { invoke } from '@tauri-apps/api/core';
 
 import { dateDisplay, type DateFormat } from '#lib/i18n/dateFormat.svelte.ts';
+
+/** 每週起始日在資料庫裡的寫法 */
+export type WeekStartName = 'monday' | 'sunday';
 import { DEFAULT_DURATION, DEFAULT_PENDING_DAYS } from '#lib/today/schedule.ts';
 
 export type SchedulePreferences = {
@@ -95,25 +98,37 @@ export async function saveGeneralPreferences(
 /** 設定頁「外觀與語言」中跟著資料庫走的項目（介面縮放等跟著這台電腦，見 appearance/display.svelte.ts） */
 export type FormatPreferences = {
   dateFormat: DateFormat;
+  weekStart: WeekStartName;
 };
 
-/** 讀取日期格式；失敗時保留目前的格式 */
+function current(): FormatPreferences {
+  return {
+    dateFormat: dateDisplay.format,
+    weekStart: dateDisplay.weekStart === 0 ? 'sunday' : 'monday'
+  };
+}
+
+function apply(saved: FormatPreferences) {
+  dateDisplay.format = saved.dateFormat;
+  dateDisplay.weekStart = saved.weekStart === 'sunday' ? 0 : 1;
+}
+
+/** 讀取日期格式與每週起始日；失敗時保留目前的值 */
 export async function loadFormatPreferences(): Promise<FormatPreferences> {
   try {
-    const saved = await invoke<FormatPreferences>('get_format_preferences');
-    dateDisplay.format = saved.dateFormat;
+    apply(await invoke<FormatPreferences>('get_format_preferences'));
   } catch (error) {
     console.error('讀取日期格式失敗:', error);
   }
-  return { dateFormat: dateDisplay.format };
+  return current();
 }
 
-/** 儲存日期格式。失敗時畫面上的格式不變，錯誤交給呼叫的地方處理 */
+/** 儲存日期格式與每週起始日。失敗時畫面上的值不變，錯誤交給呼叫的地方處理 */
 export async function saveFormatPreferences(
   changes: Partial<FormatPreferences>
 ): Promise<FormatPreferences> {
-  const preferences = { dateFormat: dateDisplay.format, ...changes };
+  const preferences = { ...current(), ...changes };
   const saved = await invoke<FormatPreferences>('save_format_preferences', { preferences });
-  dateDisplay.format = saved.dateFormat;
+  apply(saved);
   return saved;
 }

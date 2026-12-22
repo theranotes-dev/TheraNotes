@@ -1,9 +1,9 @@
 // 日期欄位（DateField）月曆的計算，純函式。
 
+import type { WeekStart } from '#lib/i18n/dateFormat.svelte.ts';
 import { parseDateText } from '#lib/i18n/format.ts';
 
-/** 一週從哪天開始：1 是週一，0 是週日（與 Date.getDay() 相同） */
-export type WeekStart = 0 | 1;
+export type { WeekStart };
 
 /** 本地時間的 YYYY-MM-DD */
 export function ymd(date: Date): string {
