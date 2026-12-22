@@ -2,6 +2,38 @@
 
 本檔案記錄 TheraNotes 各版本的變更。1.6.6 之後的版本由 [release-please](https://github.com/googleapis/release-please) 依 commit 訊息自動產生。
 
+## [2.0.0-beta.1](https://github.com/theranotes-dev/TheraNotes/compare/v2.0.0-alpha.2...v2.0.0-beta.1) (2026-12-22)
+
+
+### ✨ 新功能 Features
+
+* **app:** add the Shortcuts settings page and Alt R ([#150](https://github.com/theranotes-dev/TheraNotes/issues/150)) ([5d98c66](https://github.com/theranotes-dev/TheraNotes/commit/5d98c6636871422789f12569930d121a37489996))
+* **app:** open a .tndb file by double-clicking it ([#149](https://github.com/theranotes-dev/TheraNotes/issues/149)) ([f197958](https://github.com/theranotes-dev/TheraNotes/commit/f197958c1a8f8246a1edf4de9c54e91c56d18f8e))
+* **app:** rebuild messages, empty states and the About page on the 2.0 design ([#146](https://github.com/theranotes-dev/TheraNotes/issues/146)) ([22c3216](https://github.com/theranotes-dev/TheraNotes/commit/22c32163c16a987699440c2326bb5f3bf0ce780a))
+* **calendar:** rebuild the week view on the 2.0 design ([#136](https://github.com/theranotes-dev/TheraNotes/issues/136)) ([054d4ed](https://github.com/theranotes-dev/TheraNotes/commit/054d4eda3142197793d09ab3820641a9d93b887f))
+* **case:** add the client list column beside the client page ([#133](https://github.com/theranotes-dev/TheraNotes/issues/133)) ([44a0032](https://github.com/theranotes-dev/TheraNotes/commit/44a00324b42c64376eae9894563ac63dbeb22414))
+* **case:** rebuild attachments on the 2.0 design ([#143](https://github.com/theranotes-dev/TheraNotes/issues/143)) ([9467061](https://github.com/theranotes-dev/TheraNotes/commit/9467061273e84e0541ac26b9b903d977b33b314a))
+* **case:** rebuild exporting on the 2.0 design ([#144](https://github.com/theranotes-dev/TheraNotes/issues/144)) ([e35584a](https://github.com/theranotes-dev/TheraNotes/commit/e35584ac9ed0973adeef9ec3e54dec51da6a2b29))
+* **case:** rebuild the client page and record editor on the 2.0 design ([#129](https://github.com/theranotes-dev/TheraNotes/issues/129)) ([c70dfc3](https://github.com/theranotes-dev/TheraNotes/commit/c70dfc3ac6cbabb89b6f03af3b05e4ec907a47b7))
+* **case:** rebuild the new and edit client forms on the 2.0 design ([#131](https://github.com/theranotes-dev/TheraNotes/issues/131)) ([59e3513](https://github.com/theranotes-dev/TheraNotes/commit/59e351358f178e9e2d0cfb5a804aff2b4c13f5e7))
+* **cases:** let a regular slot repeat every two weeks ([#147](https://github.com/theranotes-dev/TheraNotes/issues/147)) ([1728340](https://github.com/theranotes-dev/TheraNotes/commit/1728340b6e29b588b995839f1f8896e5900a7772))
+* **cases:** tag records and search everything with Ctrl F ([#148](https://github.com/theranotes-dev/TheraNotes/issues/148)) ([ed26280](https://github.com/theranotes-dev/TheraNotes/commit/ed2628089d5841c45229ac382704b74a9a99f7ca))
+* **i18n:** add the English interface and a language switch ([#156](https://github.com/theranotes-dev/TheraNotes/issues/156)) ([215a7de](https://github.com/theranotes-dev/TheraNotes/commit/215a7de5ca50c79eb682a948b4e457f194a20a7c))
+* **settings:** add the Appearance settings page, a date field that follows the chosen format, and the new icon ([#138](https://github.com/theranotes-dev/TheraNotes/issues/138)) ([62e4b60](https://github.com/theranotes-dev/TheraNotes/commit/62e4b6015920cc47bc6452072df3707ea6b3efd2))
+* **settings:** add the Sidebar settings page ([#140](https://github.com/theranotes-dev/TheraNotes/issues/140)) ([2a6f06f](https://github.com/theranotes-dev/TheraNotes/commit/2a6f06f8da293c09b8154150072943f465deea25))
+* **settings:** let the week start on Sunday ([#139](https://github.com/theranotes-dev/TheraNotes/issues/139)) ([980afc7](https://github.com/theranotes-dev/TheraNotes/commit/980afc7c129cd0cb4ad6e7b27485602a5b1b2f4f))
+* **settings:** rebuild backup, restore and encryption settings on the 2.0 design ([#142](https://github.com/theranotes-dev/TheraNotes/issues/142)) ([38e6711](https://github.com/theranotes-dev/TheraNotes/commit/38e6711db32c64184c03627f8d64f390f42df3a7))
+* **settings:** rebuild the Form fields settings page ([#141](https://github.com/theranotes-dev/TheraNotes/issues/141)) ([463bb0e](https://github.com/theranotes-dev/TheraNotes/commit/463bb0e3e12084c0ef9bc21048f76293a71a5e64))
+* **settings:** rebuild the General settings page on the 2.0 design ([#137](https://github.com/theranotes-dev/TheraNotes/issues/137)) ([127a774](https://github.com/theranotes-dev/TheraNotes/commit/127a7744c51fc163cae3a2f91c4ad3138917dd0c))
+* **shell:** pin clients, custom groups and recently opened in the sidebar ([#134](https://github.com/theranotes-dev/TheraNotes/issues/134)) ([b21d9ef](https://github.com/theranotes-dev/TheraNotes/commit/b21d9ef2195042803b4851192d40be6e3200663e))
+* **tour:** rebuild the guided tour for the 2.0 interface ([#153](https://github.com/theranotes-dev/TheraNotes/issues/153)) ([bc0685c](https://github.com/theranotes-dev/TheraNotes/commit/bc0685cce2672f3e4f4676afce942916bded7875))
+* **upgrade:** show progress, explain failures and undo a failed upgrade ([#145](https://github.com/theranotes-dev/TheraNotes/issues/145)) ([4cd0f8a](https://github.com/theranotes-dev/TheraNotes/commit/4cd0f8a92b6137782072d85fd9bf29913baf2101))
+
+
+### 🐛 錯誤修正 Bug Fixes
+
+* **a11y:** make every screen usable by keyboard and screen reader ([#154](https://github.com/theranotes-dev/TheraNotes/issues/154)) ([6be4ff5](https://github.com/theranotes-dev/TheraNotes/commit/6be4ff5ed9cd22a8c41603114feac4612fd6e1d5))
+
 ## [2.0.0-alpha.2](https://github.com/theranotes-dev/TheraNotes/compare/v2.0.0-alpha.1...v2.0.0-alpha.2) (2026-12-21)
 
 
