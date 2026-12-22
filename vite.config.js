@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import adapter from '@sveltejs/adapter-static'; // 用於 Tauri 的靜態建置
+import { pdfAssets } from './vite-pdf-assets.js';
 
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
@@ -16,7 +17,8 @@ export default defineConfig(async () => ({
       adapter: adapter(),
       // 用網址 # 後面那段決定頁面：Tauri 只提供 index.html，個案頁這類帶編號的網址才不會找不到檔案
       router: { type: 'hash' }
-    })
+    }),
+    pdfAssets()
   ],
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`

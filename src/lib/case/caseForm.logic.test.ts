@@ -82,7 +82,7 @@ describe('送出前的整理', () => {
     const form = emptyForm('2026-12-21', ' 115001 ');
     form.name = ' 測試乙 ';
     form.text.phone = '';
-    form.text.attachment_1 = 'attachment:9/a.pdf';
+    form.text.family_genogram = 'attachment:9/a.pdf';
     form.recurr_day_of_week = 3;
     const args = toAddArgs(form);
     expect(args.clientId).toBe('115001');
@@ -95,15 +95,22 @@ describe('送出前的整理', () => {
     expect(args.recurrDayOfWeek).toBe(3);
     expect(args.isFlexibleTime).toBe(false);
     expect(args.isRecorded).toBe(false);
-    expect(args.attachment_1).toBeNull();
+    expect(args.familyGenogram).toBeNull();
   });
 
   it('編輯：沒有改的資料原樣送回，表單沒有的欄位保留原值', () => {
-    const original = makeCase({ gender: '其他', phone: '0900-000-000', created_at: 'x' } as never);
+    const original = makeCase({
+      gender: '其他',
+      phone: '0900-000-000',
+      attachment_2: 'attachment:4/同意書.pdf',
+      created_at: 'x'
+    } as never);
     const form = fromCase(original);
     const updated = toCase(form, original);
     expect(updated.gender).toBe('其他');
     expect(updated.phone).toBe('0900-000-000');
+    // 從 1.x 帶過來的附件欄位不在表單裡，不可清掉
+    expect(updated.attachment_2).toBe('attachment:4/同意書.pdf');
     expect(updated.recurr_day_of_week).toBe(6);
     expect(updated.is_flexible_time).toBe(0);
     expect((updated as unknown as { created_at: string }).created_at).toBe('x');
@@ -125,6 +132,16 @@ describe('草稿', () => {
     edited.text.phone = '0911';
     edited.recurr_day_of_week = 2;
     expect(parseDraft(serialize(edited), base)).toEqual(edited);
+  });
+
+  it('家庭圖只從草稿帶回「已移除」，不帶回可能已不存在的附件', () => {
+    const base = emptyForm('2026-12-21');
+    base.text.family_genogram = 'attachment:8/新.png';
+    const old = emptyForm('2026-12-21');
+    old.text.family_genogram = 'attachment:3/舊.png';
+    expect(parseDraft(serialize(old), base)?.text.family_genogram).toBe('attachment:8/新.png');
+    old.text.family_genogram = '';
+    expect(parseDraft(serialize(old), base)?.text.family_genogram).toBe('');
   });
 
   it('格式不對時回傳 null', () => {

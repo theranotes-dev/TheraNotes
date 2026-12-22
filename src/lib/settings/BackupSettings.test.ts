@@ -24,7 +24,7 @@ import BackupSettings from './BackupSettings.svelte';
 
 let stored: Settings;
 let summary: BackupSummary;
-let legacy: { path: string; count: number };
+let legacy: { path: string; count: number; syncDeletion: boolean };
 let fail: Record<string, unknown>;
 
 beforeEach(() => {
@@ -41,7 +41,7 @@ beforeEach(() => {
     last_failure: null
   };
   summary = { count: 7, totalBytes: 612 * 1024 * 1024, folderExists: true };
-  legacy = { path: 'D:\\TheraNotes\\attachments', count: 0 };
+  legacy = { path: 'D:\\TheraNotes\\attachments', count: 0, syncDeletion: false };
   fail = {};
   openDialog.mockReset();
   saveDialog.mockReset();
@@ -331,5 +331,21 @@ describe('舊版附件資料夾', () => {
       expect(toasts.map((toast) => toast.message)).toEqual(['已清除 38 個舊檔案'])
     );
     await waitFor(() => expect(screen.queryByText('舊版附件資料夾')).not.toBeInTheDocument());
+  });
+
+  it('「同步刪除舊檔案」預設關閉，存不了時回到原本的設定', async () => {
+    legacy.count = 38;
+    await open();
+    const sync = await screen.findByRole('checkbox', { name: '同步刪除舊檔案' });
+    expect(sync).not.toBeChecked();
+    expect(sync).toHaveAccessibleDescription('刪除附件或個案時，一併刪除舊資料夾內的原檔。');
+    await fireEvent.click(sync);
+    expect(invoke).toHaveBeenCalledWith('set_legacy_sync_deletion', { enabled: true });
+    expect(sync).toBeChecked();
+
+    fail.set_legacy_sync_deletion = '資料庫忙碌中';
+    await fireEvent.click(sync);
+    expect(await screen.findByRole('alert')).toHaveTextContent('資料庫忙碌中');
+    expect(sync).toBeChecked();
   });
 });

@@ -116,6 +116,13 @@ fn file_names_are_made_safe() {
     assert_eq!(attachments::safe_file_name(".."), "attachment");
     assert_eq!(attachments::safe_file_name("  "), "attachment");
     assert_eq!(attachments::safe_file_name("a.txt. "), "a.txt");
+
+    // 太長時縮短主檔名，副檔名留著才知道是什麼檔案
+    let long = attachments::safe_file_name(&format!("{}.pdf", "長".repeat(300)));
+    assert_eq!(long.chars().count(), 200);
+    assert!(long.ends_with("長.pdf"));
+    let odd = attachments::safe_file_name(&format!("a.{}", "b".repeat(300)));
+    assert_eq!(odd.chars().count(), 200);
 }
 
 #[test]
@@ -133,8 +140,13 @@ fn an_attachment_can_be_stored_read_listed_and_deleted() {
     assert_eq!(attachments::read_all(&conn, id).unwrap(), content);
     assert_eq!(attachments::list(&conn, case_id, None).unwrap(), vec![info]);
 
-    assert!(attachments::delete(&conn, id).unwrap());
-    assert!(!attachments::delete(&conn, id).unwrap());
+    let reference = attachments::make_ref(id, "筆記.txt");
+    let nowhere = Path::new("不使用");
+    attachments::remove(&conn, nowhere, case_id, &reference).unwrap();
+    assert!(matches!(
+        attachments::remove(&conn, nowhere, case_id, &reference),
+        Err(AttachmentError::NotFound)
+    ));
     assert!(attachments::info(&conn, id).unwrap().is_none());
 }
 
@@ -181,16 +193,400 @@ fn attachments_can_belong_to_a_session_and_survive_its_deletion() {
     assert_eq!(attachments::list(&conn, case_id, None).unwrap().len(), 3);
 }
 
+fn add_session(conn: &Connection, case_id: i64) -> i64 {
+    conn.execute(
+        "INSERT INTO sessions (case_id, session_date) VALUES (?1, '2026-01-01')",
+        [case_id],
+    )
+    .unwrap();
+    conn.last_insert_rowid()
+}
+
+#[test]
+fn an_attachment_can_only_move_to_a_session_of_the_same_client() {
+    let conn = database();
+    let case_id = add_case(&conn, "測試甲");
+    let other = add_case(&conn, "測試乙");
+    let own = add_session(&conn, case_id);
+    let foreign = add_session(&conn, other);
+    let id = attachments::add_bytes(&conn, on_case(case_id, "a.png"), b"a").unwrap();
+    let owner = || attachments::info(&conn, id).unwrap().unwrap().session_id;
+
+    attachments::assign_session(&conn, id, Some(own)).unwrap();
+    assert_eq!(owner(), Some(own));
+    assert!(matches!(
+        attachments::assign_session(&conn, id, Some(foreign)),
+        Err(AttachmentError::NotFound)
+    ));
+    assert_eq!(owner(), Some(own));
+    attachments::assign_session(&conn, id, None).unwrap();
+    assert_eq!(owner(), None);
+    assert!(matches!(
+        attachments::assign_session(&conn, id + 100, None),
+        Err(AttachmentError::NotFound)
+    ));
+}
+
+#[test]
+fn removing_an_attachment_clears_only_the_fields_that_point_to_it() {
+    let conn = database();
+    let case_id = add_case(&conn, "測試甲");
+    let other = add_case(&conn, "測試乙");
+    let nowhere = Path::new("不使用");
+    let first = attachments::add_bytes(&conn, on_case(case_id, "家庭圖.png"), b"a").unwrap();
+    // 編號 1 與 1x 的開頭相同，不可一起清掉
+    let mut last = first;
+    while !last.to_string().starts_with(&first.to_string()) || last == first {
+        last = attachments::add_bytes(&conn, on_case(case_id, "b.pdf"), b"b").unwrap();
+    }
+    let reference = attachments::make_ref(first, "家庭圖.png");
+    let kept = attachments::make_ref(last, "b.pdf");
+    // 欄位裡的檔名與資料表不同時仍要清空
+    set_slot(
+        &conn,
+        case_id,
+        "family_genogram",
+        &format!("attachment:{first}/舊檔名.png"),
+    );
+    set_slot(&conn, case_id, "attachment_1", &kept);
+
+    // 不可透過別的個案刪除
+    assert!(matches!(
+        attachments::remove(&conn, nowhere, other, &reference),
+        Err(AttachmentError::NotFound)
+    ));
+    assert!(attachments::info(&conn, first).unwrap().is_some());
+
+    attachments::remove(&conn, nowhere, case_id, &reference).unwrap();
+    assert!(attachments::info(&conn, first).unwrap().is_none());
+    assert_eq!(slot_value(&conn, case_id, "family_genogram"), None);
+    assert_eq!(slot_value(&conn, case_id, "attachment_1"), Some(kept));
+    assert!(attachments::info(&conn, last).unwrap().is_some());
+}
+
+#[test]
+fn the_list_shows_stored_attachments_then_files_that_never_moved_in() {
+    let conn = database();
+    let dir = tempfile::tempdir().unwrap();
+    let case_id = add_case(&conn, "測試甲");
+    let id = attachments::add_bytes(&conn, on_case(case_id, "同意書.pdf"), b"pdf").unwrap();
+    set_slot(
+        &conn,
+        case_id,
+        "attachment_1",
+        &attachments::make_ref(id, "同意書.pdf"),
+    );
+    let there = legacy_file(dir.path(), "測試甲", "舊圖.png", b"12345");
+    set_slot(&conn, case_id, "attachment_2", &there);
+    set_slot(
+        &conn,
+        case_id,
+        "attachment_3",
+        "attachments/測試甲/不見了.txt",
+    );
+
+    let listed = attachments::list_for_case(&conn, dir.path(), case_id).unwrap();
+    let names: Vec<&str> = listed
+        .iter()
+        .map(|entry| entry.file_name.as_str())
+        .collect();
+    assert_eq!(names, ["同意書.pdf", "舊圖.png", "不見了.txt"]);
+    assert_eq!(listed[0].id, Some(id));
+    assert!(listed[0].created_at.is_some());
+    assert_eq!((listed[1].id, listed[1].size), (None, Some(5)));
+    assert_eq!(listed[1].mime_type.as_deref(), Some("image/png"));
+    assert_eq!(listed[2].size, None);
+    assert_eq!(attachments::names_for_case(&conn, case_id).unwrap(), names);
+
+    // 刪除尚未移入的檔案：欄位清空，檔案也刪除；檔案早就不見時只清空欄位
+    attachments::remove(&conn, dir.path(), case_id, &there).unwrap();
+    assert!(!dir.path().join(&there).exists());
+    attachments::remove(&conn, dir.path(), case_id, "attachments/測試甲/不見了.txt").unwrap();
+    assert_eq!(
+        attachments::list_for_case(&conn, dir.path(), case_id)
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_file_shared_by_two_clients_is_kept_until_the_last_one_removes_it() {
+    let conn = database();
+    let dir = tempfile::tempdir().unwrap();
+    let first = add_case(&conn, "測試甲");
+    let second = add_case(&conn, "測試乙");
+    let shared = legacy_file(dir.path(), "共用", "a.pdf", b"a");
+    set_slot(&conn, first, "attachment_1", &shared);
+    set_slot(&conn, second, "attachment_1", &shared);
+
+    attachments::remove(&conn, dir.path(), first, &shared).unwrap();
+    assert!(dir.path().join(&shared).exists());
+    attachments::remove(&conn, dir.path(), second, &shared).unwrap();
+    assert!(!dir.path().join(&shared).exists());
+}
+
+/// 把舊版檔案掛在個案上並移入資料庫，回傳新的參照
+fn move_in(conn: &Connection, dir: &Path, case_id: i64, column: &str, path: &str) -> String {
+    set_slot(conn, case_id, column, path);
+    for slot in attachments::pending_legacy(conn).unwrap() {
+        attachments::import_legacy_slot(conn, dir, &slot).unwrap();
+    }
+    slot_value(conn, case_id, column).unwrap()
+}
+
+#[test]
+fn originals_left_by_1_x_are_not_touched_by_default() {
+    let conn = database();
+    let dir = tempfile::tempdir().unwrap();
+    let case_id = add_case(&conn, "測試甲");
+    let first = legacy_file(dir.path(), "測試甲", "a.pdf", b"a");
+    let second = legacy_file(dir.path(), "測試甲", "b.pdf", b"b");
+    let first_ref = move_in(&conn, dir.path(), case_id, "attachment_1", &first);
+    move_in(&conn, dir.path(), case_id, "attachment_2", &second);
+
+    // 畫面不提原檔，刪除附件或個案時也只刪資料庫裡的
+    let listed = attachments::list_for_case(&conn, dir.path(), case_id).unwrap();
+    assert_eq!(listed.len(), 2);
+    assert!(listed.iter().all(|entry| !entry.original));
+    attachments::remove(&conn, dir.path(), case_id, &first_ref).unwrap();
+    assert_eq!(
+        attachments::delete_for_case(&conn, dir.path(), case_id).unwrap(),
+        1
+    );
+    assert_eq!(fs::read(dir.path().join(&first)).unwrap(), b"a");
+    assert_eq!(fs::read(dir.path().join(&second)).unwrap(), b"b");
+}
+
+#[test]
+fn the_choice_to_delete_originals_can_be_turned_on_and_off() {
+    let conn = database();
+    assert!(!attachments::deletes_originals(&conn).unwrap());
+    attachments::set_deletes_originals(&conn, true).unwrap();
+    assert!(attachments::deletes_originals(&conn).unwrap());
+    attachments::set_deletes_originals(&conn, false).unwrap();
+    assert!(!attachments::deletes_originals(&conn).unwrap());
+}
+
+#[test]
+fn originals_left_by_1_x_are_removed_with_the_attachment_when_chosen() {
+    let conn = database();
+    attachments::set_deletes_originals(&conn, true).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let first = add_case(&conn, "測試甲");
+    let second = add_case(&conn, "測試乙");
+    let own = legacy_file(dir.path(), "測試甲", "a.pdf", b"a");
+    let changed = legacy_file(dir.path(), "測試甲", "b.pdf", b"b");
+    let shared = legacy_file(dir.path(), "共用", "c.pdf", b"c");
+    let own_ref = move_in(&conn, dir.path(), first, "attachment_1", &own);
+    let changed_ref = move_in(&conn, dir.path(), first, "attachment_2", &changed);
+    let shared_first = move_in(&conn, dir.path(), first, "attachment_3", &shared);
+    let shared_second = move_in(&conn, dir.path(), second, "attachment_1", &shared);
+
+    // 清單標出會一併刪除原檔的附件；與其他個案共用的不會刪，所以不標
+    let listed = attachments::list_for_case(&conn, dir.path(), first).unwrap();
+    let originals: Vec<bool> = listed.iter().map(|entry| entry.original).collect();
+    assert_eq!(originals, [true, true, false]);
+
+    attachments::remove(&conn, dir.path(), first, &own_ref).unwrap();
+    assert!(!dir.path().join(&own).exists());
+
+    // 移入後被改過的檔案不是原檔，不刪
+    fs::write(dir.path().join(&changed), b"changed").unwrap();
+    attachments::remove(&conn, dir.path(), first, &changed_ref).unwrap();
+    assert!(dir.path().join(&changed).exists());
+
+    // 其他個案的附件也來自同一個檔案時，最後一份刪除時才刪
+    attachments::remove(&conn, dir.path(), first, &shared_first).unwrap();
+    assert!(dir.path().join(&shared).exists());
+    attachments::remove(&conn, dir.path(), second, &shared_second).unwrap();
+    assert!(!dir.path().join(&shared).exists());
+    assert!(!dir.path().join("attachments/共用").exists());
+}
+
+#[test]
+fn an_attachment_of_another_client_is_not_removed() {
+    let conn = database();
+    let dir = tempfile::tempdir().unwrap();
+    let first = add_case(&conn, "測試甲");
+    let second = add_case(&conn, "測試乙");
+    let path = legacy_file(dir.path(), "測試甲", "a.pdf", b"a");
+    let reference = move_in(&conn, dir.path(), first, "attachment_1", &path);
+
+    assert!(matches!(
+        attachments::remove(&conn, dir.path(), second, &reference),
+        Err(AttachmentError::NotFound)
+    ));
+    assert!(dir.path().join(&path).exists());
+    assert_eq!(slot_value(&conn, first, "attachment_1"), Some(reference));
+}
+
+#[test]
+fn deleting_a_case_also_removes_its_files_left_by_1_x_when_chosen() {
+    let conn = database();
+    attachments::set_deletes_originals(&conn, true).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let first = add_case(&conn, "測試甲");
+    let second = add_case(&conn, "測試乙");
+    let imported = legacy_file(dir.path(), "測試甲", "a.pdf", b"a");
+    let waiting = legacy_file(dir.path(), "測試甲", "b.pdf", b"b");
+    let shared = legacy_file(dir.path(), "共用", "c.pdf", b"c");
+    let other = legacy_file(dir.path(), "測試乙", "d.pdf", b"d");
+    move_in(&conn, dir.path(), first, "attachment_1", &imported);
+    move_in(&conn, dir.path(), first, "attachment_3", &shared);
+    // 還沒移入的
+    set_slot(&conn, first, "attachment_2", &waiting);
+    set_slot(&conn, second, "attachment_1", &other);
+    set_slot(&conn, second, "attachment_2", &shared);
+
+    assert_eq!(
+        attachments::delete_for_case(&conn, dir.path(), first).unwrap(),
+        2
+    );
+    assert!(!dir.path().join("attachments/測試甲").exists());
+    assert!(dir.path().join(&shared).exists());
+    assert!(dir.path().join(&other).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_blocked_file_keeps_every_file_and_the_database_unchanged() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let conn = database();
+    let dir = tempfile::tempdir().unwrap();
+    let case_id = add_case(&conn, "測試甲");
+    let first = legacy_file(dir.path(), "測試甲", "a.pdf", b"a");
+    let blocked = legacy_file(dir.path(), "測試甲/鎖住", "b.pdf", b"b");
+    set_slot(&conn, case_id, "attachment_1", &first);
+    set_slot(&conn, case_id, "attachment_2", &blocked);
+    let folder = dir.path().join("attachments/測試甲/鎖住");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+    // 以系統管理員執行測試時權限沒有作用，擋不住就不必驗
+    let effective = fs::write(folder.join("probe"), b"").is_err();
+
+    let result = attachments::delete_for_case(&conn, dir.path(), case_id);
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    if effective {
+        assert_eq!(result.unwrap_err().code(), "ATTACHMENT_ACCESS");
+        assert!(dir.path().join(&first).exists());
+        assert!(dir.path().join(&blocked).exists());
+        assert_eq!(slot_value(&conn, case_id, "attachment_1"), Some(first));
+    }
+}
+
+#[test]
+fn a_file_is_read_with_its_name_before_it_is_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("報告.pdf");
+    fs::write(&path, b"pdf").unwrap();
+    assert_eq!(
+        attachments::read_upload(&path).unwrap(),
+        ("報告.pdf".to_string(), b"pdf".to_vec())
+    );
+
+    let large = dir.path().join("大.pdf");
+    fs::File::create(&large)
+        .unwrap()
+        .set_len(attachments::MAX_UPLOAD_BYTES + 1)
+        .unwrap();
+    assert!(matches!(
+        attachments::read_upload(&large),
+        Err(AttachmentError::TooLarge { .. })
+    ));
+    assert!(matches!(
+        attachments::read_upload(&dir.path().join("沒有.pdf")),
+        Err(AttachmentError::NotFound)
+    ));
+    // 資料夾的名稱看起來像檔案
+    fs::create_dir(dir.path().join("資料夾.pdf")).unwrap();
+    assert!(attachments::read_upload(&dir.path().join("資料夾.pdf")).is_err());
+    assert!(matches!(
+        attachments::read_upload(&dir.path().join("程式.exe")),
+        Err(AttachmentError::UnsupportedType)
+    ));
+}
+
+#[test]
+fn blocked_files_have_their_own_code() {
+    let error = AttachmentError::Io(std::io::ErrorKind::PermissionDenied.into());
+    assert_eq!(error.code(), "ATTACHMENT_ACCESS");
+}
+
+#[test]
+fn only_known_types_can_be_added() {
+    for name in ["a.JPG", "b.webp", "c.pdf", "d.txt", "e.doc", "f.docx"] {
+        assert!(attachments::check_type(name).is_ok(), "{name}");
+    }
+    for name in ["a.exe", "b.html", "沒有副檔名", ".pdf", "c.pdf.lnk"] {
+        assert!(
+            matches!(
+                attachments::check_type(name),
+                Err(AttachmentError::UnsupportedType)
+            ),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn saving_a_copy_replaces_the_target_only_when_complete() {
+    let conn = database();
+    let dir = tempfile::tempdir().unwrap();
+    let case_id = add_case(&conn, "測試甲");
+    let id = attachments::add_bytes(&conn, on_case(case_id, "a.txt"), b"new").unwrap();
+    let target = dir.path().join("a.txt");
+    fs::write(&target, "原本的").unwrap();
+    let files = || fs::read_dir(dir.path()).unwrap().count();
+
+    // 內容損壞時，原本同名的檔案不受影響，也不留下暫存檔
+    let bad = attachments::add_bytes(&conn, on_case(case_id, "b.txt"), b"bad").unwrap();
+    conn.execute("UPDATE attachments SET sha256 = 'x' WHERE id = ?1", [bad])
+        .unwrap();
+    let result = attachments::save_as(&target, |writer| attachments::write_to(&conn, bad, writer));
+    assert!(matches!(result, Err(AttachmentError::Corrupted)));
+    assert_eq!(fs::read_to_string(&target).unwrap(), "原本的");
+    assert_eq!(files(), 1);
+
+    attachments::save_as(&target, |writer| attachments::write_to(&conn, id, writer)).unwrap();
+    assert_eq!(fs::read_to_string(&target).unwrap(), "new");
+    assert_eq!(files(), 1);
+}
+
+#[test]
+fn files_taken_out_for_viewing_are_read_only_and_can_be_cleared() {
+    let conn = database();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("opened");
+    let case_id = add_case(&conn, "測試甲");
+    let id = attachments::add_bytes(&conn, on_case(case_id, "轉介單.docx"), b"word").unwrap();
+
+    let first = attachments::extract_read_only(&conn, id, &root.join("1")).unwrap();
+    let second = attachments::extract_read_only(&conn, id, &root.join("2")).unwrap();
+    assert_eq!(first.file_name().unwrap(), "轉介單.docx");
+    assert_eq!(fs::read(&second).unwrap(), b"word");
+    assert!(fs::metadata(&first).unwrap().permissions().readonly());
+
+    attachments::clear_extracted(&root);
+    assert!(!root.exists());
+    // 沒有東西可清時不出錯
+    attachments::clear_extracted(&root);
+}
+
 #[test]
 fn deleting_a_case_removes_only_its_attachments() {
     let conn = database();
+    let dir = tempfile::tempdir().unwrap();
     let first = add_case(&conn, "測試甲");
     let second = add_case(&conn, "測試乙");
     attachments::add_bytes(&conn, on_case(first, "a.txt"), b"a").unwrap();
     attachments::add_bytes(&conn, on_case(first, "b.txt"), b"b").unwrap();
     let kept = attachments::add_bytes(&conn, on_case(second, "c.txt"), b"c").unwrap();
 
-    assert_eq!(attachments::delete_for_case(&conn, first).unwrap(), 2);
+    assert_eq!(
+        attachments::delete_for_case(&conn, dir.path(), first).unwrap(),
+        2
+    );
     assert!(attachments::info(&conn, kept).unwrap().is_some());
 }
 

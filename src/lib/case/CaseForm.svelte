@@ -2,14 +2,13 @@
   新增與編輯個案（畫布 A7、A41）。
   左邊是欄位分類，右邊是各分類的欄位，下方固定一列顯示草稿狀態與儲存按鈕。
   只顯示設定的表單欄位頁中啟用的欄位；沒有顯示的欄位保留原值。
-  附件欄位暫時沿用 1.x 的上傳元件，新的附件畫面在 #74。
+  附件在個案頁的附件分頁加入；表單裡只有家庭圖是檔案，儲存時才存入。
 -->
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { resolve } from '$app/paths';
   import { onDestroy, onMount, tick } from 'svelte';
   import { scrollBehavior } from '#lib/appearance/display.svelte.ts';
-  import AttachmentUploader, { type PendingFile } from '#lib/components/AttachmentUploader.svelte';
   import DateField from '#lib/ui/DateField.svelte';
   import { firstInvalidDate } from '#lib/ui/dateGrid.ts';
   import { createDraft, type Draft } from '#lib/drafts.ts';
@@ -23,6 +22,8 @@
   import Button from '#lib/ui/Button.svelte';
   import Loader from '#lib/ui/Loader.svelte';
   import { showToast } from '#lib/ui/toast.svelte.ts';
+  import AttachmentField from './AttachmentField.svelte';
+  import { addAttachment, attachmentErrorText, type NewFile } from './attachments.ts';
   import {
     clientIdTaken,
     controlOf,
@@ -49,7 +50,7 @@
   let others = $state<Case[]>([]);
   let visibility = $state<Record<string, boolean>>({});
   let form = $state<CaseFormValues>(emptyForm(toYmd(new Date())));
-  let pending = $state<Record<string, PendingFile | null>>(
+  let pending = $state<Record<string, NewFile | null>>(
     Object.fromEntries(FILE_SLOTS.map((slot) => [slot, null]))
   );
   let initial = '';
@@ -212,21 +213,6 @@
     return !next.client_id && !next.name;
   }
 
-  async function upload(file: PendingFile, id: number, slot?: string): Promise<string> {
-    if (file.type === 'file' && file.filePath) {
-      return invoke<string>('upload_attachment', { filePath: file.filePath, caseId: id, slot });
-    }
-    if (file.type === 'paste' && file.fileData && file.fileName) {
-      return invoke<string>('upload_pasted_image', {
-        imageData: file.fileData,
-        fileName: file.fileName,
-        caseId: id,
-        slot
-      });
-    }
-    throw new Error(t('caseForm.failed'));
-  }
-
   async function save() {
     if (!ready || saving) return;
     saveError = '';
@@ -250,7 +236,11 @@
         for (const slot of FILE_SLOTS) {
           const file = pending[slot];
           if (!file) continue;
-          form.text[slot] = await upload(file, savedId);
+          try {
+            form.text[slot] = await addAttachment(file, savedId);
+          } catch (error) {
+            throw `${labelOf(slot)}：${attachmentErrorText(error)}`;
+          }
           pending[slot] = null;
         }
         await invoke('update_case', { caseData: toCase(form, original) });
@@ -263,9 +253,9 @@
           const file = pending[slot];
           if (!file) continue;
           try {
-            await upload(file, savedId, slot);
+            await addAttachment(file, savedId, slot);
           } catch (error) {
-            failedUploads.push(`${labelOf(slot)}（${error}）`);
+            failedUploads.push(`${labelOf(slot)}（${attachmentErrorText(error)}）`);
           }
         }
       }
@@ -479,12 +469,11 @@
                     </div>
                   {:else if control === 'file'}
                     <div class="full">
-                      <AttachmentUploader
-                        caseName={form.name}
-                        fieldLabel={labelOf(field)}
-                        bind:currentPath={form.text[field]}
-                        bind:pendingUpload={pending[field]}
-                        onDeleteSuccess={() => (form.text[field] = '')}
+                      <AttachmentField
+                        id={fieldId}
+                        label={labelOf(field)}
+                        bind:value={form.text[field]}
+                        bind:pending={pending[field]}
                       />
                     </div>
                   {:else if control === 'date'}
@@ -542,7 +531,11 @@
       {:else if original ? dirty || hasPending : draftSaved}
         <span class="cp-row cp-cap status" role="status">
           <span class="dot"></span>
-          {t(original ? 'caseForm.unsaved' : 'caseForm.draftSaved')}
+          {#if original}
+            {t('caseForm.unsaved')}
+          {:else}
+            {t(hasPending ? 'caseForm.draftSaved.withoutFile' : 'caseForm.draftSaved')}
+          {/if}
         </span>
       {/if}
       <span class="cp-sp"></span>

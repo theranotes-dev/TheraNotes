@@ -61,7 +61,8 @@
   let clearing = $state(false);
   let exporting = $state(false);
   let exportFailed = $state('');
-  let legacy = $state<{ path: string; count: number } | null>(null);
+  type LegacyFolder = { path: string; count: number; syncDeletion: boolean };
+  let legacy = $state<LegacyFolder | null>(null);
 
   onMount(() => {
     void load();
@@ -103,9 +104,22 @@
 
   async function loadLegacy() {
     try {
-      legacy = await invoke<{ path: string; count: number }>('legacy_attachment_folder');
+      legacy = await invoke<LegacyFolder>('legacy_attachment_folder');
     } catch (error) {
       console.error('讀取舊版附件資料夾失敗:', error);
+    }
+  }
+
+  async function toggleSync(input: HTMLInputElement) {
+    const enabled = input.checked;
+    failed = '';
+    try {
+      await invoke('set_legacy_sync_deletion', { enabled });
+      if (legacy) legacy.syncDeletion = enabled;
+    } catch (error) {
+      console.error('儲存舊版附件設定失敗:', error);
+      failed = String(error);
+      input.checked = legacy?.syncDeletion ?? false;
     }
   }
 
@@ -331,13 +345,26 @@
 
   {#if legacy && legacy.count > 0}
     <SettingsPane title={t('settings.backup.legacy')}>
-      <div class="cp-row wrap">
+      <div class="cp-row wrap set-row">
         <div class="cp-col text">
           <span class="cp-mono path">{legacy.path}</span>
           <span class="cp-cap">{plural('settings.backup.legacy.help', legacy.count)}</span>
         </div>
         <Button onclick={() => (clearing = true)}>{t('settings.backup.legacy.clear')}</Button>
       </div>
+      <label class="tn-check tn-switch set-row switch">
+        <span class="cp-col">
+          <span>{t('settings.backup.legacy.sync')}</span>
+          <span class="cp-cap" id="sync-{uid}">{t('settings.backup.legacy.sync.help')}</span>
+        </span>
+        <input
+          type="checkbox"
+          checked={legacy.syncDeletion}
+          aria-label={t('settings.backup.legacy.sync')}
+          aria-describedby="sync-{uid}"
+          onchange={(event) => void toggleSync(event.currentTarget)}
+        />
+      </label>
     </SettingsPane>
   {/if}
 </div>

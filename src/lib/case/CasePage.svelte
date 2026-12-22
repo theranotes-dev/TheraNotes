@@ -1,7 +1,7 @@
 <!--
   個案頁（畫布 A1 右側、A10、A11、A36）：姓名與狀態、四個分頁（諮商紀錄、基本資料、臨床資訊、附件）。
   紀錄在第一個分頁，不必捲過所有資料才看得到；寫紀錄在另一頁（RecordEditor），可以對照上次紀錄。
-  編輯資料暫時沿用 1.x 的表單（#69 換新），附件的新增與預覽在 #74。
+  附件分頁在 AttachmentsTab，開啟附件（預覽或以外部程式開啟）由 AttachmentViewer 負責。
 -->
 <script lang="ts">
   import './case.css';
@@ -34,6 +34,9 @@
   import Dialog from '#lib/ui/Dialog.svelte';
   import Loader from '#lib/ui/Loader.svelte';
   import { showToast } from '#lib/ui/toast.svelte.ts';
+  import { deleteErrorText, findByReference, type Attachment } from './attachments.ts';
+  import AttachmentsTab from './AttachmentsTab.svelte';
+  import AttachmentViewer from './AttachmentViewer.svelte';
   import CaseSummary from './CaseSummary.svelte';
   import GroupPicker from './GroupPicker.svelte';
   import {
@@ -42,25 +45,27 @@
     CLINICAL_MAIN,
     CLINICAL_SIDE,
     fieldLabel,
-    fileCount,
-    fileName,
     hasValue,
     isVisible,
     newestFirst,
     scheduleText,
     sessionStamp,
     type CaseTab,
-    type Panel,
-    visibleFileFields
+    type Panel
   } from './caseView.ts';
   import DeleteCaseDialog from './DeleteCaseDialog.svelte';
   import FieldPanel from './FieldPanel.svelte';
   import RecordList from './RecordList.svelte';
+  import { forgetUploads, uploadsOf } from './uploads.svelte.ts';
 
   let { caseId }: { caseId: number } = $props();
 
   let item = $state<Case | null>(null);
   let sessions = $state<Session[]>([]);
+  let attachments = $state.raw<Attachment[]>([]);
+  // 正在開啟的附件，與開啟失敗的原因
+  let viewing = $state.raw<Attachment | null>(null);
+  let fileFailed = $state('');
   let visibility = $state<Record<string, boolean> | null>(null);
   let next = $state<Occurrence | null>(null);
   let failed = $state('');
@@ -83,12 +88,12 @@
   let exporting = $state(false);
   let deletingCase = $state(false);
   let deleteBusy = $state(false);
+  let deleteFailed = $state('');
   let recordToDelete = $state<Session | null>(null);
   let deleteRecordOpen = $state(false);
   let now = $state(new Date());
 
   let ordered = $derived(newestFirst(sessions));
-  let files = $derived(item ? fileCount(item) : 0);
   const titleOf = (session: Session) => session.title?.trim() || t('case.records.untitled');
   const risk = $derived(
     item && (item.risk_level === '中' || item.risk_level === '高') ? item.risk_level : null
@@ -126,12 +131,14 @@
 
   async function load() {
     try {
-      const [details, list] = await Promise.all([
+      const [details, list, files] = await Promise.all([
         invoke<Case>('get_case_details', { id: caseId }),
-        invoke<Session[]>('list_sessions', { caseId })
+        invoke<Session[]>('list_sessions', { caseId }),
+        invoke<Attachment[]>('list_case_attachments', { caseId })
       ]);
       item = details;
       sessions = list;
+      attachments = files;
       failed = '';
       void loadNext(details);
       void recordRecent(caseId);
@@ -141,9 +148,26 @@
     }
   }
 
+  /** 附件有變動後重新讀取；刪除的若是家庭圖，個案的欄位也已清空 */
+  async function reloadFiles() {
+    try {
+      const [details, files] = await Promise.all([
+        invoke<Case>('get_case_details', { id: caseId }),
+        invoke<Attachment[]>('list_case_attachments', { caseId })
+      ]);
+      item = details;
+      attachments = files;
+    } catch (error) {
+      console.error('讀取附件失敗:', error);
+      fileFailed = String(error);
+    }
+  }
+
   onMount(() => {
     void loadVisibility();
     void load();
+    // 加入附件途中切到其他分頁時，清單與數量仍要更新
+    return uploadsOf(caseId).watch(reloadFiles);
   });
 
   /** 「今天 14:00」「週四 19:00」或「12 月 28 日 14:00」 */
@@ -178,15 +202,14 @@
     return parts.join('　·　');
   });
 
-  // 設定裡關閉的附件欄位不列出；兩種附件都關閉時沒有附件分頁
-  const fileFields = $derived(visibleFileFields(visibility));
-  const shownFiles = $derived(item ? fileFields.filter((field) => hasValue(item!, field)) : []);
+  // 設定的表單欄位關閉「附件」時沒有附件分頁
+  const showFiles = $derived(visibility?.attachments !== false);
   const showStatus = $derived(!!item?.case_status && isVisible('case_status', visibility));
-  const tabs = $derived(CASE_TABS.filter((id) => id !== 'files' || fileFields.length > 0));
+  const tabs = $derived(CASE_TABS.filter((id) => id !== 'files' || showFiles));
 
   function tabLabel(id: CaseTab): string {
     const label = t(`case.tab.${id}` as MessageKey);
-    const count = id === 'records' ? sessions.length : id === 'files' ? shownFiles.length : 0;
+    const count = id === 'records' ? sessions.length : id === 'files' ? attachments.length : 0;
     return count > 0 ? t('case.tab.count', { label, count }) : label;
   }
 
@@ -208,13 +231,12 @@
     );
   }
 
-  async function openFile(path: string) {
-    try {
-      await invoke('open_attachment', { relativePath: path });
-    } catch (error) {
-      console.error('開啟附件失敗:', error);
-      showToast(`${t('case.files.failed')}：${error}`);
-    }
+  /** 開啟個案欄位（家庭圖）指向的附件 */
+  function openFile(reference: string) {
+    fileFailed = '';
+    const found = findByReference(attachments, reference);
+    if (found && found.size !== null) viewing = found;
+    else fileFailed = t('files.error.notFound');
   }
 
   function askDeleteRecord(session: Session) {
@@ -229,6 +251,8 @@
       await invoke('delete_session', { id: session.id });
       deleteRecordOpen = false;
       sessions = sessions.filter((entry) => entry.id !== session.id);
+      // 屬於這次紀錄的附件改為屬於個案
+      if (attachments.some((entry) => entry.sessionId === session.id)) void reloadFiles();
       showToast(t('deleteRecord.done'));
       notifyCasesChanged();
     } catch (error) {
@@ -239,9 +263,12 @@
   }
 
   async function deleteCase() {
+    const id = caseId;
     deleteBusy = true;
+    deleteFailed = '';
     try {
-      await invoke('delete_case', { id: caseId });
+      await invoke('delete_case', { id });
+      forgetUploads(id);
       deletingCase = false;
       showToast(t('deleteCase.done'));
       notifyCasesChanged();
@@ -249,8 +276,7 @@
       void goToCases({ replaceState: true });
     } catch (error) {
       console.error('刪除個案失敗:', error);
-      deletingCase = false;
-      showToast(`${t('deleteCase.failed')}：${error}`);
+      deleteFailed = deleteErrorText(error);
     } finally {
       deleteBusy = false;
     }
@@ -428,6 +454,11 @@
       id="case-panel-{tab}"
       aria-labelledby="case-tab-{tab}"
     >
+      {#if fileFailed}
+        <Alert tone="danger" title={t('case.files.failed')} onclose={() => (fileFailed = '')}>
+          {fileFailed}
+        </Alert>
+      {/if}
       {#if tab === 'records'}
         <div class="records">
           <div class="cp-col list">
@@ -486,7 +517,7 @@
           <div class="cp-col">
             <b>{t('case.delete.title')}</b>
             <span class="cp-cap">
-              {t('case.delete.body', { records: sessions.length, files })}
+              {t('case.delete.body', { records: sessions.length, files: attachments.length })}
             </span>
           </div>
           <span class="cp-sp"></span>
@@ -516,39 +547,19 @@
         {:else}
           <p class="cp-cap">{t('case.clinical.empty')}</p>
         {/if}
-      {:else if shownFiles.length === 0}
-        <div class="cp-pane cp-col empty">
-          <h2 class="cp-t3">{t('case.files.empty')}</h2>
-          <p class="cp-cap">{t('case.files.emptyBody')}</p>
-        </div>
       {:else}
-        <section class="cp-pane cp-col">
-          {#each shownFiles as field, index (field)}
-            {@const path = String(item[field])}
-            <div class="cp-row file-row" class:first={index === 0}>
-              <span class="file-icon">
-                <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10.5a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5zM14 3.5v4h4"
-                  />
-                </svg>
-              </span>
-              <div class="cp-col cp-sp">
-                <b>{fileName(path)}</b>
-                <span class="cp-cap">{fieldLabel(field)}</span>
-              </div>
-              <button
-                type="button"
-                class="cp-link"
-                aria-label={t('case.files.viewLabel', { name: fileName(path) })}
-                onclick={() => void openFile(path)}
-              >
-                {t('case.files.view')}
-              </button>
-            </div>
-          {/each}
-        </section>
-        <p class="cp-cap">{t('case.files.emptyBody')}</p>
+        <AttachmentsTab
+          {caseId}
+          caseName={item.name}
+          items={attachments}
+          sessions={ordered}
+          genogram={item.family_genogram}
+          onopen={(file) => {
+            fileFailed = '';
+            viewing = file;
+          }}
+          onchanged={reloadFiles}
+        />
       {/if}
     </div>
   {/if}
@@ -560,8 +571,10 @@
     name={item.name}
     clientId={item.client_id}
     records={sessions.length}
-    {files}
+    files={attachments.length}
+    originals={attachments.some((file) => file.original)}
     busy={deleteBusy}
+    failed={deleteFailed}
     onexport={() => (exporting = true)}
     onconfirm={() => void deleteCase()}
   />
@@ -584,6 +597,13 @@
       </Button>
     {/snippet}
   </Dialog>
+
+  <AttachmentViewer
+    bind:item={viewing}
+    caseName={item.name}
+    {sessions}
+    onfailed={(text) => (fileFailed = text)}
+  />
 
   <GroupPicker bind:open={pickingGroups} {caseId} name={item.name} />
 
@@ -729,8 +749,7 @@
     border: 1px solid var(--line);
     border-radius: var(--radius-lg);
   }
-  .danger-row b,
-  .file-row b {
+  .danger-row b {
     font-size: 14px;
   }
   .clinical {
@@ -746,16 +765,6 @@
   .side-col {
     flex: 2 1 280px;
     gap: 14px;
-  }
-  .file-row {
-    padding: 12px 16px;
-    border-top: 1px solid var(--line);
-  }
-  .file-row.first {
-    border-top: 0;
-  }
-  .file-icon {
-    color: var(--ink-muted);
   }
   .confirm {
     gap: 12px;

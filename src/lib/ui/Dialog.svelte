@@ -12,7 +12,7 @@
     </Dialog>
 -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { onDestroy, type Snippet } from 'svelte';
 
   type Props = {
     open?: boolean;
@@ -22,6 +22,8 @@
     role?: 'dialog' | 'alertdialog';
     /** 寬度（px），畫布的對話框多為 440 */
     width?: number;
+    /** 不要對話框的內距與標題，內容自己安排版面（例如附件預覽）；名稱用 label 給 */
+    bare?: boolean;
     /** 點對話框外的背景是否關閉；alertdialog 預設不關閉 */
     closeOnBackdrop?: boolean;
     /** false 時按 Esc 或點背景都不會關閉（進行中、或必須先完成的步驟） */
@@ -37,6 +39,7 @@
     label,
     role = 'dialog',
     width = 440,
+    bare = false,
     closeOnBackdrop,
     dismissible = true,
     onclose,
@@ -50,9 +53,19 @@
 
   let backdropCloses = $derived(dismissible && (closeOnBackdrop ?? role === 'dialog'));
 
+  // 開啟前的焦點。一般由瀏覽器在關閉時還原；外層直接移除開著的對話框（{#if} 變成 false）時
+  // 瀏覽器不會還原，要自己放回去，用鍵盤操作的人才不必從頭開始
+  let opener: Element | null = null;
+  onDestroy(() => {
+    if (open && opener instanceof HTMLElement && opener.isConnected) {
+      opener.focus({ preventScroll: true });
+    }
+  });
+
   $effect(() => {
     if (!dialog) return;
     if (open && !dialog.open) {
+      opener = document.activeElement;
       // 舊的 WebView 或測試環境沒有 showModal 時，至少把對話框顯示出來
       if (typeof dialog.showModal === 'function') dialog.showModal();
       else dialog.setAttribute('open', '');
@@ -90,7 +103,7 @@
 
 <dialog
   bind:this={dialog}
-  class="tn-dialog"
+  class={bare ? 'bare' : 'tn-dialog'}
   {role}
   aria-labelledby={title ? titleId : undefined}
   aria-label={title ? undefined : label}
@@ -101,7 +114,11 @@
   onclick={handleClick}
 >
   {#if title}<h3 id={titleId}>{title}</h3>{/if}
-  <div class="body">{@render children?.()}</div>
+  {#if bare}
+    {@render children?.()}
+  {:else}
+    <div class="body">{@render children?.()}</div>
+  {/if}
   {#if actions}
     <div class="tn-dialog-actions">{@render actions()}</div>
   {/if}
@@ -115,6 +132,14 @@
     max-height: calc(100vh - 32px);
     overflow: auto;
     box-sizing: border-box;
+  }
+  .bare {
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-md);
   }
   dialog::backdrop {
     /* 與畫布 A13、A46 的背景相同：品牌墨色 45% */

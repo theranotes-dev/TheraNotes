@@ -63,8 +63,8 @@ describe('設定「表單欄位」', () => {
       expect(group(name)).toBeInTheDocument();
     }
     expect(within(group('基本資訊')).getByText('4 / 6')).toBeInTheDocument();
-    expect(box('基本資訊', '個案編號（必填）')).toBeDisabled();
-    expect(box('基本資訊', '個案編號（必填）')).toBeChecked();
+    expect(box('基本資訊', '個案代號（必填）')).toBeDisabled();
+    expect(box('基本資訊', '個案代號（必填）')).toBeChecked();
     expect(box('基本資訊', '身分證字號')).not.toBeChecked();
     expect(box('晤談資訊', '固定時段')).toBeChecked();
     expect(box('其他資訊', '附件')).not.toBeChecked();
@@ -72,10 +72,12 @@ describe('設定「表單欄位」', () => {
 
   it('勾選後立即存入，整組欄位一起改', async () => {
     await open();
-    await fireEvent.click(box('其他資訊', '附件'));
-    await waitFor(() => expect(stored.show_attachment_3).toBe(true));
-    expect(stored.show_attachment_1).toBe(true);
+    await fireEvent.click(box('晤談資訊', '固定時段'));
+    await waitFor(() => expect(stored.show_recurr_start_time).toBe(false));
+    expect(stored.show_recurr_day_of_week).toBe(false);
     expect(stored.show_gender).toBe(true);
+    await fireEvent.click(box('其他資訊', '附件'));
+    await waitFor(() => expect(stored.show_attachments).toBe(true));
     expect(within(group('其他資訊')).getByText('2 / 4')).toBeInTheDocument();
   });
 
