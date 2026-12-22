@@ -493,16 +493,17 @@ pub struct Entry {
     /// 檔案大小；舊版附件的檔案不見時沒有
     pub size: Option<u64>,
     pub created_at: Option<String>,
-    /// 從 1.x 移入後，未加密的原檔仍留在舊版附件資料夾
+    /// 刪除時會一併刪除留在舊版附件資料夾的原檔（開啟「同步刪除舊檔案」時才有）
     pub original: bool,
 }
 
 /// 個案的所有附件。資料庫裡的在前；個案欄位若還留著舊版路徑（移入失敗或檔案不見），接在後面。
 pub fn list_for_case(conn: &Connection, db_dir: &Path, case_id: i64) -> Result<Vec<Entry>> {
     let stored = list(conn, case_id, None)?;
+    let sync = deletes_originals(conn)?;
     let originals: Vec<bool> = stored
         .iter()
-        .map(|info| has_own_original(conn, db_dir, info))
+        .map(|info| Ok(sync && has_own_original(conn, db_dir, info)?))
         .collect::<Result<_>>()?;
     let mut entries: Vec<Entry> = stored
         .into_iter()
@@ -703,7 +704,7 @@ pub fn read_all(conn: &Connection, id: i64) -> Result<Vec<u8>> {
 
 /// 刪除附件，並清空指向它的個案欄位（家庭圖，或從 1.x 帶過來的附件欄位）。
 /// `reference` 也可以是尚未移入的舊版路徑，這時清空欄位並刪除那個檔案。
-/// 從 1.x 移入、原檔還留在磁碟上的，原檔一併刪除，不留下未加密的內容。
+/// 從 1.x 移入、原檔還留在磁碟上的，只有開啟「同步刪除舊檔案」時才一併刪除原檔。
 pub fn remove(conn: &Connection, db_dir: &Path, case_id: i64, reference: &str) -> Result<()> {
     let transaction = conn.unchecked_transaction()?;
     if is_ref(reference) {
@@ -724,7 +725,11 @@ pub fn remove(conn: &Connection, db_dir: &Path, case_id: i64, reference: &str) -
             )?;
         }
         // 刪不掉原檔時整件事取消，附件仍在，可以再試一次
-        let original = unchanged_original(db_dir, &found)?;
+        let original = if deletes_originals(&transaction)? {
+            unchanged_original(db_dir, &found)?
+        } else {
+            None
+        };
         if let (Some(path), Some(source)) = (original, &found.source) {
             if !legacy_file_in_use(&transaction, source)? {
                 remove_legacy_files(db_dir, &[path])?;
@@ -781,15 +786,20 @@ pub fn assign_session(conn: &Connection, id: i64, session_id: Option<i64>) -> Re
 }
 
 /// 刪除個案時，連同它所有的附件一起刪除（程式沒有開外鍵，不能靠 ON DELETE CASCADE）。
-/// 只有這位個案用到、還留在舊版附件資料夾裡的檔案也刪除；刪不掉時回傳錯誤，資料庫維持原樣。
+///
+/// 已移入的附件，原檔只有開啟「同步刪除舊檔案」時才刪。還沒移入的附件只存在於舊版附件資料夾，
+/// 那個檔案就是附件本身，所以一併刪除。其他個案也在用的檔案都不刪。
+/// 刪不掉時回傳錯誤，資料庫維持原樣。
 pub fn delete_for_case(conn: &Connection, db_dir: &Path, case_id: i64) -> Result<usize> {
     let transaction = conn.unchecked_transaction()?;
     let mut candidates: Vec<(String, PathBuf)> = Vec::new();
-    for found in list(&transaction, case_id, None)? {
-        if let (Some(path), Some(source)) =
-            (unchanged_original(db_dir, &found)?, found.source.clone())
-        {
-            candidates.push((source, path));
+    if deletes_originals(&transaction)? {
+        for found in list(&transaction, case_id, None)? {
+            if let (Some(path), Some(source)) =
+                (unchanged_original(db_dir, &found)?, found.source.clone())
+            {
+                candidates.push((source, path));
+            }
         }
     }
     for source in legacy_paths(&transaction, case_id)? {
@@ -1101,6 +1111,22 @@ fn remove_legacy_files(db_dir: &Path, files: &[PathBuf]) -> Result<()> {
 
 /// 使用者選擇保留舊版原檔時記下的鍵
 pub const KEEP_LEGACY_ORIGINALS_KEY: &str = "legacy_attachments.keep_originals";
+
+/// 設定頁「同步刪除舊檔案」的鍵：刪除附件或個案時一併刪除原檔。
+/// 預設關閉：移入後，程式與留在磁碟上的原檔就不再有關聯，只刪除資料庫裡的附件
+const SYNC_LEGACY_DELETION_KEY: &str = "legacy_attachments.sync_deletion";
+
+pub fn deletes_originals(conn: &Connection) -> Result<bool> {
+    Ok(meta_get(conn, SYNC_LEGACY_DELETION_KEY)?.as_deref() == Some("1"))
+}
+
+pub fn set_deletes_originals(conn: &Connection, enabled: bool) -> Result<()> {
+    meta_set(
+        conn,
+        SYNC_LEGACY_DELETION_KEY,
+        if enabled { "1" } else { "0" },
+    )
+}
 
 pub fn meta_get(conn: &Connection, key: &str) -> Result<Option<String>> {
     Ok(conn

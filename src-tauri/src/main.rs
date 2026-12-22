@@ -4221,6 +4221,8 @@ fn delete_legacy_attachment_originals(
 struct LegacyAttachmentFolder {
     path: String,
     count: usize,
+    /// 刪除附件或個案時是否一併刪除原檔
+    sync_deletion: bool,
 }
 
 /// 設定頁用來決定是否顯示「舊版附件資料夾」，count 為 0 時不顯示。
@@ -4240,10 +4242,19 @@ fn legacy_attachment_folder(
             .to_string_lossy()
             .to_string(),
         count: originals.len(),
+        sync_deletion: attachments::deletes_originals(conn).map_err(|e| e.to_string())?,
     })
 }
 
-/// 使用者選擇保留舊版附件原檔：之後不再詢問
+/// 設定頁的「同步刪除舊檔案」
+#[tauri::command]
+fn set_legacy_sync_deletion(enabled: bool, db_conn: State<DbConnection>) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    attachments::set_deletes_originals(conn, enabled).map_err(|e| e.to_string())
+}
+
+/// 使用者選擇保留舊版附件原檔：之後不再詢問，刪除附件時也不更動原檔
 #[tauri::command]
 fn keep_legacy_attachment_originals(db_conn: State<DbConnection>) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
@@ -4406,7 +4417,8 @@ fn main() {
             delete_legacy_attachment_originals,
             keep_legacy_attachment_originals,
             backup_summary,
-            legacy_attachment_folder
+            legacy_attachment_folder,
+            set_legacy_sync_deletion
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

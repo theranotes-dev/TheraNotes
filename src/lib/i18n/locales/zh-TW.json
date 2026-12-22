@@ -763,5 +763,7 @@
   "files.error.access": "無法讀寫檔案。請確認檔案未於其他程式中開啟，且具有存取權限。",
   "files.field.removedLegacy": "原檔案仍保留於舊版附件資料夾。",
   "caseForm.draftSaved.withoutFile": "草稿已自動儲存，不含所選的檔案",
-  "files.error.originalBlocked": "無法刪除舊版附件資料夾中的原檔。請確認檔案未於其他程式中開啟，且具有存取權限。"
+  "files.error.originalBlocked": "無法刪除舊版附件資料夾中的原檔。請確認檔案未於其他程式中開啟，且具有存取權限。",
+  "settings.backup.legacy.sync": "同步刪除舊檔案",
+  "settings.backup.legacy.sync.help": "刪除附件或個案時，一併刪除舊資料夾內的原檔。"
 }

@@ -336,8 +336,42 @@ fn move_in(conn: &Connection, dir: &Path, case_id: i64, column: &str, path: &str
 }
 
 #[test]
-fn removing_an_attachment_also_removes_the_original_left_by_1_x() {
+fn originals_left_by_1_x_are_not_touched_by_default() {
     let conn = database();
+    let dir = tempfile::tempdir().unwrap();
+    let case_id = add_case(&conn, "測試甲");
+    let first = legacy_file(dir.path(), "測試甲", "a.pdf", b"a");
+    let second = legacy_file(dir.path(), "測試甲", "b.pdf", b"b");
+    let first_ref = move_in(&conn, dir.path(), case_id, "attachment_1", &first);
+    move_in(&conn, dir.path(), case_id, "attachment_2", &second);
+
+    // 畫面不提原檔，刪除附件或個案時也只刪資料庫裡的
+    let listed = attachments::list_for_case(&conn, dir.path(), case_id).unwrap();
+    assert_eq!(listed.len(), 2);
+    assert!(listed.iter().all(|entry| !entry.original));
+    attachments::remove(&conn, dir.path(), case_id, &first_ref).unwrap();
+    assert_eq!(
+        attachments::delete_for_case(&conn, dir.path(), case_id).unwrap(),
+        1
+    );
+    assert_eq!(fs::read(dir.path().join(&first)).unwrap(), b"a");
+    assert_eq!(fs::read(dir.path().join(&second)).unwrap(), b"b");
+}
+
+#[test]
+fn the_choice_to_delete_originals_can_be_turned_on_and_off() {
+    let conn = database();
+    assert!(!attachments::deletes_originals(&conn).unwrap());
+    attachments::set_deletes_originals(&conn, true).unwrap();
+    assert!(attachments::deletes_originals(&conn).unwrap());
+    attachments::set_deletes_originals(&conn, false).unwrap();
+    assert!(!attachments::deletes_originals(&conn).unwrap());
+}
+
+#[test]
+fn originals_left_by_1_x_are_removed_with_the_attachment_when_chosen() {
+    let conn = database();
+    attachments::set_deletes_originals(&conn, true).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let first = add_case(&conn, "測試甲");
     let second = add_case(&conn, "測試乙");
@@ -388,8 +422,9 @@ fn an_attachment_of_another_client_is_not_removed() {
 }
 
 #[test]
-fn deleting_a_case_also_removes_its_files_left_by_1_x() {
+fn deleting_a_case_also_removes_its_files_left_by_1_x_when_chosen() {
     let conn = database();
+    attachments::set_deletes_originals(&conn, true).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let first = add_case(&conn, "測試甲");
     let second = add_case(&conn, "測試乙");

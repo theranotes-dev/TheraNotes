@@ -27,7 +27,7 @@ _English summary at the end._
   - 加入檔案的進度放在分頁之外（`uploads.svelte.ts`，一位個案一份）。加入途中切換個案時，剩下的檔案仍存到原本的個案；切到同一位個案的其他分頁時，加入後清單與數量仍會更新（由 `CasePage` 登記重新讀取）。
   - 預覽的內容只經過記憶體，不寫到磁碟。其他類型取出成唯讀的暫存檔，交給系統預設的程式開啟，關閉程式與下次啟動時清除。
   - 讀取要加入的檔案、寫出另存的檔案時不佔用資料庫，檔案在很慢的磁碟時其他畫面仍可操作。
-  - 從 1.x 移入、原檔還留在磁碟上的附件，刪除附件或個案時原檔也刪除，並在確認的對話框說明。內容改過、或其他附件與個案還在用的原檔不刪。原檔被其他程式擋住時，資料庫與檔案都維持原狀，對話框留著並說明原因。
+  - 從 1.x 移入的附件，留在磁碟上的原檔與程式不再有關聯：刪除附件或個案時只刪資料庫裡的內容，原檔不動，對話框也不提。在設定頁「備份與加密」開啟「同步刪除舊檔案」（預設關閉，存在 `app_meta` 的 `legacy_attachments.sync_deletion`）後，原檔才一併刪除，並在確認的對話框說明；內容改過、或其他附件與個案還在用的原檔仍不刪。還沒移入的附件，磁碟上的檔案就是附件本身，刪除時一併刪除。原檔被其他程式擋住時，資料庫與檔案都維持原狀，對話框留著並說明原因。
 - PDF 用 pdf.js 顯示（`src/lib/pdf/`），第一次開啟 PDF 時才載入。它另外需要的字型、文字對照表與解碼器由 `vite-pdf-assets.js` 從 `node_modules` 複製到 `pdfjs/`。內容安全政策不允許 WebAssembly，所以只用純 JavaScript 的解碼器。
 - 個案清單（`ClientList`）由 `src/routes/cases/+layout.svelte` 放在個案頁左邊，`#/cases` 與 `#/cases/12` 都看得到；新增、編輯個案與撰寫紀錄時收起來。視窗寬度在 1180px 以下時一次只顯示一欄。搜尋、狀態篩選與排序的規則在 `clientList.ts`（只做計算，有測試）。搜尋框有焦點時列出常用標籤。
 - 側欄中間的釘選、自訂群組與最近開啟在 `src/lib/shell/SidebarGroups.svelte`，資料與修改在 `sidebarData.svelte.ts`（側欄與個案頁共用），後端是 `src-tauri/src/sidebar.rs`（釘選是 `cases.pin_order`，群組是 `case_groups`、`case_group_members`，最近開啟是 `cases.last_opened_at`）。個案要釘選或加入群組，從個案頁的「更多操作」。群組的拖曳排序用指標事件自己做（Tauri 在 Windows 會攔下瀏覽器內建的拖放），鍵盤則用「更多操作」的上移、下移。區塊的上下順序、哪些不顯示、最近開啟幾位、名稱顯示姓名或個案代號，依設定頁「側欄」（`src/lib/settings/SidebarSettings.svelte`，存在 `preferences.rs` 的 `SidebarPreferences`）；區塊順序的規則在 `sidebarLayout.ts`：設定存區塊的位置，群組彼此的先後仍以群組本身的順序為準，兩邊一起存。同一個資料夾裡，元件的測試與規則的測試檔名不可只差大小寫（Windows 與 macOS 會當成同一個檔案），規則的測試一律命名為 `名稱.logic.test.ts`。

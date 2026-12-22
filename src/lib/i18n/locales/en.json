@@ -773,5 +773,7 @@
   "files.error.access": "The file could not be read or written. Make sure it is not open in another program and that you have permission.",
   "files.field.removedLegacy": "The file itself stays in the old attachments folder.",
   "caseForm.draftSaved.withoutFile": "Draft saved automatically, without the chosen file",
-  "files.error.originalBlocked": "The original in the old attachments folder could not be deleted. Make sure it is not open in another program and that you have permission."
+  "files.error.originalBlocked": "The original in the old attachments folder could not be deleted. Make sure it is not open in another program and that you have permission.",
+  "settings.backup.legacy.sync": "Delete old files together",
+  "settings.backup.legacy.sync.help": "When an attachment or a client is deleted, also delete its original in the old folder."
 }
