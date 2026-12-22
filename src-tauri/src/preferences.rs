@@ -220,6 +220,7 @@ pub fn save_general(
 // --- 設定頁「外觀與語言」中跟著資料庫走的項目 ---
 
 pub const DATE_FORMAT_KEY: &str = "format.date";
+pub const WEEK_START_KEY: &str = "format.week_start";
 
 /// 畫面上的日期寫法
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -253,27 +254,61 @@ impl DateFormat {
     }
 }
 
+/// 每週從哪一天開始：行事曆、今日頁的本週與日期欄位的月曆都照這個排
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WeekStart {
+    /// 週一（1.x 一直以來的算法）
+    #[default]
+    Monday,
+    Sunday,
+}
+
+impl WeekStart {
+    fn as_str(self) -> &'static str {
+        match self {
+            WeekStart::Monday => "monday",
+            WeekStart::Sunday => "sunday",
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        match text.trim() {
+            "monday" => Some(WeekStart::Monday),
+            "sunday" => Some(WeekStart::Sunday),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FormatPreferences {
     pub date_format: DateFormat,
+    pub week_start: WeekStart,
 }
 
-/// 讀取日期格式等設定。沒有設定過或內容無法辨識時用預設值。
+/// 讀取日期格式與每週起始日。沒有設定過或內容無法辨識時用預設值。
 pub fn load_format(conn: &Connection) -> FormatPreferences {
     let defaults = FormatPreferences::default();
     FormatPreferences {
         date_format: read_text(conn, DATE_FORMAT_KEY)
             .and_then(|text| DateFormat::parse(&text))
             .unwrap_or(defaults.date_format),
+        week_start: read_text(conn, WEEK_START_KEY)
+            .and_then(|text| WeekStart::parse(&text))
+            .unwrap_or(defaults.week_start),
     }
 }
 
-/// 儲存日期格式等設定並回傳存入的值
+/// 儲存日期格式與每週起始日並回傳存入的值
 pub fn save_format(
     conn: &Connection,
     preferences: FormatPreferences,
 ) -> rusqlite::Result<FormatPreferences> {
-    write_text(conn, DATE_FORMAT_KEY, preferences.date_format.as_str())?;
+    let tx = conn.unchecked_transaction()?;
+    write_text(&tx, DATE_FORMAT_KEY, preferences.date_format.as_str())?;
+    write_text(&tx, WEEK_START_KEY, preferences.week_start.as_str())?;
+    tx.commit()?;
     Ok(preferences)
 }

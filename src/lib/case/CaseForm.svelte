@@ -17,7 +17,7 @@
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import { goToCases, notifyCasesChanged, openCase } from '#lib/navigation.ts';
   import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
-  import { toYmd } from '#lib/today/schedule.ts';
+  import { toYmd, weekdaysInOrder } from '#lib/today/schedule.ts';
   import type { Case } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -76,8 +76,8 @@
       : []
   );
 
-  // 2024-01-01 是星期一，用來取得一到日的寫法
-  const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7].map((day) => ({
+  // 2024-01-01 是星期一，用來取得一到日的寫法；按鈕依每週起始日排列
+  const WEEKDAYS = weekdaysInOrder().map((day) => ({
     day,
     short: formatWeekday(new Date(2024, 0, day), 'narrow'),
     long: formatWeekday(new Date(2024, 0, day), 'long')

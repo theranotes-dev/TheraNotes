@@ -11,7 +11,7 @@
   import { formatWeekday } from '#lib/i18n/format.ts';
   import { openCase, startRecord } from '#lib/navigation.ts';
   import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
-  import { addDays, mondayOf, toYmd } from '#lib/today/schedule.ts';
+  import { addDays, startOfWeek, toYmd } from '#lib/today/schedule.ts';
   import type { Appointment, Case } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -46,7 +46,8 @@
     type Slot
   } from './week.ts';
 
-  let monday = $state(mondayOf(new Date()));
+  // 這一週的第一天（依設定的每週起始日）
+  let firstDay = $state(startOfWeek(new Date()));
   let now = $state(new Date());
   let cases = $state<Case[]>([]);
   let appointments = $state<Appointment[]>([]);
@@ -60,15 +61,16 @@
       cases,
       appointments,
       events,
-      monday,
+      firstDay,
       now,
       sessionMinutes: schedulePreferences.sessionMinutes
     })
   );
   let today = $derived(toYmd(now));
-  let isThisWeek = $derived(toYmd(monday) === toYmd(mondayOf(now)));
-  let week = $derived(isoWeek(monday));
-  let sunday = $derived(addDays(monday, 6));
+  let isThisWeek = $derived(toYmd(firstDay) === toYmd(startOfWeek(now)));
+  // ISO 週次以週一起算，取這一週的週三來算，週日開始時也落在同一週
+  let week = $derived(isoWeek(addDays(firstDay, 3)));
+  let lastDay = $derived(addDays(firstDay, 6));
   let hours = $derived(
     Array.from({ length: model.endHour - model.startHour }, (_, i) => model.startHour + i)
   );
@@ -77,28 +79,28 @@
   let columns = $derived(model.dates.map((date, index) => ({ date, blocks: model.days[index] })));
 
   let title = $derived(
-    monday.getMonth() === sunday.getMonth()
+    firstDay.getMonth() === lastDay.getMonth()
       ? t('calendar.range', {
-          month: monday.getMonth() + 1,
-          day: monday.getDate(),
-          endDay: sunday.getDate()
+          month: firstDay.getMonth() + 1,
+          day: firstDay.getDate(),
+          endDay: lastDay.getDate()
         })
       : t('calendar.rangeAcross', {
-          month: monday.getMonth() + 1,
-          day: monday.getDate(),
-          endMonth: sunday.getMonth() + 1,
-          endDay: sunday.getDate()
+          month: firstDay.getMonth() + 1,
+          day: firstDay.getDate(),
+          endMonth: lastDay.getMonth() + 1,
+          endDay: lastDay.getDate()
         })
   );
   // 路徑上的月份跟著週次所屬的年月（該週的星期四）
-  let crumbMonth = $derived(addDays(monday, 3));
+  let crumbMonth = $derived(addDays(firstDay, 3));
 
   // 讀取：快速切換週次時，只採用最後一次的結果
   let request = 0;
   async function load() {
     const id = ++request;
-    const from = toYmd(monday);
-    const to = toYmd(addDays(monday, 6));
+    const from = toYmd(firstDay);
+    const to = toYmd(addDays(firstDay, 6));
     try {
       await loadSchedulePreferences();
       const [caseList, appointmentList, eventList] = await Promise.all([
@@ -124,7 +126,7 @@
   }
 
   $effect(() => {
-    void monday;
+    void firstDay;
     void load();
   });
 
@@ -148,14 +150,14 @@
   let scroller = $state<HTMLDivElement>();
   let scrolledFor = '';
   $effect(() => {
-    const key = `${toYmd(monday)}|${model.startHour}`;
+    const key = `${toYmd(firstDay)}|${model.startHour}`;
     if (!loaded || !scroller || scrolledFor === key) return;
     scrolledFor = key;
     scroller.scrollTop = Math.max(0, (8 - model.startHour) * HOUR_HEIGHT);
   });
 
   function goWeek(offset: number) {
-    monday = addDays(monday, offset * 7);
+    firstDay = addDays(firstDay, offset * 7);
   }
 
   function slotText(date: string, time: string) {
@@ -166,8 +168,8 @@
 
   /** 把個案這一週的調整換成 rows；成功後顯示訊息，並附「復原」 */
   async function apply(caseId: number, rows: AppointmentInput[], message: string) {
-    const from = toYmd(monday);
-    const to = toYmd(addDays(monday, 6));
+    const from = toYmd(firstDay);
+    const to = toYmd(addDays(firstDay, 6));
     try {
       const previous = await replaceWeek(caseId, from, to, rows);
       await load();
@@ -341,7 +343,7 @@
   }
 
   function newEvent() {
-    const date = isThisWeek ? today : toYmd(monday);
+    const date = isThisWeek ? today : toYmd(firstDay);
     const nextHour = Math.min(22, Math.max(8, now.getHours() + 1));
     const start = isThisWeek ? hourText(nextHour) : '09:00';
     eventDefaults = { date, start, end: endTime(start, 60) };
@@ -587,7 +589,7 @@
     >
       <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
     </button>
-    <Button disabled={isThisWeek} onclick={() => (monday = mondayOf(new Date()))}>
+    <Button disabled={isThisWeek} onclick={() => (firstDay = startOfWeek(new Date()))}>
       {t('calendar.backToThisWeek')}
     </Button>
     <button

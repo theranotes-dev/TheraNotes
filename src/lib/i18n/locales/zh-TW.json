@@ -581,5 +581,8 @@
   "dateField.invalid": "無法辨識的日期，請依 {example} 的寫法輸入。",
   "dateField.pattern.iso": "年-月-日",
   "dateField.pattern.slash": "年/月/日",
-  "dateField.pattern.roc": "民國年/月/日"
+  "dateField.pattern.roc": "民國年/月/日",
+  "settings.appearance.weekStart": "每週起始日",
+  "settings.appearance.weekStart.check": "有 {count} 筆改期需要確認",
+  "settings.appearance.weekStart.checkBody": "這些改期是改至週日或自週日改出，變更每週起始日後，可能歸入相鄰的一週。請至行事曆確認。"
 }

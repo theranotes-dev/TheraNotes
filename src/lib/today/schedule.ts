@@ -2,10 +2,12 @@
 // 哪些紀錄待補、這一週共有幾場。只做計算，不讀資料、不碰畫面，方便測試。
 //
 // 行事曆的調整沿用 1.x 的資料：appointments 資料表裡，一位個案一週一筆。
+// 「一週」從設定的每週起始日（週一或週日，預設週一）算起。
 // status 是 cancelled 表示該週請假；scheduled 表示該週改到這一天這個時間
 // （固定時段的個案是改期，不固定時段的個案是當週排定的時間）。
 // 隔週的固定時段（#71）尚未實作，目前一律視為每週。
 
+import { dateDisplay, type WeekStart } from '#lib/i18n/dateFormat.svelte.ts';
 import type { Appointment, Case } from '#lib/types.ts';
 
 /** 晤談預設的長度（分鐘）。使用者可以在設定調整，這是還沒設定時的值 */
@@ -90,9 +92,9 @@ export type TodayModel = {
   /** 今天與過去幾天（依設定）已結束、還沒有紀錄的晤談，新的在前 */
   pending: PendingItem[];
   week: {
-    /** 週一到週日各有幾場 */
+    /** 這一週從第一天起，每天各有幾場 */
     perDay: number[];
-    /** 今天是這一週的第幾天（0 是週一） */
+    /** 今天是這一週的第幾天（0 是第一天） */
     todayIndex: number;
     /** 含請假的總場數 */
     total: number;
@@ -122,10 +124,29 @@ export function addDays(date: Date, days: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
 
-/** 該日期所在那一週的週一（一週從週一開始） */
+/** 該日期所在那一週的第一天。weekStart 預設為設定的每週起始日（1 是週一，0 是週日） */
+export function startOfWeek(date: Date, weekStart: WeekStart = dateDisplay.weekStart): Date {
+  return addDays(date, -((date.getDay() - weekStart + 7) % 7));
+}
+
+/** 該日期所在那一週的週一 */
 export function mondayOf(date: Date): Date {
-  const weekday = date.getDay() || 7;
-  return addDays(date, 1 - weekday);
+  return startOfWeek(date, 1);
+}
+
+/** date 是 first 那一週的第幾天（0 是 first 當天） */
+export function dayIndex(date: Date, first: Date): number {
+  return (date.getDay() - first.getDay() + 7) % 7;
+}
+
+/** 某個星期幾（1 是週一、7 是週日，與 recurr_day_of_week 相同）在 first 那一週的日期 */
+export function weekdayDate(weekday: number, first: Date): Date {
+  return addDays(first, ((weekday % 7) - first.getDay() + 7) % 7);
+}
+
+/** 一到日（1 是週一、7 是週日）依每週起始日排列 */
+export function weekdaysInOrder(weekStart: WeekStart = dateDisplay.weekStart): number[] {
+  return weekStart === 0 ? [7, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 7];
 }
 
 export function parseYmd(value: string): Date | null {
@@ -164,15 +185,27 @@ export function hasFixedSlot(item: Case): boolean {
 }
 
 /**
- * 某一週（由週一指定）每位個案算數的那一筆調整。
+ * 固定時段改到週日、或從週日改到別天的改期。換每週起始日時，週日會換到另一週，
+ * 這類改期的原時段與新時段就不在同一週了（一位個案一週一筆的資料表達不了），需要使用者確認。
+ */
+export function crossesSunday(appointment: Appointment): boolean {
+  if (appointment.status !== 'scheduled' || !appointment.is_from_recurring) return false;
+  const match = /從週(\d+) \d{2}:\d{2}/.exec(appointment.notes ?? '');
+  const day = parseYmd(appointment.appointment_date);
+  if (!match || !day) return false;
+  return (Number(match[1]) === 7) !== (day.getDay() === 0);
+}
+
+/**
+ * 某一週（由第一天指定）每位個案算數的那一筆調整。
  * 一位個案一週一筆；同一週有多筆時以後面的為準（與 1.x 行事曆相同）。
  */
 export function weekAdjustments(
   appointments: Appointment[],
-  monday: Date
+  firstDay: Date
 ): Map<number, Appointment> {
-  const first = toYmd(monday);
-  const last = toYmd(addDays(monday, 6));
+  const first = toYmd(firstDay);
+  const last = toYmd(addDays(firstDay, 6));
   const adjustments = new Map<number, Appointment>();
   for (const appointment of appointments) {
     if (appointment.appointment_date < first || appointment.appointment_date > last) continue;
@@ -190,17 +223,17 @@ export function weekAdjustments(
 }
 
 /**
- * 算出某一週（由週一指定）實際會進行的晤談。
+ * 算出某一週（由第一天指定）實際會進行的晤談。
  * appointments 可以包含其他週的資料，這裡只取這一週的。
  * sessionMinutes 是固定時段的晤談長度（設定裡的預設長度）；改期與排定的晤談用它自己記錄的長度。
  */
 export function planWeek(
   cases: Case[],
   appointments: Appointment[],
-  monday: Date,
+  firstDay: Date,
   sessionMinutes: number = DEFAULT_DURATION
 ): WeekPlan {
-  const adjustments = weekAdjustments(appointments, monday);
+  const adjustments = weekAdjustments(appointments, firstDay);
 
   const occurrences: Occurrence[] = [];
   let leaves = 0;
@@ -214,7 +247,7 @@ export function planWeek(
     if (adjustment && minutesOfDay(adjustment.appointment_time) !== null) {
       const time = normalizeTime(adjustment.appointment_time);
       const originalDate = hasFixedSlot(item)
-        ? toYmd(addDays(monday, (item.recurr_day_of_week ?? 1) - 1))
+        ? toYmd(weekdayDate(item.recurr_day_of_week ?? 1, firstDay))
         : null;
       const originalTime = hasFixedSlot(item) ? normalizeTime(item.recurr_start_time ?? '') : null;
       occurrences.push({
@@ -231,7 +264,7 @@ export function planWeek(
     if (hasFixedSlot(item)) {
       occurrences.push({
         caseId: item.id,
-        date: toYmd(addDays(monday, (item.recurr_day_of_week ?? 1) - 1)),
+        date: toYmd(weekdayDate(item.recurr_day_of_week ?? 1, firstDay)),
         time: normalizeTime(item.recurr_start_time ?? ''),
         duration: sessionMinutes,
         moved: false
@@ -260,17 +293,17 @@ function hasEnded(occurrence: Occurrence, now: Date): boolean {
 }
 
 /**
- * 今日頁要讀取的日期範圍：從待補紀錄範圍最早那一天所在的週一，到兩週後的週日。
+ * 今日頁要讀取的日期範圍：從待補紀錄範圍最早那一天所在那一週的第一天，到兩週後那一週的最後一天。
  * pendingDays 是待補紀錄往回看的天數（0 表示只看今天）。
  */
 export function todayRange(
   now: Date,
   pendingDays: number = DEFAULT_PENDING_DAYS
 ): { from: string; to: string; today: string } {
-  const monday = mondayOf(now);
+  const first = startOfWeek(now);
   return {
-    from: toYmd(mondayOf(addDays(now, -pendingDays))),
-    to: toYmd(addDays(monday, 20)),
+    from: toYmd(startOfWeek(addDays(now, -pendingDays))),
+    to: toYmd(addDays(first, 20)),
     today: toYmd(now)
   };
 }
@@ -288,10 +321,10 @@ export function buildToday(input: {
   const { cases, appointments, data, now } = input;
   const pendingDays = input.pendingDays ?? DEFAULT_PENDING_DAYS;
   const sessionMinutes = input.sessionMinutes ?? DEFAULT_DURATION;
-  const plan = (monday: Date) => planWeek(cases, appointments, monday, sessionMinutes);
+  const plan = (firstDay: Date) => planWeek(cases, appointments, firstDay, sessionMinutes);
   const today = toYmd(now);
   const nowStamp = toLocalStamp(now);
-  const monday = mondayOf(now);
+  const first = startOfWeek(now);
   const byId = new Map(cases.map((item) => [item.id, item]));
 
   const recorded = new Set(data.sessions.map((s) => `${s.case_id}|${s.session_date}`));
@@ -302,18 +335,18 @@ export function buildToday(input: {
   );
   const countsBefore = new Map(data.counts_before_today.map((c) => [c.case_id, c.count]));
 
-  const thisWeek = plan(monday);
+  const thisWeek = plan(first);
   const upcoming = [
     ...thisWeek.occurrences,
-    ...plan(addDays(monday, 7)).occurrences,
-    ...plan(addDays(monday, 14)).occurrences
+    ...plan(addDays(first, 7)).occurrences,
+    ...plan(addDays(first, 14)).occurrences
   ];
   // 待補紀錄範圍內的每一週（最早那一天所在的週到本週）
   const earliest = toYmd(addDays(now, -pendingDays));
   const past: Occurrence[] = [];
   for (
-    let week = mondayOf(addDays(now, -pendingDays));
-    week.getTime() < monday.getTime();
+    let week = startOfWeek(addDays(now, -pendingDays));
+    week.getTime() < first.getTime();
     week = addDays(week, 7)
   ) {
     past.push(...plan(week).occurrences);
@@ -375,7 +408,7 @@ export function buildToday(input: {
   for (const occurrence of thisWeek.occurrences) {
     const day = parseYmd(occurrence.date);
     if (!day) continue;
-    perDay[(day.getDay() || 7) - 1] += 1;
+    perDay[dayIndex(day, first)] += 1;
   }
 
   const nextOccurrence = upcoming.find((occurrence) => occurrence.date > today);
@@ -388,7 +421,7 @@ export function buildToday(input: {
     pending,
     week: {
       perDay,
-      todayIndex: (now.getDay() || 7) - 1,
+      todayIndex: dayIndex(now, first),
       total: thisWeek.occurrences.length + thisWeek.leaves,
       leaves: thisWeek.leaves,
       moved: thisWeek.occurrences.filter((occurrence) => occurrence.moved).length
@@ -426,10 +459,10 @@ export function nextOccurrenceFor(
   now: Date,
   sessionMinutes: number = DEFAULT_DURATION
 ): Occurrence | null {
-  const monday = mondayOf(now);
+  const first = startOfWeek(now);
   const own = appointments.filter((appointment) => appointment.case_id === item.id);
   for (const offset of [0, 7, 14]) {
-    const { occurrences } = planWeek([item], own, addDays(monday, offset), sessionMinutes);
+    const { occurrences } = planWeek([item], own, addDays(first, offset), sessionMinutes);
     const upcoming = occurrences.find((occurrence) => !hasEnded(occurrence, now));
     if (upcoming) return upcoming;
   }
