@@ -159,5 +159,13 @@ describe('設定「側欄」', () => {
     expect(within(alert).getByText('資料庫未連接或未解鎖')).toBeInTheDocument();
     expect(sidebarSettings.recentCount).toBe(5);
     expect(pressed('5')).toBe('true');
+
+    // 開關撥回原本的位置
+    const recent = screen.getByRole('checkbox', { name: '顯示最近開啟' });
+    await fireEvent.click(recent);
+    await waitFor(() => expect(recent).toBeChecked());
+    const counts = screen.getByRole('checkbox', { name: /側欄顯示待辦數量/ });
+    await fireEvent.click(counts);
+    await waitFor(() => expect(counts).toBeChecked());
   });
 });

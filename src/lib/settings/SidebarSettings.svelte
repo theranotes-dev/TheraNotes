@@ -43,19 +43,28 @@
     return t('settings.sidebar.groupCaption', { count: block.group.members.length });
   }
 
-  async function save(changes: Partial<SidebarSettings>) {
+  async function save(changes: Partial<SidebarSettings>): Promise<boolean> {
     failed = '';
     try {
       await saveSidebarSettings(changes);
+      return true;
     } catch (error) {
       console.error('儲存側欄設定失敗:', error);
       failed = String(error);
+      return false;
     }
   }
 
-  function setShown(block: SidebarBlock, shown: boolean) {
+  // 存不了時把開關撥回原本的位置
+  async function toggleShown(input: HTMLInputElement, block: SidebarBlock) {
     const hidden = sidebarSettings.hidden.filter((key) => key !== block.key);
-    void save({ hidden: shown ? hidden : [...hidden, block.key] });
+    if (!(await save({ hidden: input.checked ? hidden : [...hidden, block.key] }))) {
+      input.checked = !sidebarSettings.hidden.includes(block.key);
+    }
+  }
+
+  async function toggleCounts(input: HTMLInputElement) {
+    if (!(await save({ showCounts: input.checked }))) input.checked = sidebarSettings.showCounts;
   }
 
   async function reorder(keys: string[]) {
@@ -191,7 +200,7 @@
               type="checkbox"
               checked={!sidebarSettings.hidden.includes(block.key)}
               aria-label={t('settings.sidebar.show', { name: blockName(block) })}
-              onchange={(event) => setShown(block, event.currentTarget.checked)}
+              onchange={(event) => void toggleShown(event.currentTarget, block)}
             />
           </label>
         </div>
@@ -243,7 +252,7 @@
       <input
         type="checkbox"
         checked={sidebarSettings.showCounts}
-        onchange={(event) => void save({ showCounts: event.currentTarget.checked })}
+        onchange={(event) => void toggleCounts(event.currentTarget)}
       />
     </label>
   </SettingsPane>
