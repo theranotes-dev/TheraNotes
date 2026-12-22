@@ -17,6 +17,9 @@
   import type { Case, Session } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
+  import DateField from '#lib/ui/DateField.svelte';
+  import { firstInvalidDate } from '#lib/ui/dateGrid.ts';
+  import TextField from '#lib/ui/TextField.svelte';
   import Loader from '#lib/ui/Loader.svelte';
   import { showToast } from '#lib/ui/toast.svelte.ts';
   import CaseSummary from './CaseSummary.svelte';
@@ -53,6 +56,7 @@
   let ready = $state(false);
   let draftSavedAt = $state<Date | null>(null);
   let dateError = $state('');
+  let writing = $state<HTMLElement>();
   let saving = $state(false);
   let asideTab = $state<AsideTab>('last');
 
@@ -216,6 +220,11 @@
 
   async function save() {
     if (!ready || saving || !item) return;
+    const unreadable = firstInvalidDate(writing);
+    if (unreadable) {
+      unreadable.focus();
+      return;
+    }
     if (!form.sessionDate) {
       dateError = t('record.dateRequired');
       return;
@@ -325,7 +334,7 @@
     </div>
 
     <div class="split">
-      <section class="cp-col writing" aria-label={t('record.writing')}>
+      <section bind:this={writing} class="cp-col writing" aria-label={t('record.writing')}>
         <input
           class="tn-input heading"
           aria-label={t('record.title')}
@@ -333,20 +342,18 @@
           bind:value={form.title}
         />
         <div class="cp-row when">
-          <label class="tn-field date" class:tn-field-error={dateError}>
-            <span>{t('record.date')}</span>
-            <input
-              class="tn-input"
-              type="date"
-              bind:value={form.sessionDate}
-              aria-invalid={dateError ? 'true' : undefined}
-            />
-            {#if dateError}<span class="tn-hint" role="alert">{dateError}</span>{/if}
-          </label>
-          <label class="tn-field time">
-            <span>{t('record.time')}</span>
-            <input class="tn-input" type="time" bind:value={form.sessionTime} />
-          </label>
+          <DateField
+            class="date"
+            label={t('record.date')}
+            bind:value={form.sessionDate}
+            error={dateError}
+          />
+          <TextField
+            class="time"
+            type="time"
+            label={t('record.time')}
+            bind:value={form.sessionTime}
+          />
           {#if !editingSession && !item.is_flexible_time && item.recurr_start_time}
             <span class="cp-cap time-hint">{t('record.timeHint')}</span>
           {/if}
@@ -459,11 +466,12 @@
     padding: 24px 40px;
     gap: 16px;
   }
-  .writing .tn-field {
+  /* 日期與時間欄位是另一個元件，要用 :global 才套得到 */
+  .writing :global(.tn-field) {
     width: auto;
     min-width: 0;
   }
-  .writing .tn-field .tn-input {
+  .writing :global(.tn-field .tn-input) {
     width: 100%;
     min-width: 0;
   }
@@ -478,19 +486,21 @@
   .heading:focus-visible {
     padding: 0 8px;
   }
+  /* 欄位上方對齊：日期欄位下方出現說明時，時間欄位不會跟著往下移 */
   .when {
     gap: 16px;
-    align-items: flex-end;
+    align-items: flex-start;
     flex-wrap: wrap;
   }
-  .writing .date {
+  .writing :global(.date) {
     width: 170px;
   }
-  .writing .time {
+  .writing :global(.time) {
     width: 120px;
   }
+  /* 與輸入框的中線對齊（標籤加間距約 27px，輸入框高 40px） */
   .time-hint {
-    padding-bottom: 10px;
+    padding-top: 37px;
   }
   .grow {
     flex: 1;
@@ -499,15 +509,17 @@
     resize: vertical;
     font-family: inherit;
   }
+  /* 紀錄內文字級（設定頁「外觀與語言」）加在原本的字級上 */
   .notes {
     flex: 1;
     min-height: 260px;
-    font-size: 16px;
+    font-size: calc(16px + var(--record-text-step, 0px));
     line-height: 1.8;
     padding: 14px 16px;
   }
   .psychologist {
     min-height: 120px;
+    font-size: calc(15px + var(--record-text-step, 0px));
     line-height: 1.7;
     padding: 10px 12px;
   }

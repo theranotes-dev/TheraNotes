@@ -1,6 +1,6 @@
 // 個案頁（畫布 A1、A10、A11）怎麼整理要顯示的資料：分頁、區塊、遮罩與幾行摘要文字。
 // 這裡只有純函式，畫面在 CasePage.svelte 等元件。
-import { formatWeekday } from '#lib/i18n/format.ts';
+import { formatWeekday, formatYmd } from '#lib/i18n/format.ts';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 import { addDays, mondayOf } from '#lib/today/schedule.ts';
 import type { Case, Session } from '#lib/types.ts';
@@ -211,10 +211,11 @@ export function newestFirst(sessions: Session[]): Session[] {
   );
 }
 
-/** 「2026-12-12 14:00」；沒有時間時只有日期 */
+/** 「2026-12-12 14:00」（日期依設定頁的日期格式）；沒有時間時只有日期 */
 export function sessionStamp(session: Pick<Session, 'session_date' | 'session_time'>): string {
+  const date = formatYmd(session.session_date);
   const time = session.session_time ? session.session_time.slice(0, 5) : '';
-  return time ? `${session.session_date} ${time}` : session.session_date;
+  return time ? `${date} ${time}` : date;
 }
 
 /** 欄位名稱 */
@@ -246,9 +247,13 @@ export function fieldText(item: Case, field: FieldName, now: Date = new Date()):
     case 'leave_count':
       return t('case.value.times', { count: item.leave_count ?? 0 });
     case 'birth_date': {
+      const date = formatYmd(item.birth_date);
       const age = ageOf(item.birth_date, now);
-      return age === null ? item.birth_date : t('case.value.age', { date: item.birth_date, age });
+      return age === null ? date : t('case.value.age', { date, age });
     }
+    case 'case_open_date':
+    case 'case_close_date':
+      return formatYmd(String(item[field]).trim());
     default:
       return String(item[field]).trim();
   }

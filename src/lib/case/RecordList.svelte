@@ -63,11 +63,11 @@
       {#if open}
         {#if session.notes?.trim()}
           {#if !compact}<div class="cp-over">{t('case.records.notes')}</div>{/if}
-          <p>{session.notes.trim()}</p>
+          <p class="text">{session.notes.trim()}</p>
         {/if}
         {#if session.psychologist_notes?.trim()}
           <div class="cp-over">{t('case.records.psychologist')}</div>
-          <p class={compact ? 'cp-cap' : ''}>{session.psychologist_notes.trim()}</p>
+          <p class={compact ? 'cp-cap' : 'text'}>{session.psychologist_notes.trim()}</p>
         {/if}
         {#if !session.notes?.trim() && !session.psychologist_notes?.trim()}
           <p class="cp-cap">{t('case.records.noContent')}</p>
@@ -119,6 +119,10 @@
   }
   .body {
     gap: 8px;
+  }
+  /* 紀錄內文字級（設定頁「外觀與語言」） */
+  .text {
+    font-size: calc(14px + var(--record-text-step, 0px));
   }
   .open .body {
     gap: 10px;

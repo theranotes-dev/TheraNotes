@@ -216,3 +216,64 @@ pub fn save_general(
     tx.commit()?;
     Ok(preferences)
 }
+
+// --- 設定頁「外觀與語言」中跟著資料庫走的項目 ---
+
+pub const DATE_FORMAT_KEY: &str = "format.date";
+
+/// 畫面上的日期寫法
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DateFormat {
+    /// 2026-12-19（1.x 一直以來的寫法）
+    #[default]
+    Iso,
+    /// 2026/12/19
+    Slash,
+    /// 民國年：115/12/19
+    Roc,
+}
+
+impl DateFormat {
+    fn as_str(self) -> &'static str {
+        match self {
+            DateFormat::Iso => "iso",
+            DateFormat::Slash => "slash",
+            DateFormat::Roc => "roc",
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        match text.trim() {
+            "iso" => Some(DateFormat::Iso),
+            "slash" => Some(DateFormat::Slash),
+            "roc" => Some(DateFormat::Roc),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FormatPreferences {
+    pub date_format: DateFormat,
+}
+
+/// 讀取日期格式等設定。沒有設定過或內容無法辨識時用預設值。
+pub fn load_format(conn: &Connection) -> FormatPreferences {
+    let defaults = FormatPreferences::default();
+    FormatPreferences {
+        date_format: read_text(conn, DATE_FORMAT_KEY)
+            .and_then(|text| DateFormat::parse(&text))
+            .unwrap_or(defaults.date_format),
+    }
+}
+
+/// 儲存日期格式等設定並回傳存入的值
+pub fn save_format(
+    conn: &Connection,
+    preferences: FormatPreferences,
+) -> rusqlite::Result<FormatPreferences> {
+    write_text(conn, DATE_FORMAT_KEY, preferences.date_format.as_str())?;
+    Ok(preferences)
+}

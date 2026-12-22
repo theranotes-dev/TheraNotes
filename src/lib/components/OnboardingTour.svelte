@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import type { TourStep } from '#lib/types.ts';
+  import { scrollBehavior } from '#lib/appearance/display.svelte.ts';
 
   interface Props {
     steps: TourStep[];
@@ -131,7 +132,7 @@
     if (element instanceof HTMLElement) {
       if (step.placement !== 'center') {
         clearHighlight();
-        element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        element.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
 
         const delay = getStepDelay(stepIndex);
         scrollTimeout = setTimeout(() => {

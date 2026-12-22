@@ -1,8 +1,9 @@
-// 跟著資料庫走的設定：待補紀錄的範圍、每次晤談預設的長度，以及設定頁「一般」的項目。
+// 跟著資料庫走的設定：待補紀錄的範圍、每次晤談預設的長度、設定頁「一般」的項目與日期格式。
 // 登入後讀取一次，之後各畫面直接讀 schedulePreferences；在設定頁修改後會立即反映。
 
 import { invoke } from '@tauri-apps/api/core';
 
+import { dateDisplay, type DateFormat } from '#lib/i18n/dateFormat.svelte.ts';
 import { DEFAULT_DURATION, DEFAULT_PENDING_DAYS } from '#lib/today/schedule.ts';
 
 export type SchedulePreferences = {
@@ -89,4 +90,30 @@ export async function saveGeneralPreferences(
     await invoke<GeneralPreferences>('save_general_preferences', { preferences })
   );
   return generalPreferences;
+}
+
+/** 設定頁「外觀與語言」中跟著資料庫走的項目（介面縮放等跟著這台電腦，見 appearance/display.svelte.ts） */
+export type FormatPreferences = {
+  dateFormat: DateFormat;
+};
+
+/** 讀取日期格式；失敗時保留目前的格式 */
+export async function loadFormatPreferences(): Promise<FormatPreferences> {
+  try {
+    const saved = await invoke<FormatPreferences>('get_format_preferences');
+    dateDisplay.format = saved.dateFormat;
+  } catch (error) {
+    console.error('讀取日期格式失敗:', error);
+  }
+  return { dateFormat: dateDisplay.format };
+}
+
+/** 儲存日期格式。失敗時畫面上的格式不變，錯誤交給呼叫的地方處理 */
+export async function saveFormatPreferences(
+  changes: Partial<FormatPreferences>
+): Promise<FormatPreferences> {
+  const preferences = { dateFormat: dateDisplay.format, ...changes };
+  const saved = await invoke<FormatPreferences>('save_format_preferences', { preferences });
+  dateDisplay.format = saved.dateFormat;
+  return saved;
 }

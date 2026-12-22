@@ -6,6 +6,8 @@
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import { minutesOfDay } from '#lib/today/schedule.ts';
   import Button from '#lib/ui/Button.svelte';
+  import DateField from '#lib/ui/DateField.svelte';
+  import { firstInvalidDate } from '#lib/ui/dateGrid.ts';
   import Dialog from '#lib/ui/Dialog.svelte';
   import '#lib/case/case.css';
   import TextField from '#lib/ui/TextField.svelte';
@@ -66,6 +68,11 @@
   async function submit(submitEvent: SubmitEvent) {
     submitEvent.preventDefault();
     if (saving) return;
+    const unreadable = firstInvalidDate(submitEvent.currentTarget as HTMLFormElement);
+    if (unreadable) {
+      unreadable.focus();
+      return;
+    }
     errors = check();
     if (errors.title || errors.date || errors.time) return;
     saving = true;
@@ -93,13 +100,7 @@
   <form id="event-{uid}" class="cp-col form" onsubmit={submit} novalidate>
     <TextField label={t('event.title')} bind:value={title} error={errors.title} />
     <div class="cp-row when">
-      <TextField
-        class="date"
-        type="date"
-        label={t('event.date')}
-        bind:value={date}
-        error={errors.date}
-      />
+      <DateField class="date" label={t('event.date')} bind:value={date} error={errors.date} />
       <TextField
         class="time"
         type="time"
