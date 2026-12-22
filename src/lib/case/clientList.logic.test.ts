@@ -4,6 +4,7 @@ import type { Occurrence } from '#lib/today/schedule.ts';
 import type { Case } from '#lib/types.ts';
 import {
   filterClients,
+  frequentTags,
   isSortBy,
   matchesQuery,
   nextWhen,
@@ -154,5 +155,32 @@ describe('isSortBy', () => {
     expect(isSortBy('name')).toBe(true);
     expect(isSortBy('other')).toBe(false);
     expect(isSortBy(null)).toBe(false);
+  });
+});
+
+describe('frequentTags', () => {
+  const cases = [
+    makeCase(1, { case_tags: '#睡眠 #家庭' }),
+    makeCase(2, { case_tags: '#睡眠 #工作壓力 #睡眠' }),
+    makeCase(3, { case_tags: '#家庭 #睡眠' }),
+    makeCase(4, { case_tags: null })
+  ];
+
+  it('依使用的個案數排序，同一位個案重複寫只算一次', () => {
+    expect(frequentTags(cases, '')).toEqual(['睡眠', '家庭', '工作壓力']);
+  });
+
+  it('輸入 # 開頭的文字時只列出符合的標籤，排除已完全符合的', () => {
+    expect(frequentTags(cases, '#家')).toEqual(['家庭']);
+    expect(frequentTags(cases, '#家庭')).toEqual([]);
+    expect(frequentTags(cases, '#')).toEqual(['睡眠', '家庭', '工作壓力']);
+  });
+
+  it('搜尋一般文字時不列出', () => {
+    expect(frequentTags(cases, '測試')).toEqual([]);
+  });
+
+  it('最多列出指定的數量', () => {
+    expect(frequentTags(cases, '', 2)).toEqual(['睡眠', '家庭']);
   });
 });

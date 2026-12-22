@@ -29,6 +29,7 @@
     startRoute,
     type StartRoute
   } from '#lib/settings/startPage.ts';
+  import { loadSidebar } from './sidebarData.svelte.ts';
   import type { Case } from '#lib/types.ts';
 
   let { children }: { children: Snippet } = $props();
@@ -69,6 +70,7 @@
 
   onMount(() => {
     void loadCaseCount();
+    void loadSidebar();
     // 行事曆與今日頁都會用到晤談長度等設定，登入後先讀一次
     void loadSchedulePreferences();
     void openStartPage();
@@ -94,7 +96,10 @@
       }
     })();
 
-    const refresh = () => void loadCaseCount();
+    const refresh = () => {
+      void loadCaseCount();
+      void loadSidebar();
+    };
     window.addEventListener('cases-changed', refresh);
     window.addEventListener('case-deleted', refresh);
     return () => {

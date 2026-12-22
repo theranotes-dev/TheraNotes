@@ -19,6 +19,7 @@
     notifyCasesChanged
   } from '#lib/navigation.ts';
   import { loadSchedulePreferences } from '#lib/preferences.svelte.ts';
+  import { recordRecent, setPinned, sidebar } from '#lib/shell/sidebarData.svelte.ts';
   import {
     addDays,
     mondayOf,
@@ -34,6 +35,7 @@
   import Loader from '#lib/ui/Loader.svelte';
   import { showToast } from '#lib/ui/toast.svelte.ts';
   import CaseSummary from './CaseSummary.svelte';
+  import GroupPicker from './GroupPicker.svelte';
   import {
     BASIC_PANELS,
     CASE_TABS,
@@ -64,6 +66,20 @@
   let failed = $state('');
   let tab = $state<CaseTab>('records');
   let menuOpen = $state(false);
+  let pickingGroups = $state(false);
+  let pinned = $derived(sidebar.pinned.some((own) => own.id === caseId));
+
+  async function togglePinned() {
+    menuOpen = false;
+    const next = !pinned;
+    try {
+      await setPinned(caseId, next);
+      showToast(t(next ? 'case.pinned' : 'case.unpinned'));
+    } catch (error) {
+      console.error('變更釘選失敗:', error);
+      showToast(t('sidebar.failed'));
+    }
+  }
   let exporting = $state(false);
   let deletingCase = $state(false);
   let deleteBusy = $state(false);
@@ -118,6 +134,7 @@
       sessions = list;
       failed = '';
       void loadNext(details);
+      void recordRecent(caseId);
     } catch (error) {
       console.error('讀取個案資料失敗:', error);
       failed = String(error);
@@ -351,9 +368,23 @@
         </button>
         {#if menuOpen}
           <div class="menu" role="menu">
+            <button type="button" role="menuitem" onclick={() => void togglePinned()}>
+              {pinned ? t('case.more.unpin') : t('case.more.pin')}
+            </button>
             <button
               type="button"
               role="menuitem"
+              onclick={() => {
+                menuOpen = false;
+                pickingGroups = true;
+              }}
+            >
+              {t('case.more.groups')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              class="danger"
               onclick={() => {
                 menuOpen = false;
                 deletingCase = true;
@@ -547,6 +578,8 @@
     {/snippet}
   </Dialog>
 
+  <GroupPicker bind:open={pickingGroups} {caseId} name={item.name} />
+
   {#if exporting}
     <ExportSessionDialog
       {caseId}
@@ -618,13 +651,17 @@
     background: none;
     font: inherit;
     font-size: 14px;
-    color: var(--danger);
+    color: var(--ink);
     text-align: left;
+    white-space: nowrap;
     cursor: pointer;
   }
   .menu button:hover,
   .menu button:focus-visible {
     background: var(--surface-hover);
+  }
+  .menu .danger {
+    color: var(--danger);
   }
   .tabpanel {
     gap: 14px;
