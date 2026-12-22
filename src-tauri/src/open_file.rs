@@ -25,6 +25,8 @@ pub enum Refusal {
     UnfinishedUpgrade,
     /// 在暫存資料夾裡，例如直接從壓縮檔或郵件附件開啟，之後會被系統清除
     Temporary,
+    /// 讀不到內容，例如雲端硬碟的檔案還沒下載、網路中斷或沒有權限
+    Unreadable,
     /// 檔案或所在的資料夾不能寫入
     NotWritable,
 }
@@ -38,6 +40,7 @@ impl Refusal {
             Self::Backup => "BACKUP",
             Self::UnfinishedUpgrade => "UNFINISHED_UPGRADE",
             Self::Temporary => "TEMPORARY",
+            Self::Unreadable => "UNREADABLE",
             Self::NotWritable => "NOT_WRITABLE",
         }
     }
@@ -61,7 +64,7 @@ pub fn from_args<S: Into<OsString>>(
 pub fn check(path: &Path, temp_dir: &Path) -> Result<(), Refusal> {
     let metadata = fs::metadata(path).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => Refusal::NotFound,
-        _ => Refusal::NotWritable,
+        _ => Refusal::Unreadable,
     })?;
     if !metadata.is_file() || !convert::has_tndb_extension(path) {
         return Err(Refusal::NotADatabase);
@@ -78,7 +81,7 @@ pub fn check(path: &Path, temp_dir: &Path) -> Result<(), Refusal> {
     match convert::is_tndb_file(path) {
         Ok(true) => {}
         Ok(false) => return Err(Refusal::NotADatabase),
-        Err(_) => return Err(Refusal::NotWritable),
+        Err(_) => return Err(Refusal::Unreadable),
     }
     if is_temporary(path, temp_dir) {
         return Err(Refusal::Temporary);
@@ -89,11 +92,11 @@ pub fn check(path: &Path, temp_dir: &Path) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// 兩個路徑是不是同一個檔案
+/// 兩個路徑是不是同一個檔案。有些網路或雲端磁碟查不到實際位置，這時只比對路徑。
 pub fn is_same(a: &Path, b: &Path) -> bool {
     match (fs::canonicalize(a), fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
-        _ => false,
+        _ => a == b && a.exists(),
     }
 }
 

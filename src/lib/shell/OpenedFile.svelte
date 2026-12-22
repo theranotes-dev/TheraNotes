@@ -9,7 +9,7 @@
   import '#lib/case/case.css';
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { authFlow } from '#lib/auth/authFlow.svelte.ts';
   import { flushDrafts } from '#lib/drafts.ts';
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
@@ -19,11 +19,18 @@
   import Button from '#lib/ui/Button.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
   import Loader from '#lib/ui/Loader.svelte';
+  import { problems, showProblem } from '#lib/ui/toast.svelte.ts';
   import { isClosingHeld } from './closeGuard.ts';
   import { startOver } from './startOver.ts';
 
   type Refusal =
-    'NOT_FOUND' | 'NOT_A_DATABASE' | 'BACKUP' | 'UNFINISHED_UPGRADE' | 'TEMPORARY' | 'NOT_WRITABLE';
+    | 'NOT_FOUND'
+    | 'NOT_A_DATABASE'
+    | 'BACKUP'
+    | 'UNFINISHED_UPGRADE'
+    | 'TEMPORARY'
+    | 'UNREADABLE'
+    | 'NOT_WRITABLE';
   type Opened = { path: string; name: string; current: boolean; refusal: Refusal | null };
 
   /** 有不能中斷的工作時，隔多久再看一次 */
@@ -51,7 +58,7 @@
   });
 
   $effect(() => {
-    if (!waiting || authFlow.occupied || busy) return;
+    if (!waiting || authFlow.occupied || authFlow.held > 0 || busy) return;
     if (isClosingHeld()) {
       // 匯出、備份、還原等工作做到一半：檔案留在後端，做完再處理
       waiting = false;
@@ -69,7 +76,12 @@
     } catch (error) {
       console.error('讀取要開啟的檔案失敗:', error);
     }
-    if (!opened || opened.current) return;
+    if (!opened) return;
+    if (opened.current) {
+      // 原本找不到的資料庫回來了（例如外接硬碟已接上）：重新讀取，回到登入頁
+      if (authFlow.missing) startOver();
+      return;
+    }
     asking = null;
     refused = null;
     failure = null;
@@ -91,8 +103,18 @@
       console.error('讀取資料庫位置失敗:', error);
       hasCurrent = true;
     }
-    // 還原前會先保留目前的資料，剛輸入的內容也要在裡面
-    if ($isAuthenticated) await flushDrafts();
+    // 還原前會先保留目前的資料，剛輸入的內容也要在裡面。存不進去時先說明；
+    // 可能就是因為資料庫損毀才要還原，所以再開啟一次就繼續
+    if ($isAuthenticated && !(await flushDrafts())) {
+      const next = t('openFile.backupDraftFailed.next');
+      if (!problems.some((problem) => problem.body === next)) {
+        showProblem(t('record.draftFailed'), next);
+        return;
+      }
+    }
+    // 已經開著另一個備份時先關閉，讓視窗重新讀取這一個
+    restoring = false;
+    await tick();
     backup = path;
     restoring = true;
   }
@@ -105,20 +127,23 @@
       return;
     }
     busy = true;
+    let switched = false;
     try {
       if ($isAuthenticated && !(await flushDrafts())) {
         failure = { title: 'record.draftFailed', next: 'openFile.draftFailed.next' };
         return;
       }
       await invoke('set_existing_db_path', { dbFilePath: opened.path });
+      switched = true;
     } catch (error) {
       console.error('變更資料庫位置失敗:', error);
       if (asking) failure = { title: 'openFile.failed', next: 'openFile.failed.next' };
       else refused = { name: opened.name, reason: 'openFile.failed.next' };
       return;
     } finally {
-      busy = false;
+      if (!switched) busy = false;
     }
+    // busy 維持到重新載入，這段期間送來的檔案留給重新載入後的畫面處理
     startOver();
   }
 </script>

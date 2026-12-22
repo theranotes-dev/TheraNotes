@@ -6,6 +6,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import { formatDateTime } from '#lib/i18n/format.ts';
+  import { holdScreen } from '#lib/auth/authFlow.svelte.ts';
   import { plural, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import Notice from '#lib/auth/Notice.svelte';
   import Alert from '#lib/ui/Alert.svelte';
@@ -17,7 +18,13 @@
   import '#lib/case/case.css';
   import { backupsFolder, type BackupSettings, type BackupSummary } from './backup.ts';
 
-  type BackupInfo = { createdAt: string | null; cases: number | null; sessions: number | null };
+  type BackupInfo = {
+    createdAt: string | null;
+    cases: number | null;
+    sessions: number | null;
+    /** 備份來自另一個資料庫 */
+    otherDatabase?: boolean;
+  };
   type RestoreFailure = { code: string; detail: string; signedOut: boolean };
 
   type Props = {
@@ -47,6 +54,9 @@
   /** 還原完成，但先前的資料沒有放進備份資料夾時，說明放在哪裡 */
   let keptAt = $state('');
   const uid = $props.id();
+
+  // 還原後的說明只出現這一次，看完重新登入之前不處理其他檔案
+  $effect(() => (keptAt || failure?.signedOut ? holdScreen() : undefined));
 
   let readable = $derived(info !== null && info.cases !== null && info.sessions !== null);
 
@@ -209,7 +219,11 @@
         </dl>
       {/if}
       <Notice>
-        {hasCurrent ? t('restoreDialog.notice') : t('restoreDialog.notice.noCurrent')}
+        {info?.otherDatabase
+          ? t('restoreDialog.notice.otherDatabase')
+          : hasCurrent
+            ? t('restoreDialog.notice')
+            : t('restoreDialog.notice.noCurrent')}
       </Notice>
       <span class="cp-cap">
         {info && !readable ? t('restoreDialog.signIn.oldPassword') : t('restoreDialog.signIn')}

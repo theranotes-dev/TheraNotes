@@ -15,7 +15,7 @@
   import ProgressBar from '#lib/ui/ProgressBar.svelte';
   import { flushDrafts } from '#lib/drafts.ts';
   import { problems, showProblem, showToast, toasts } from '#lib/ui/toast.svelte.ts';
-  import { closingNote, isClosingHeld } from './closeGuard.ts';
+  import { closingNote, isClosingHeld, withoutClosing } from './closeGuard.ts';
 
   let closing = $state(false);
   let progress = $state(0);
@@ -53,12 +53,15 @@
         event.preventDefault();
         closing = true;
         progress = 0;
-        try {
-          await invoke('auto_backup_on_exit');
-        } catch (error) {
-          console.error('關閉時備份失敗:', error);
-        }
-        await exit(0);
+        // 結束前不再處理其他事，例如從檔案總管開啟的資料庫
+        await withoutClosing(async () => {
+          try {
+            await invoke('auto_backup_on_exit');
+          } catch (error) {
+            console.error('關閉時備份失敗:', error);
+          }
+          await exit(0);
+        });
       }),
       listen<number>('backup-progress', (event) => (progress = event.payload))
     ];

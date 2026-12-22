@@ -12,7 +12,12 @@ import RestoreDialog from './RestoreDialog.svelte';
 
 const FILE = 'E:\\Backup\\backups\\TheraNotes_backup_20261218_080200.tndb';
 const reload = vi.fn();
-let info: { createdAt: string | null; cases: number | null; sessions: number | null };
+let info: {
+  createdAt: string | null;
+  cases: number | null;
+  sessions: number | null;
+  otherDatabase?: boolean;
+};
 let inspectError: string | null;
 let restoreError: unknown;
 let keptAt: string | null;
@@ -66,6 +71,13 @@ describe('還原資料庫（畫布 A29）', () => {
     await fireEvent.click(button('還原'));
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     expect(invoke).toHaveBeenCalledWith('restore_database', { backupPath: FILE });
+  });
+
+  it('備份來自另一個資料庫時先說明', async () => {
+    info = { ...info, cases: null, sessions: null, otherDatabase: true };
+    render(RestoreDialog, { open: true });
+    await fireEvent.click(button('瀏覽'));
+    expect(await screen.findByText(/此備份來自另一個資料庫/)).toBeInTheDocument();
   });
 
   it('沒看過內容之前不會還原', async () => {

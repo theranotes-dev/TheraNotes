@@ -32,7 +32,7 @@ pub fn copy_to(database: &Path, folder: &Path) -> io::Result<PathBuf> {
 
 /// 複製資料庫旁 system 資料夾裡的設定檔（備份、表單欄位、介面狀態）。
 /// 新位置已經有同名的檔案時保留新位置的。
-fn copy_settings(from: &Path, to: &Path) -> io::Result<()> {
+pub fn copy_settings(from: &Path, to: &Path) -> io::Result<()> {
     if !from.is_dir() {
         return Ok(());
     }

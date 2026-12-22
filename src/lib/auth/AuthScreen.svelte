@@ -93,8 +93,9 @@
       showRestore ||
       upgrade !== null ||
       ['loading', 'recoverPassword', 'saveCode'].includes(view);
+    authFlow.missing = view === 'notFound';
   });
-  onDestroy(() => (authFlow.occupied = false));
+  onDestroy(() => (authFlow.occupied = authFlow.missing = false));
 
   async function refreshLocation() {
     try {

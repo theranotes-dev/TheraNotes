@@ -160,3 +160,75 @@ fn a_chosen_name_is_kept_even_while_the_file_is_away() {
     fs::write(&named, "").unwrap();
     assert_eq!(convert::locate_named(dir.path(), "工作用.db"), named);
 }
+
+#[test]
+fn a_chosen_folder_that_is_away_is_never_replaced_by_the_default_one() {
+    let dir = TempDir::new().unwrap();
+    let default_dir = dir.path().join("預設");
+    let usb = dir.path().join("外接硬碟");
+    fs::create_dir(&default_dir).unwrap();
+    // 1.x 搬移資料庫時，舊的一份會留在預設的資料夾
+    fs::write(default_dir.join("TheraNotes.db"), "舊資料").unwrap();
+    let usb_name = usb.to_str();
+
+    // 1.x 的設定只有資料夾，沒有檔名
+    let saved = convert::saved_path(usb_name, None, &default_dir);
+    assert!(saved.starts_with(&usb) && !saved.exists());
+    let saved = convert::saved_path(usb_name, Some("工作用.tndb"), &default_dir);
+    assert_eq!(saved, usb.join("工作用.tndb"));
+
+    // 接回來之後用那裡的檔案
+    fs::create_dir(&usb).unwrap();
+    fs::write(usb.join("TheraNotes.db"), "目前的資料").unwrap();
+    assert_eq!(
+        convert::saved_path(usb_name, None, &default_dir),
+        usb.join("TheraNotes.db")
+    );
+    // 沒有選過資料夾時用預設的位置
+    assert_eq!(
+        convert::saved_path(None, None, &default_dir),
+        default_dir.join("TheraNotes.db")
+    );
+}
+
+#[test]
+fn an_upgraded_file_that_is_away_is_not_replaced_by_the_old_db() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("工作用.db"), "升級前的資料").unwrap();
+    // 登入後記的是升級後的檔名，.tndb 不在時要說明找不到，不可再用舊的 .db
+    let saved = convert::saved_path(dir.path().to_str(), Some("工作用.tndb"), dir.path());
+    assert_eq!(saved, dir.path().join("工作用.tndb"));
+}
+
+#[test]
+fn a_database_keeps_its_id_in_copies_and_after_a_password_change() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("TheraNotes.tndb");
+    let password = random_password();
+    let conn = tndb::open(&path, &password).unwrap();
+    conn.execute_batch("CREATE TABLE cases (id INTEGER); INSERT INTO cases VALUES (1);")
+        .unwrap();
+    let id = convert::database_id(&path).unwrap();
+    assert_eq!(id.len(), 32);
+    conn.pragma_update(None, "rekey", random_password())
+        .unwrap();
+    conn.execute_batch("VACUUM").unwrap();
+    drop(conn);
+    assert_eq!(convert::database_id(&path), Some(id.clone()));
+
+    let as_db = dir.path().join("匯出.db");
+    convert::tndb_to_db(&path, &as_db).unwrap();
+    assert_eq!(convert::database_id(&as_db), Some(id.clone()));
+
+    // 另一個資料庫不同；讀不到或沒有加密的檔案沒有識別碼
+    let other = database(dir.path(), "另一個.tndb");
+    assert_ne!(convert::database_id(&other), Some(id));
+    assert_eq!(convert::database_id(&dir.path().join("不存在.tndb")), None);
+    let plain = dir.path().join("沒有加密.db");
+    fs::write(
+        &plain,
+        [b"SQLite format 3\0".as_slice(), &[0; 100]].concat(),
+    )
+    .unwrap();
+    assert_eq!(convert::database_id(&plain), None);
+}

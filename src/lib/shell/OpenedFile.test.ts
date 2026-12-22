@@ -14,9 +14,10 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
 const startOver = vi.fn();
 vi.mock('./startOver.ts', () => ({ startOver: () => startOver() }));
 
-import { authFlow } from '#lib/auth/authFlow.svelte.ts';
+import { authFlow, holdScreen } from '#lib/auth/authFlow.svelte.ts';
 import { createDraft } from '#lib/drafts.ts';
 import { isAuthenticated } from '#lib/stores/authStore.ts';
+import { problems } from '#lib/ui/toast.svelte.ts';
 import { withoutClosing } from './closeGuard.ts';
 import OpenedFile from './OpenedFile.svelte';
 
@@ -33,7 +34,8 @@ let failing: string | null;
 beforeEach(() => {
   opened = null;
   failing = null;
-  authFlow.occupied = false;
+  authFlow.occupied = authFlow.missing = false;
+  problems.length = 0;
   isAuthenticated.set(false);
   startOver.mockReset();
   invoke.mockReset();
@@ -141,9 +143,68 @@ describe('從檔案總管或 Finder 開啟 .tndb', () => {
     expect(switched()).toEqual([]);
   });
 
+  it('還原視窗開著時再開啟另一個備份，改為讀取後面這一個', async () => {
+    // 瀏覽器關閉 <dialog> 後，close 事件晚一步才到
+    HTMLDialogElement.prototype.showModal = function () {
+      this.setAttribute('open', '');
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.removeAttribute('open');
+      setTimeout(() => this.dispatchEvent(new Event('close')));
+    };
+    opened = file({ path: '/備份/週一.tndb', refusal: 'BACKUP' });
+    render(OpenedFile);
+    expect(await screen.findByRole('textbox')).toHaveValue('/備份/週一.tndb');
+    opened = file({ path: '/備份/週二.tndb', refusal: 'BACKUP' });
+    arrive();
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('/備份/週二.tndb'));
+    expect(invoke).toHaveBeenLastCalledWith('inspect_backup', { path: '/備份/週二.tndb' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByRole('textbox')).toHaveValue('/備份/週二.tndb');
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+  });
+
+  it('草稿存不進去時先說明，再開啟一次才進入還原', async () => {
+    isAuthenticated.set(true);
+    failing = 'save_draft';
+    const draft = createDraft({ kind: 'new_session', caseId: 1 });
+    draft.save('寫到一半');
+    opened = file({ refusal: 'BACKUP' });
+    render(OpenedFile);
+    await waitFor(() => expect(problems).toHaveLength(1));
+    expect(problems[0].body).toContain('請先複製至其他地方');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    opened = file({ refusal: 'BACKUP' });
+    arrive();
+    expect(await screen.findByRole('dialog', { name: '還原資料庫' })).toBeInTheDocument();
+    failing = null;
+    await draft.discard();
+  });
+
+  it('還原碼還在畫面上時先等，收起後才處理', async () => {
+    isAuthenticated.set(true);
+    const release = holdScreen();
+    opened = file();
+    render(OpenedFile);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    release();
+    expect(await screen.findByRole('dialog', { name: '改用另一個資料庫？' })).toBeInTheDocument();
+  });
+
+  it('原本找不到的資料庫回來後再開啟，重新讀取', async () => {
+    authFlow.missing = true;
+    opened = file({ current: true });
+    render(OpenedFile);
+    await waitFor(() => expect(startOver).toHaveBeenCalledOnce());
+    expect(switched()).toEqual([]);
+  });
+
   it.each([
     ['NOT_A_DATABASE', '不是 TheraNotes 資料庫'],
     ['TEMPORARY', '位於暫存資料夾'],
+    ['UNREADABLE', '無法讀取此檔案'],
     ['NOT_WRITABLE', '無法寫入'],
     ['NOT_FOUND', '找不到此檔案'],
     ['UNFINISHED_UPGRADE', '升級未完成']
@@ -164,6 +225,7 @@ describe('從檔案總管或 Finder 開啟 .tndb', () => {
     render(OpenedFile);
     await waitFor(() => expect(opened).toBeNull());
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(startOver).not.toHaveBeenCalled();
     failing = 'set_existing_db_path';
     opened = file();
     arrive();

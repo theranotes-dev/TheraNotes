@@ -6,6 +6,7 @@
   import RecoveryCodePanel from '#lib/auth/RecoveryCodePanel.svelte';
   import { WRONG_PASSWORD, today, type RecoveryCodeInfo } from '#lib/auth/recoveryCode.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
+  import { withoutClosing } from '#lib/shell/closeGuard.ts';
   import Button from '#lib/ui/Button.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
   import Loader from '#lib/ui/Loader.svelte';
@@ -53,7 +54,7 @@
     failure = '';
     phase = 'working';
     try {
-      const code = await invoke<string>('issue_recovery_code', { password });
+      const code = await withoutClosing(() => invoke<string>('issue_recovery_code', { password }));
       codeInfo = { code, path, date: today(), kind: replacing ? 'updated' : 'created' };
       password = '';
       phase = 'code';

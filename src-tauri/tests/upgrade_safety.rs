@@ -265,6 +265,9 @@ fn a_db_from_1_x_is_upgraded_completely_before_it_gets_its_name() {
     let conn = tndb::open(&path, &password).unwrap();
     assert_eq!(get_db_version(&conn).unwrap(), CURRENT_SCHEMA_VERSION);
     assert_eq!(content_hash(&conn), before);
+    // 升級後仍是同一個資料庫，1.x 的備份才會一起算在保留份數內
+    assert!(convert::database_id(&path).is_some());
+    assert_eq!(convert::database_id(&path), convert::database_id(&original));
 }
 
 #[test]

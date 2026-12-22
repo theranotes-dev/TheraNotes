@@ -13,6 +13,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 
 import { isClosingHeld } from '#lib/shell/closeGuard.ts';
 import { isAuthenticated } from '#lib/stores/authStore.ts';
+import { authFlow } from './authFlow.svelte.ts';
 import AuthScreen from './AuthScreen.svelte';
 
 type Backend = {
@@ -136,6 +137,9 @@ describe('登入', () => {
     expect(await screen.findAllByText(NEW_CODE)).toHaveLength(2);
     expect(screen.getByRole('heading', { name: '保存還原碼' })).toBeInTheDocument();
     expect(get(isAuthenticated)).toBe(false);
+    // 這時不可換成另一個資料庫，還原碼只顯示這一次
+    expect(authFlow.occupied).toBe(true);
+    expect(authFlow.held).toBe(1);
 
     const start = screen.getByRole('button', { name: '開始使用' });
     expect(start).toBeDisabled();
@@ -251,10 +255,12 @@ describe('找不到資料庫', () => {
 
     expect(await screen.findByRole('heading', { name: '找不到資料庫' })).toBeInTheDocument();
     expect(screen.getByText('/data/TheraNotes.tndb')).toBeInTheDocument();
+    expect(authFlow).toMatchObject({ occupied: false, missing: true });
 
     backend.exists = true;
     await fireEvent.click(screen.getByRole('button', { name: '重新嘗試' }));
     expect(await screen.findByLabelText('資料庫密碼')).toBeInTheDocument();
+    expect(authFlow).toMatchObject({ occupied: false, missing: false });
   });
 });
 

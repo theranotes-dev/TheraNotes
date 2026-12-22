@@ -135,11 +135,18 @@ pub fn summary(backups_dir: &Path) -> io::Result<Summary> {
 
 /// 只留最新的 `keep` 份，其餘刪除，回傳刪掉的檔案。`keep` 至少視為 1。
 ///
+/// 只算與 `just_created` 同一個資料庫的備份。同一個資料夾可能放了好幾個資料庫的備份，
+/// 屬於其他資料庫或無法分辨的一律留著。
+///
 /// `just_created` 是剛完成的那一份，一定留下。新舊看的是檔名上的時間，電腦的時間調整過
 /// （或到了較晚的時區）時，剛完成的那一份反而可能排在後面。
 pub fn prune(backups_dir: &Path, keep: u32, just_created: &Path) -> io::Result<Vec<PathBuf>> {
     let keep = clamp_keep_count(keep) as usize;
+    let Some(database) = convert::database_id(just_created) else {
+        return Ok(Vec::new());
+    };
     let mut backups = list(backups_dir)?;
+    backups.retain(|backup| convert::database_id(&backup.path).as_ref() == Some(&database));
     // 穩定排序：剛完成的移到最前面，其餘維持由新到舊
     backups.sort_by_key(|backup| backup.path != just_created);
     let mut removed = Vec::new();

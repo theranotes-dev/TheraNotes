@@ -931,5 +931,8 @@
   "openFile.refused.UNFINISHED_UPGRADE": "此檔案是升級未完成時留下的，請改為開啟原本的資料庫。",
   "openFile.refused.TEMPORARY": "此檔案位於暫存資料夾，隨時可能被系統清除。請先將檔案移至其他資料夾，再重新開啟。",
   "openFile.refused.NOT_WRITABLE": "無法寫入此檔案或所在的資料夾。請將檔案移至可寫入的位置，再重新開啟。",
-  "restoreDialog.opened": "此檔案是備份。若要使用其中的資料，請以還原的方式開啟。"
+  "restoreDialog.opened": "此檔案是備份。若要使用其中的資料，請以還原的方式開啟。",
+  "openFile.refused.UNREADABLE": "無法讀取此檔案。若檔案存放於雲端或網路磁碟，請確認檔案已下載、連線正常，再重新開啟。",
+  "openFile.backupDraftFailed.next": "剛輸入的內容仍保留於此畫面，請先複製至其他地方。若仍要還原，請再開啟一次備份檔。",
+  "restoreDialog.notice.otherDatabase": "此備份來自另一個資料庫。還原後，目前的資料庫將改為此備份的內容。目前的資料會先自動備份，之後仍可復原。"
 }
