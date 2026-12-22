@@ -3,6 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
+const save = vi.fn();
+vi.mock('@tauri-apps/plugin-dialog', () => ({ save: (...args: unknown[]) => save(...args) }));
+const revealItemInDir = vi.fn();
+vi.mock('@tauri-apps/plugin-opener', () => ({
+  revealItemInDir: (...args: unknown[]) => revealItemInDir(...args)
+}));
 const goto = vi.fn();
 vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) }));
 
@@ -82,6 +88,9 @@ beforeEach(() => {
   toasts.length = 0;
   invoke.mockReset();
   goto.mockReset();
+  save.mockReset();
+  save.mockResolvedValue('/tmp/紀錄.docx');
+  revealItemInDir.mockReset();
   invoke.mockImplementation(async (command: string) => {
     switch (command) {
       case 'get_case_details':
@@ -100,6 +109,8 @@ beforeEach(() => {
         return { pendingDays: 14, sessionMinutes: 50 };
       case 'list_appointments_by_date_range':
         return [];
+      case 'export_sessions':
+        return 3;
       case 'sidebar_data':
         return { pinned: [], groups: [], recent: [] };
       default:
@@ -270,6 +281,43 @@ describe('個案頁', () => {
     await fireEvent.click(confirm);
     await waitFor(() => expect(goto).toHaveBeenCalled());
     expect(uploadsOf(1).rejected).toHaveLength(0);
+  });
+
+  it('匯出後可以開啟資料夾；打不開時說明', async () => {
+    await renderPage();
+    await fireEvent.click(screen.getByRole('button', { name: '匯出紀錄' }));
+    const dialog = screen.getByRole('dialog', { name: '匯出諮商紀錄' });
+    await fireEvent.click(within(dialog).getByRole('button', { name: '匯出' }));
+    await waitFor(() => expect(toasts.at(-1)?.message).toBe('已匯出 3 筆紀錄'));
+    expect(screen.queryByRole('dialog', { name: '匯出諮商紀錄' })).not.toBeInTheDocument();
+    revealItemInDir.mockRejectedValue('no file manager');
+    expect(toasts.at(-1)?.action?.label).toBe('開啟資料夾');
+    await toasts.at(-1)?.action?.run();
+    expect(revealItemInDir).toHaveBeenCalledWith('/tmp/紀錄.docx');
+    expect(await screen.findByText('無法開啟資料夾')).toBeInTheDocument();
+    expect(screen.getByText('檔案已儲存於 /tmp/紀錄.docx')).toBeInTheDocument();
+  });
+
+  it('由刪除個案的視窗匯出時，結果留在該視窗，重新開啟後不再顯示', async () => {
+    await renderPage();
+    const askDelete = async () => {
+      await fireEvent.click(screen.getByRole('button', { name: '更多操作，包含刪除個案' }));
+      await fireEvent.click(screen.getByRole('menuitem', { name: '刪除個案' }));
+      return screen.getByRole('alertdialog');
+    };
+    let confirm = await askDelete();
+    await fireEvent.click(within(confirm).getByRole('button', { name: '匯出紀錄' }));
+    const dialog = screen.getByRole('dialog', { name: '匯出諮商紀錄' });
+    expect(within(dialog).getByRole('checkbox', { name: '心理師札記' })).toBeChecked();
+    await fireEvent.click(within(dialog).getByRole('button', { name: '匯出' }));
+    expect(await within(confirm).findByText('已匯出 3 筆紀錄')).toBeInTheDocument();
+    expect(toasts).toHaveLength(0);
+    await fireEvent.click(within(confirm).getByRole('button', { name: '開啟資料夾' }));
+    expect(revealItemInDir).toHaveBeenCalledWith('/tmp/紀錄.docx');
+
+    await fireEvent.click(within(confirm).getByRole('button', { name: '取消' }));
+    confirm = await askDelete();
+    expect(within(confirm).getByText('建議先匯出紀錄留存。')).toBeInTheDocument();
   });
 
   it('刪除個案要輸入個案代號才能按', async () => {

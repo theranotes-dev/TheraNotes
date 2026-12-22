@@ -257,6 +257,22 @@ impl DateFormat {
             _ => None,
         }
     }
+
+    /// 把 `YYYY-MM-DD` 換成這個格式，與畫面上的 `formatYmd()` 相同：民國元年以前寫西元年，
+    /// 無法辨識的內容原樣回傳（舊資料可能不是標準寫法）
+    pub fn format(self, date: &str) -> String {
+        use chrono::Datelike;
+        let Ok(day) = chrono::NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d") else {
+            return date.to_string();
+        };
+        match self {
+            DateFormat::Iso => day.format("%Y-%m-%d").to_string(),
+            DateFormat::Roc if day.year() > 1911 => {
+                format!("{}{}", day.year() - 1911, day.format("/%m/%d"))
+            }
+            DateFormat::Slash | DateFormat::Roc => day.format("%Y/%m/%d").to_string(),
+        }
+    }
 }
 
 /// 每週從哪一天開始：行事曆、今日頁的本週與日期欄位的月曆都照這個排

@@ -10,6 +10,10 @@ pub mod restore;
 pub mod relocate;
 // 附件存入加密資料庫
 pub mod attachments;
+// 匯出諮商紀錄；docx 與 pdf 是兩種格式的排版
+mod docx;
+pub mod export;
+mod pdf;
 // 表單草稿存入加密資料庫
 pub mod drafts;
 // 密碼與還原碼的日期紀錄、還原碼檔案的預設儲存位置

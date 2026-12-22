@@ -360,3 +360,15 @@ mod sidebar {
         );
     }
 }
+
+#[test]
+fn dates_are_written_in_the_chosen_format() {
+    use theranotes_lib::preferences::DateFormat;
+    assert_eq!(DateFormat::Iso.format("2026-12-19"), "2026-12-19");
+    assert_eq!(DateFormat::Slash.format("2026-12-19"), "2026/12/19");
+    assert_eq!(DateFormat::Roc.format("2026-12-19"), "115/12/19");
+    assert_eq!(DateFormat::Roc.format("1912-01-01"), "1/01/01");
+    assert_eq!(DateFormat::Roc.format("1911-12-31"), "1911/12/31");
+    assert_eq!(DateFormat::Roc.format("民國七十年"), "民國七十年");
+    assert_eq!(DateFormat::Slash.format(""), "");
+}
