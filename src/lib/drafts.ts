@@ -17,8 +17,10 @@ export interface Draft {
   load(): Promise<string | null>;
   /** 排入儲存，停止輸入一小段時間後才真正寫入 */
   save(content: string): void;
-  /** 把還沒寫入的內容立刻寫入。回傳 false 表示寫不進去，內容留著，下次再試 */
+  /** 把還沒寫入的內容立刻寫入，並等寫到一半的完成。回傳 false 表示寫不進去，內容留著，下次再試 */
   flush(): Promise<boolean>;
+  /** 離開表單時呼叫：最後寫入一次，之後不再重試。回傳 false 表示寫不進去 */
+  finish(): Promise<boolean>;
   /** 刪除草稿，並取消還沒寫入的內容 */
   discard(): Promise<void>;
 }
@@ -30,6 +32,15 @@ export const SAVE_DELAY_MS = 400;
 const LEGACY_KEY = /^(newCaseForm_autosave|editCaseForm_autosave_\d+|sessionForm_autosave(_\d+)?)$/;
 
 let legacyMove: Promise<void> | null = null;
+
+/** 開著的表單裡還沒寫入的草稿 */
+const unwritten = new Set<Draft>();
+
+/** 關閉程式前把還沒寫入的草稿寫入。回傳 false 表示有草稿寫不進去 */
+export async function flushDrafts(): Promise<boolean> {
+  const results = await Promise.all([...unwritten].map((draft) => draft.flush()));
+  return results.every(Boolean);
+}
 
 /**
  * 把舊版留在 localStorage 的草稿移進資料庫，成功後清除。
@@ -87,6 +98,8 @@ export function createDraft(
   let queue: Promise<unknown> = Promise.resolve();
   /** 捨棄過幾次：捨棄前送出的內容寫入失敗時，不再留著重試 */
   let discards = 0;
+  /** 正在進行的寫入 */
+  let running: Promise<boolean> | null = null;
 
   function enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const result = queue.then(operation, operation);
@@ -101,12 +114,22 @@ export function createDraft(
     }
   }
 
-  async function flush(): Promise<boolean> {
+  function flush(): Promise<boolean> {
     cancelTimer();
-    if (pending === null) return true;
+    if (pending === null) return running ?? Promise.resolve(true);
     const content = pending;
-    const generation = discards;
     pending = null;
+    const writing = write(content).then((saved) => {
+      if (running === writing) running = null;
+      if (saved && pending === null && running === null) unwritten.delete(draft);
+      return saved;
+    });
+    running = writing;
+    return writing;
+  }
+
+  async function write(content: string): Promise<boolean> {
+    const generation = discards;
     let saved = true;
     try {
       await enqueue(() => invoke<void>('save_draft', { ...args, content }));
@@ -120,24 +143,34 @@ export function createDraft(
     return saved;
   }
 
-  return {
+  const draft: Draft = {
     async load() {
       await moveLegacyDrafts();
       return enqueue(() => invoke<string | null>('load_draft', args));
     },
     save(content: string) {
       pending = content;
+      unwritten.add(draft);
       cancelTimer();
       timer = setTimeout(() => void flush(), delayMs);
     },
     flush,
+    async finish() {
+      const saved = await flush();
+      cancelTimer();
+      pending = null;
+      unwritten.delete(draft);
+      return saved;
+    },
     discard() {
       cancelTimer();
       pending = null;
+      unwritten.delete(draft);
       discards += 1;
       return enqueue(() => invoke<void>('discard_draft', args)).catch(() => {
         console.error('草稿清除失敗');
       });
     }
   };
+  return draft;
 }

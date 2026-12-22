@@ -208,7 +208,7 @@
       await load();
     } catch (error) {
       console.error('復原隱藏失敗:', error);
-      showProblem(t('common.undoFailed'), t('common.tryAgainLater'));
+      showProblem(t('common.undoFailed'), t('today.unhideFailed.next'));
     }
   }
 
@@ -290,8 +290,8 @@
           <span class="empty-icon">
             <svg
               viewBox="0 0 24 24"
-              width="26"
-              height="26"
+              width="24"
+              height="24"
               fill="none"
               stroke="currentColor"
               stroke-width="1.75"

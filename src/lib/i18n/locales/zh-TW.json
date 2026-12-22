@@ -876,5 +876,8 @@
   "sidebar.group.orderFailed": "無法調整群組順序",
   "today.hideFailed": "無法隱藏待補紀錄",
   "record.draftFailed": "草稿無法儲存",
-  "record.draftFailed.left": "離開前最後輸入的內容可能沒有保留，請確認後再繼續。"
+  "record.draftFailed.left": "離開前最後輸入的內容可能沒有保留，請確認後再繼續。",
+  "today.unhideFailed.next": "此筆紀錄仍可於個案頁新增。",
+  "sidebar.group.orderFailed.next": "請確認側欄目前的順序，再試一次。",
+  "closing.draftFailed.next": "內容仍保留於此畫面。若仍要關閉程式，請再關閉一次，未儲存的內容將不會保留。"
 }

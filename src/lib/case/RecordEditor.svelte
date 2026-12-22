@@ -21,7 +21,7 @@
   import { firstInvalidDate } from '#lib/ui/dateGrid.ts';
   import TextField from '#lib/ui/TextField.svelte';
   import Loader from '#lib/ui/Loader.svelte';
-  import { showProblem, showToast } from '#lib/ui/toast.svelte.ts';
+  import { dismissProblem, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
   import CaseSummary from './CaseSummary.svelte';
   import { newestFirst } from './caseView.ts';
   import RecordList from './RecordList.svelte';
@@ -44,7 +44,7 @@
   let editingSession = $state<Session | null>(null);
   let failed = $state('');
   /** 紀錄或草稿存不了的說明，留在畫面上直到關閉或存成功 */
-  let saveFailed = $state.raw<{ title: string; detail: string } | null>(null);
+  let saveFailed = $state.raw<{ about: 'record' | 'draft'; title: string } | null>(null);
 
   let form = $state<Fields>({
     sessionDate: '',
@@ -59,6 +59,10 @@
   let draftSavedAt = $state<Date | null>(null);
   /** 草稿寫不進去，要讓使用者知道內容還沒有存下來 */
   let draftFailed = $state(false);
+  /** 這次開啟後送過草稿；改回原本的內容時要捨棄 */
+  let unsavedDraft = false;
+  /** 帶入的內容取自 1.x 的共用草稿，還沒存成這位個案自己的草稿 */
+  let sharedDraft: Draft | null = null;
   let dateError = $state('');
   let writing = $state<HTMLElement>();
   let saving = $state(false);
@@ -86,7 +90,24 @@
 
   function draftResult(saved: boolean) {
     draftFailed = !saved;
-    if (saved) draftSavedAt = new Date();
+    if (!saved) return;
+    draftSavedAt = new Date();
+    if (saveFailed?.about === 'draft') saveFailed = null;
+    dismissProblem(t('record.draftFailed'));
+    // 內容已存成這位個案自己的草稿，共用的那一份才可以刪除
+    void sharedDraft?.discard();
+    sharedDraft = null;
+  }
+
+  /** 不留草稿：已儲存、捨棄，或改回原本的內容 */
+  async function dropDraft() {
+    unsavedDraft = false;
+    draftSavedAt = null;
+    draftFailed = false;
+    dismissProblem(t('record.draftFailed'));
+    const shared = sharedDraft;
+    sharedDraft = null;
+    await Promise.all([draft?.discard(), shared?.discard()]);
   }
 
   async function restoreDraft(start: Fields) {
@@ -121,18 +142,18 @@
     }
     form = restored;
     if (source !== own) {
-      // 取自共用草稿時，改存成這位個案自己的草稿；存成功才刪除共用的那一份
+      // 取自共用草稿時，改存成這位個案自己的草稿
+      sharedDraft = source;
       own.save(JSON.stringify(restored));
-      if (await own.flush()) await source.discard();
+      await own.flush();
     }
+    unsavedDraft = true;
     showToast(t('record.draftRestored'), {
       action: {
         label: t('record.draftDiscard'),
         run: () => {
-          void own.discard();
           form = { ...start };
-          draftSavedAt = null;
-          draftFailed = false;
+          void dropDraft();
         }
       }
     });
@@ -216,17 +237,20 @@
   // 離開時把還沒寫入的草稿寫進資料庫（已儲存或已捨棄的不再寫）
   onDestroy(() => {
     if (left) return;
-    void draft?.flush().then((saved) => {
+    void draft?.finish().then((saved) => {
       if (!saved) showProblem(t('record.draftFailed'), t('record.draftFailed.left'));
     });
   });
 
-  // 自動儲存草稿
+  // 自動儲存草稿；改回原本的內容時不留草稿
   $effect(() => {
     const snapshot: Fields = { ...form };
     if (!ready || !initial || !draft || left) return;
     if (changed(snapshot, initial)) {
       draft.save(JSON.stringify(snapshot));
+      unsavedDraft = true;
+    } else if (unsavedDraft) {
+      void dropDraft();
     }
   });
 
@@ -266,13 +290,13 @@
         });
       }
       left = true;
-      await draft?.discard();
+      await dropDraft();
       showToast(t('record.saved'));
       notifyCasesChanged();
       void openCase(caseId);
     } catch (error) {
       console.error('儲存紀錄失敗:', error);
-      saveFailed = { title: t('record.failed'), detail: String(error) };
+      saveFailed = { about: 'record', title: t('record.failed') };
     } finally {
       saving = false;
     }
@@ -284,7 +308,7 @@
     if (changed({ ...form }, initial)) {
       draft.save(JSON.stringify(form));
       if (!(await draft.flush())) {
-        saveFailed = { title: t('record.draftFailed'), detail: '' };
+        saveFailed = { about: 'draft', title: t('record.draftFailed') };
         return;
       }
       showToast(t('record.draftKept'));
@@ -356,7 +380,6 @@
       <div class="save-failed">
         <Alert tone="danger" title={saveFailed.title} onclose={() => (saveFailed = null)}>
           <span>{t('record.failed.next')}</span>
-          {#if saveFailed.detail}<span class="cp-cap">{saveFailed.detail}</span>{/if}
         </Alert>
       </div>
     {/if}

@@ -194,7 +194,7 @@
     background: transparent;
     color: var(--ink);
     font: inherit;
-    font-size: 14px;
+    font-size: 15px;
     line-height: 1.5;
     text-align: left;
     cursor: pointer;

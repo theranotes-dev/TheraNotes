@@ -2,16 +2,23 @@
 <script lang="ts">
   import { t } from '#lib/i18n/index.svelte.ts';
   import Alert from '#lib/ui/Alert.svelte';
-  import { LINKS, type LinkName } from './links.ts';
+  import { linkUrl, type LinkName } from './links.ts';
 
   let { name = $bindable(null) }: { name?: LinkName | null } = $props();
+
+  // 關於頁展開全文後，按下的連結可能離這裡很遠，要捲到看得見的位置
+  function reveal(node: HTMLElement) {
+    node.scrollIntoView?.({ block: 'nearest' });
+  }
 </script>
 
 {#if name}
-  <Alert tone="danger" title={t('about.link.failed')} onclose={() => (name = null)}>
-    <span>{t('about.link.failed.next')}</span>
-    <span class="url">{LINKS[name]}</span>
-  </Alert>
+  <div {@attach reveal}>
+    <Alert tone="danger" title={t('about.link.failed')} onclose={() => (name = null)}>
+      <span>{t('about.link.failed.next')}</span>
+      <span class="url">{linkUrl(name)}</span>
+    </Alert>
+  </div>
 {/if}
 
 <style>

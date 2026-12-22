@@ -24,6 +24,8 @@ vi.mock('@tauri-apps/api/window', () => ({
 vi.mock('@tauri-apps/plugin-process', () => ({ exit: (...args: unknown[]) => exit(...args) }));
 
 import ClosingBackup from './ClosingBackup.svelte';
+import { createDraft } from '#lib/drafts.ts';
+import { problems } from '#lib/ui/toast.svelte.ts';
 import { withoutClosing } from './closeGuard.ts';
 
 let due: boolean;
@@ -57,6 +59,41 @@ describe('關閉時備份（畫布 A46）', () => {
     await handled;
     expect(event.preventDefault).not.toHaveBeenCalled();
     expect(screen.queryByText('備份完成後將自動關閉 TheraNotes。')).not.toBeInTheDocument();
+  });
+
+  it('關閉前先存好草稿；存不進去時先說明，再關閉一次才關閉', async () => {
+    due = false;
+    render(ClosingBackup);
+    const draft = createDraft({ kind: 'new_case' });
+    const usual = invoke.getMockImplementation()!;
+    let broken = false;
+    const written: unknown[] = [];
+    invoke.mockImplementation((command: string, args?: { content: string }) => {
+      if (command === 'discard_draft') return Promise.resolve(null);
+      if (command !== 'save_draft') return usual(command);
+      if (broken) return Promise.reject('database is locked');
+      written.push(args?.content);
+      return Promise.resolve(null);
+    });
+
+    draft.save('剛輸入的內容');
+    const first = close();
+    await first.handled;
+    expect(written).toEqual(['剛輸入的內容']);
+    expect(first.event.preventDefault).not.toHaveBeenCalled();
+
+    broken = true;
+    draft.save('存不進去的內容');
+    const second = close();
+    await second.handled;
+    expect(second.event.preventDefault).toHaveBeenCalled();
+    expect(problems.map((problem) => problem.title)).toEqual(['草稿無法儲存']);
+
+    const third = close();
+    await third.handled;
+    expect(third.event.preventDefault).not.toHaveBeenCalled();
+    problems.splice(0);
+    await draft.discard();
   });
 
   it('備份期間顯示進度，完成後關閉；期間再按關閉不會重複備份', async () => {

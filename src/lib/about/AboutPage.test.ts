@@ -6,7 +6,7 @@ const openUrl = vi.fn();
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: (url: string) => openUrl(url) }));
 
 const windows = vi.hoisted(() => ({
-  existing: null as null | { setFocus: () => Promise<void> },
+  existing: null as null | { setFocus: () => Promise<void>; unminimize: () => Promise<void> },
   outcome: 'tauri://created',
   opened: [] as { label: string; options: { url: string; title: string } }[]
 }));
@@ -99,9 +99,11 @@ describe('關於頁（畫布 A39）', () => {
     });
 
     const setFocus = vi.fn().mockResolvedValue(undefined);
-    windows.existing = { setFocus };
+    const unminimize = vi.fn().mockResolvedValue(undefined);
+    windows.existing = { setFocus, unminimize };
     await fireEvent.click(button);
     await waitFor(() => expect(setFocus).toHaveBeenCalledOnce());
+    expect(unminimize).toHaveBeenCalledOnce();
     expect(windows.opened).toHaveLength(1);
 
     windows.existing = null;

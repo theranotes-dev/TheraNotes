@@ -28,6 +28,10 @@ export function showToast(
   message: string,
   options: { action?: ToastAction; duration?: number } = {}
 ): number {
+  // 「復原」是寫回操作之前的狀態，之後又做了別的操作就不能再用舊的復原，只留最新的一個
+  if (options.action) {
+    for (const toast of toasts.filter((shown) => shown.action)) dismissToast(toast.id);
+  }
   const id = nextId++;
   toasts.push({ id, message, action: options.action });
   const duration =

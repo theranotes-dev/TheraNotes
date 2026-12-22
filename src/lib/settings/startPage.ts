@@ -50,6 +50,8 @@ export function readLastRoute(): string | null {
 }
 
 export function rememberRoute(hash: string) {
+  // 不能直接開啟的畫面（例如關於頁）不記，下次回到前一個畫面
+  if (routeFromHash(hash) === null) return;
   try {
     localStorage.setItem(LAST_ROUTE_KEY, hash || '#/');
   } catch {

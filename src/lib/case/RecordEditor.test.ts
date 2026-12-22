@@ -205,12 +205,27 @@ describe('撰寫紀錄', () => {
     expect(goto).not.toHaveBeenCalled();
     expect((screen.getByLabelText('諮商紀錄') as HTMLTextAreaElement).value).toBe('寫到一半');
 
+    // 之後存得進去時，失敗的說明要消失
     broken = false;
+    await fireEvent.input(screen.getByLabelText('諮商紀錄'), { target: { value: '寫到一半了' } });
+    expect(await screen.findByText(/草稿已自動儲存/)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: '暫存為草稿' }));
     await waitFor(() =>
       expect(goto).toHaveBeenLastCalledWith(expect.stringMatching(/\/cases\/1$/))
     );
     expect(drafts.size).toBe(1);
+  });
+
+  it('改回原本的內容時不留草稿', async () => {
+    await renderEditor();
+    const notes = screen.getByLabelText('諮商紀錄') as HTMLTextAreaElement;
+    const original = notes.value;
+    await fireEvent.input(notes, { target: { value: '先寫再刪' } });
+    await waitFor(() => expect(drafts.size).toBe(1), { timeout: 2000 });
+    await fireEvent.input(notes, { target: { value: original } });
+    await waitFor(() => expect(drafts.size).toBe(0));
+    expect(screen.queryByText(/草稿已自動儲存/)).not.toBeInTheDocument();
   });
 
   it('暫存為草稿後再開啟會自動帶入，並可捨棄', async () => {

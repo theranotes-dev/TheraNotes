@@ -181,7 +181,7 @@
     try {
       await reorderGroups(ids);
     } catch (error) {
-      showProblem(t('sidebar.group.orderFailed'), t('common.tryAgainLater'));
+      showProblem(t('sidebar.group.orderFailed'), t('sidebar.group.orderFailed.next'));
       console.error('調整群組順序失敗:', error);
     }
   }

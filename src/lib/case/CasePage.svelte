@@ -99,7 +99,7 @@
   let deleteFailed = $state('');
   let recordToDelete = $state<Session | null>(null);
   let deleteRecordOpen = $state(false);
-  let deleteRecordFailed = $state('');
+  let deleteRecordFailed = $state(false);
   let now = $state(new Date());
 
   let ordered = $derived(newestFirst(sessions));
@@ -250,14 +250,14 @@
 
   function askDeleteRecord(session: Session) {
     recordToDelete = session;
-    deleteRecordFailed = '';
+    deleteRecordFailed = false;
     deleteRecordOpen = true;
   }
 
   async function deleteRecord() {
     const session = recordToDelete;
     if (!session) return;
-    deleteRecordFailed = '';
+    deleteRecordFailed = false;
     try {
       await invoke('delete_session', { id: session.id });
       deleteRecordOpen = false;
@@ -268,7 +268,7 @@
       notifyCasesChanged();
     } catch (error) {
       console.error('刪除紀錄失敗:', error);
-      deleteRecordFailed = String(error);
+      deleteRecordFailed = true;
     }
   }
 
@@ -637,7 +637,6 @@
         {#if deleteRecordFailed}
           <Alert tone="danger" title={t('deleteRecord.failed')}>
             <span>{t('deleteRecord.failed.next')}</span>
-            <span class="cp-cap">{deleteRecordFailed}</span>
           </Alert>
         {/if}
       </div>

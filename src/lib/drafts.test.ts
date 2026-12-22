@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 
-import { createDraft, moveLegacyDrafts, resetLegacyMoveForTests } from './drafts.ts';
+import { createDraft, flushDrafts, moveLegacyDrafts, resetLegacyMoveForTests } from './drafts.ts';
 
 beforeEach(() => {
   invoke.mockReset();
@@ -192,6 +192,25 @@ describe('createDraft', () => {
     const before = calls('save_draft').length;
     expect(await draft.flush()).toBe(true);
     expect(calls('save_draft')).toHaveLength(before);
+  });
+
+  it('寫入到一半時離開，等它寫完並回報結果', async () => {
+    let fail: () => void = () => undefined;
+    invoke.mockImplementation(
+      () => new Promise<void>((_resolve, reject) => (fail = () => reject('database is locked')))
+    );
+    const draft = createDraft({ kind: 'new_case' });
+    draft.save('{"name":"甲"}');
+    void draft.flush();
+    const leaving = draft.finish();
+    await Promise.resolve();
+    fail();
+    expect(await leaving).toBe(false);
+
+    // 離開後不再重試，免得之後蓋掉新的草稿
+    invoke.mockClear();
+    expect(await flushDrafts()).toBe(true);
+    expect(invoke).not.toHaveBeenCalled();
   });
 
   it('寫入失敗不會丟出例外，也不把內容印到記錄', async () => {

@@ -21,7 +21,7 @@
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Loader from '#lib/ui/Loader.svelte';
-  import { showProblem, showToast } from '#lib/ui/toast.svelte.ts';
+  import { dismissProblem, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
   import AttachmentField from './AttachmentField.svelte';
   import { addAttachment, attachmentErrorText, type NewFile } from './attachments.ts';
   import {
@@ -124,7 +124,9 @@
 
   function draftResult(saved: boolean) {
     draftFailed = !saved;
-    if (saved) draftSaved = true;
+    if (!saved) return;
+    draftSaved = true;
+    dismissProblem(t('record.draftFailed'));
   }
 
   async function restoreDraft(start: CaseFormValues) {
@@ -199,7 +201,7 @@
   // 離開時把還沒寫入的草稿寫進資料庫（已儲存或已取消的不再寫）
   onDestroy(() => {
     if (left) return;
-    void draft?.flush().then((saved) => {
+    void draft?.finish().then((saved) => {
       if (!saved) showProblem(t('record.draftFailed'), t('record.draftFailed.left'));
     });
   });
@@ -278,6 +280,7 @@
       }
       left = true;
       await draft?.discard();
+      dismissProblem(t('record.draftFailed'));
       notifyCasesChanged();
       showToast(t(original ? 'caseForm.updated' : 'caseForm.created'));
       if (failedUploads.length > 0) {
@@ -298,6 +301,7 @@
   async function cancel() {
     left = true;
     await draft?.discard();
+    dismissProblem(t('record.draftFailed'));
     if (caseId !== null) void openCase(caseId);
     else void goToCases();
   }
@@ -539,7 +543,9 @@
     </div>
 
     <div class="cp-row foot">
-      {#if restoredOver}
+      {#if draftFailed && (!original || dirty)}
+        <span class="cp-cap status" role="status">{t('record.draftFailed')}</span>
+      {:else if restoredOver}
         <span class="cp-row cp-cap status" role="status">
           <span class="dot"></span>
           {t('record.draftRestored')}
@@ -547,8 +553,6 @@
             {t('record.draftDiscard')}
           </button>
         </span>
-      {:else if draftFailed && (!original || dirty)}
-        <span class="cp-cap status" role="status">{t('record.draftFailed')}</span>
       {:else if original ? dirty || hasPending : draftSaved}
         <span class="cp-row cp-cap status" role="status">
           <span class="dot"></span>
