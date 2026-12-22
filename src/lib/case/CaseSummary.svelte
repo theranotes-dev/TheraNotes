@@ -51,7 +51,7 @@
   <div class="cp-col bare">{@render body()}</div>
 {:else}
   <aside class="cp-pane cp-col summary" aria-label={t('case.summary.title')}>
-    <h3 class="cp-lbl">{t('case.summary.title')}</h3>
+    <h2 class="cp-lbl">{t('case.summary.title')}</h2>
     {@render body()}
   </aside>
 {/if}

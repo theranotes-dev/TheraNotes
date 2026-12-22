@@ -452,8 +452,7 @@
     background: var(--surface-hover);
   }
   .day.other {
-    color: var(--ink-subtle, var(--ink-muted));
-    opacity: 0.6;
+    color: var(--ink-muted);
   }
   .day.now {
     box-shadow: inset 0 0 0 1px var(--brand);

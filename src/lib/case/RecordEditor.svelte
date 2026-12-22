@@ -408,6 +408,7 @@
   {:else if !item || !ready}
     <div class="waiting"><Loader label={t('record.loading')} /></div>
   {:else}
+    <h1 class="tn-sr-only">{item.name} {crumbTitle}</h1>
     <div class="cp-row bar">
       <nav class="cp-crumb" aria-label={t('case.crumb')}>
         <a href={resolve('/cases')}>{t('nav.cases')}</a>

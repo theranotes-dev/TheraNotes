@@ -8,6 +8,7 @@
 
 <script lang="ts">
   import { tick } from 'svelte';
+  import { menuKeys } from '#lib/ui/menuKeys.ts';
 
   type Props = {
     open?: boolean;
@@ -39,16 +40,9 @@
     position = { top, left };
   }
 
-  function buttons(): HTMLButtonElement[] {
-    return [...(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
-  }
-
   $effect(() => {
     if (!open) return;
-    void tick().then(() => {
-      place();
-      buttons()[0]?.focus();
-    });
+    void tick().then(place);
     const close = (event: Event) => {
       const target = event.target as Node | null;
       if (target && (menu?.contains(target) || anchor?.contains(target))) return;
@@ -64,34 +58,6 @@
       document.removeEventListener('scroll', onScroll, true);
     };
   });
-
-  function closeAndReturn() {
-    open = false;
-    anchor?.focus();
-  }
-
-  function onkeydown(event: KeyboardEvent) {
-    const list = buttons();
-    const index = list.indexOf(document.activeElement as HTMLButtonElement);
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      const step = event.key === 'ArrowDown' ? 1 : -1;
-      list[(index + step + list.length) % list.length]?.focus();
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      list[0]?.focus();
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      list[list.length - 1]?.focus();
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      closeAndReturn();
-    } else if (event.key === 'Tab') {
-      event.preventDefault();
-      closeAndReturn();
-    }
-  }
 
   function choose(item: Exclude<MenuItem, 'separator'>) {
     open = false;
@@ -109,7 +75,7 @@
     style:top="{position.top}px"
     style:left="{position.left}px"
     style:width="{WIDTH}px"
-    {onkeydown}
+    {@attach menuKeys({ close: () => (open = false), trigger: () => anchor })}
   >
     <div class="heading" aria-hidden="true">{heading}</div>
     {#each items as item, index (index)}

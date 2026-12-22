@@ -33,6 +33,7 @@
   import Button from '#lib/ui/Button.svelte';
   import DeleteButton from '#lib/ui/DeleteButton.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
+  import { menuKeys } from '#lib/ui/menuKeys.ts';
   import Loader from '#lib/ui/Loader.svelte';
   import { dismissProblem, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
   import { deleteErrorText, findByReference, type Attachment } from './attachments.ts';
@@ -462,13 +463,19 @@
           </svg>
         </button>
         {#if menuOpen}
-          <div class="menu" role="menu">
-            <button type="button" role="menuitem" onclick={() => void togglePinned()}>
+          <div
+            class="menu"
+            role="menu"
+            aria-label={t('case.more')}
+            {@attach menuKeys({ close: () => (menuOpen = false) })}
+          >
+            <button type="button" role="menuitem" tabindex="-1" onclick={() => void togglePinned()}>
               {pinned ? t('case.more.unpin') : t('case.more.pin')}
             </button>
             <button
               type="button"
               role="menuitem"
+              tabindex="-1"
               onclick={() => {
                 menuOpen = false;
                 pickingGroups = true;
@@ -479,6 +486,7 @@
             <button
               type="button"
               role="menuitem"
+              tabindex="-1"
               class="danger"
               onclick={() => {
                 menuOpen = false;

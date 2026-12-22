@@ -96,7 +96,7 @@ describe('附件分頁', () => {
     expect(screen.getByText('依加入時間排序')).toBeInTheDocument();
     const owner = screen.getByLabelText('家庭圖.png所屬的紀錄') as HTMLSelectElement;
     expect(owner.value).toBe('2');
-    await fireEvent.click(screen.getByRole('button', { name: '檢視家庭圖.png' }));
+    await fireEvent.click(screen.getByRole('button', { name: /^家庭圖\.png/ }));
     expect(onopen).toHaveBeenCalledWith(items[1]);
   });
 

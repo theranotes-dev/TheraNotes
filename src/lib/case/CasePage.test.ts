@@ -149,7 +149,7 @@ describe('個案頁', () => {
       'aria-selected',
       'true'
     );
-    const titles = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
     expect(titles.slice(0, 3)).toEqual(['第 4 次晤談', '第 3 次晤談', '初談']);
     expect(screen.getByText('下次可溫和探問。')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: '編輯' })).toHaveLength(1);
