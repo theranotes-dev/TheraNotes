@@ -9,7 +9,8 @@
       "changelog-path": "CHANGELOG.md",
       "versioning": "prerelease",
       "prerelease": true,
-      "prerelease-type": "alpha",
+      "prerelease-type": "beta",
+      "release-as": "2.0.0-beta.1",
       "draft": true,
       "force-tag-creation": true,
       "extra-files": [
