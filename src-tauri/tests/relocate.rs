@@ -2,16 +2,29 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use theranotes_lib::migrations::run_migrations;
 use theranotes_lib::relocate;
 use theranotes_lib::tndb::{self, convert};
 
-const PASSWORD: &str = "測試用密碼 123";
+/// 同一次執行的測試共用一組密碼
+static PASSWORD: LazyLock<String> = LazyLock::new(new_password);
+
+/// 每次執行都不同的測試密碼，程式裡不放固定的密碼
+fn new_password() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let random = || {
+        std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish()
+    };
+    format!("{:016x}{:016x}", random(), random())
+}
 
 fn database(dir: &Path) -> std::path::PathBuf {
     let path = dir.join(convert::FILE_NAME);
-    let conn = tndb::open(&path, PASSWORD).unwrap();
+    let conn = tndb::open(&path, &PASSWORD).unwrap();
     run_migrations(&conn).unwrap();
     path
 }
@@ -49,7 +62,7 @@ fn copies_the_database_and_its_settings() {
         fs::read_to_string(new.join("system/fields.json")).unwrap(),
         "新的"
     );
-    tndb::open(&copy, PASSWORD).unwrap();
+    tndb::open(&copy, &PASSWORD).unwrap();
 }
 
 #[test]

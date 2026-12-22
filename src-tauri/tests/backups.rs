@@ -16,6 +16,17 @@ fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> NaiveDateTime {
         .unwrap()
 }
 
+/// 每次執行都不同的測試密碼，程式裡不放固定的密碼
+fn new_password() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let random = || {
+        std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish()
+    };
+    format!("{:016x}{:016x}", random(), random())
+}
+
 fn write(dir: &Path, name: &str, bytes: usize) {
     fs::write(dir.join(name), vec![7u8; bytes]).unwrap();
 }
@@ -397,10 +408,10 @@ fn a_write_during_the_backup_is_noticed_and_copied_again() {
 /// 一邊備份一邊寫入真正的資料庫：每一份備份都要能開啟，而且是某個時間點的完整內容
 #[test]
 fn backups_taken_while_writing_are_consistent() {
-    const PASSWORD: &str = "測試用密碼 123";
+    let password = new_password();
     let tmp = tempfile::tempdir().unwrap();
     let db = tmp.path().join("TheraNotes.tndb");
-    let conn = tndb::open(&db, PASSWORD).unwrap();
+    let conn = tndb::open(&db, &password).unwrap();
     conn.execute_batch("CREATE TABLE a(n INTEGER, pad BLOB); CREATE TABLE b(n INTEGER, pad BLOB);")
         .unwrap();
     for _ in 0..60 {
@@ -452,7 +463,7 @@ fn backups_taken_while_writing_are_consistent() {
     let made = backups::list(&dir).unwrap();
     assert_eq!(made.len(), 12);
     for backup in made {
-        let copy = tndb::open(&backup.path, PASSWORD).unwrap();
+        let copy = tndb::open(&backup.path, &password).unwrap();
         let check: String = copy
             .query_row("PRAGMA integrity_check", [], |row| row.get(0))
             .unwrap();

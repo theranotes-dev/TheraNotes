@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use chrono::{NaiveDate, NaiveDateTime};
 use rusqlite::Connection;
@@ -10,7 +11,19 @@ use theranotes_lib::migrations::run_migrations;
 use theranotes_lib::restore::{self, RestoreError};
 use theranotes_lib::tndb::{self, convert, recovery};
 
-const PASSWORD: &str = "測試用密碼 123";
+/// 同一次執行的測試共用一組密碼
+static PASSWORD: LazyLock<String> = LazyLock::new(new_password);
+
+/// 每次執行都不同的測試密碼，程式裡不放固定的密碼
+fn new_password() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let random = || {
+        std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish()
+    };
+    format!("{:016x}{:016x}", random(), random())
+}
 
 fn now() -> NaiveDateTime {
     NaiveDate::from_ymd_opt(2026, 12, 22)
@@ -39,7 +52,7 @@ fn fill(conn: &Connection, cases: usize, sessions: usize) {
 
 fn database(dir: &Path, cases: usize, sessions: usize) -> (PathBuf, Connection) {
     let path = dir.join(convert::FILE_NAME);
-    let conn = tndb::open(&path, PASSWORD).unwrap();
+    let conn = tndb::open(&path, &PASSWORD).unwrap();
     run_migrations(&conn).unwrap();
     fill(&conn, cases, sessions);
     (path, conn)
@@ -129,7 +142,7 @@ fn counts_are_unknown_when_the_key_is_different() {
     let backup = backups::create(&current, &dir.path().join("backups"), now()).unwrap();
 
     // 備份之後改過密碼
-    recovery::change_password(&conn, "新的密碼 456").unwrap();
+    recovery::change_password(&conn, &new_password()).unwrap();
     assert_eq!(restore::counts(&conn, &backup).unwrap(), None);
     // 讀不到之後，原本的連線仍可讀寫
     fill_more(&conn);
@@ -182,7 +195,7 @@ fn restores_a_backup_and_keeps_the_current_data() {
     restore::commit(&staged, &current).unwrap();
 
     assert_eq!(fs::read(&current).unwrap(), fs::read(&backup).unwrap());
-    let restored = tndb::open(&current, PASSWORD).unwrap();
+    let restored = tndb::open(&current, &PASSWORD).unwrap();
     assert_eq!(count(&restored), 3);
     // 還原前的資料另外保留，不算在一般備份裡，而且可以再還原回來
     assert_eq!(backups::list(&backups_dir).unwrap().len(), 1);
@@ -191,7 +204,7 @@ fn restores_a_backup_and_keeps_the_current_data() {
     drop(restored);
     let staged = restore::stage(&safety, &current).unwrap();
     restore::commit(&staged, &current).unwrap();
-    assert_eq!(count(&tndb::open(&current, PASSWORD).unwrap()), 4);
+    assert_eq!(count(&tndb::open(&current, &PASSWORD).unwrap()), 4);
     // 資料夾內只有資料庫與備份，沒有暫存檔
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
 }
@@ -203,7 +216,7 @@ fn restores_a_1_6_backup() {
     drop(conn);
     let legacy = dir.path().join("TheraNotes_backup_20250102_030405.db");
     let old = Connection::open(&legacy).unwrap();
-    old.pragma_update(None, "key", PASSWORD).unwrap();
+    old.pragma_update(None, "key", PASSWORD.as_str()).unwrap();
     run_migrations(&old).unwrap();
     fill(&old, 1, 2);
     drop(old);
@@ -212,7 +225,7 @@ fn restores_a_1_6_backup() {
     let staged = restore::stage(&legacy, &current).unwrap();
     restore::commit(&staged, &current).unwrap();
     assert!(convert::is_tndb_file(&current).unwrap());
-    assert_eq!(count(&tndb::open(&current, PASSWORD).unwrap()), 1);
+    assert_eq!(count(&tndb::open(&current, &PASSWORD).unwrap()), 1);
 }
 
 #[test]
@@ -235,7 +248,7 @@ fn a_journal_left_by_a_crash_does_not_reach_the_restored_database() {
 
     restore::commit(&staged, &current).unwrap();
     assert!(!journal.exists());
-    assert_eq!(count(&tndb::open(&current, PASSWORD).unwrap()), 3);
+    assert_eq!(count(&tndb::open(&current, &PASSWORD).unwrap()), 3);
 }
 
 #[test]
