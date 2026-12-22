@@ -1,0 +1,439 @@
+import { describe, expect, it } from 'vitest';
+
+import type { Appointment, Case } from '#lib/types.ts';
+import {
+  blockBox,
+  buildWeek,
+  endTime,
+  eventDates,
+  isoWeek,
+  leaveRows,
+  overlapping,
+  placeDay,
+  rescheduleRows,
+  timeAt,
+  type Block,
+  type CalendarEvent,
+  type SessionBlock
+} from './week.ts';
+
+// 2026-12-14 是週一，那一週到 12-20（週日）
+const MONDAY = new Date(2026, 11, 14);
+const DATES = [
+  '2026-12-14',
+  '2026-12-15',
+  '2026-12-16',
+  '2026-12-17',
+  '2026-12-18',
+  '2026-12-19',
+  '2026-12-20'
+];
+const SATURDAY_NOON = new Date(2026, 11, 19, 12, 0);
+
+function makeCase(id: number, fields: Partial<Case> = {}): Case {
+  return {
+    id,
+    client_id: `T${String(id).padStart(3, '0')}`,
+    name: `測試個案${id}`,
+    case_status: '晤談中',
+    risk_level: '低',
+    case_open_date: null,
+    recurr_day_of_week: null,
+    recurr_start_time: null,
+    is_flexible_time: 0,
+    counseling_location: null,
+    ...fields
+  } as Case;
+}
+
+let nextId = 1;
+function makeAppointment(fields: Partial<Appointment>): Appointment {
+  return {
+    id: nextId++,
+    case_id: 1,
+    appointment_date: '2026-12-15',
+    appointment_time: '13:00',
+    duration: 50,
+    status: 'scheduled',
+    is_from_recurring: false,
+    notes: null,
+    created_at: '',
+    updated_at: '',
+    ...fields
+  };
+}
+
+function makeEvent(id: number, fields: Partial<CalendarEvent> = {}): CalendarEvent {
+  return {
+    id,
+    title: `行程${id}`,
+    event_date: '2026-12-16',
+    start_time: '13:00',
+    end_time: '14:00',
+    repeat_rule: 'none',
+    repeat_until: null,
+    notes: null,
+    ...fields
+  };
+}
+
+function sessions(model: ReturnType<typeof buildWeek>): SessionBlock[] {
+  return model.days
+    .flat()
+    .filter(
+      (block): block is SessionBlock & { lane: number; lanes: number } => block.type === 'session'
+    );
+}
+
+const tuesday = makeCase(1, { recurr_day_of_week: 2, recurr_start_time: '13:00' });
+
+describe('一週的晤談', () => {
+  it('固定時段排在該週的那一天，長度用設定的預設長度', () => {
+    const model = buildWeek({
+      cases: [tuesday],
+      appointments: [],
+      events: [],
+      monday: MONDAY,
+      now: SATURDAY_NOON,
+      sessionMinutes: 60
+    });
+    expect(model.dates).toEqual(DATES);
+    expect(model.days[1]).toMatchObject([
+      {
+        type: 'session',
+        caseId: 1,
+        date: '2026-12-15',
+        time: '13:00',
+        duration: 60,
+        kind: 'fixed',
+        adjusted: false
+      }
+    ]);
+    expect(model.adjustments).toEqual([]);
+  });
+
+  it('改期移到新的時間，列在本週調整', () => {
+    const model = buildWeek({
+      cases: [tuesday],
+      appointments: [
+        makeAppointment({
+          appointment_date: '2026-12-17',
+          appointment_time: '14:00',
+          duration: 80,
+          is_from_recurring: true,
+          notes: '調整時間：從週2 13:00 調整至週4 14:00'
+        })
+      ],
+      events: [],
+      monday: MONDAY,
+      now: SATURDAY_NOON
+    });
+    expect(model.days[1]).toEqual([]);
+    expect(model.days[3]).toMatchObject([{ kind: 'moved', time: '14:00', duration: 80 }]);
+    expect(model.adjustments).toEqual([
+      {
+        caseId: 1,
+        name: '測試個案1',
+        kind: 'moved',
+        from: { date: '2026-12-15', time: '13:00' },
+        to: { date: '2026-12-17', time: '14:00', duration: 80 }
+      }
+    ]);
+  });
+
+  it('只改長度時算「調整長度」', () => {
+    const model = buildWeek({
+      cases: [tuesday],
+      appointments: [
+        makeAppointment({
+          duration: 90,
+          is_from_recurring: true,
+          notes: '調整時間：從週2 13:00 調整至週2 13:00'
+        })
+      ],
+      events: [],
+      monday: MONDAY,
+      now: SATURDAY_NOON
+    });
+    expect(model.days[1]).toMatchObject([{ kind: 'fixed', duration: 90, adjusted: true }]);
+    expect(model.adjustments).toMatchObject([{ kind: 'length', from: null, to: { duration: 90 } }]);
+  });
+
+  it('請假留在原本的位置，以請假顯示', () => {
+    const model = buildWeek({
+      cases: [tuesday],
+      appointments: [makeAppointment({ status: 'cancelled', is_from_recurring: true })],
+      events: [],
+      monday: MONDAY,
+      now: SATURDAY_NOON
+    });
+    expect(model.days[1]).toMatchObject([{ kind: 'leave', time: '13:00', adjusted: true }]);
+    expect(model.adjustments).toMatchObject([
+      { kind: 'leave', from: { date: '2026-12-15', time: '13:00' }, to: null }
+    ]);
+  });
+
+  it('結案的個案不顯示', () => {
+    const closed = makeCase(2, {
+      recurr_day_of_week: 2,
+      recurr_start_time: '15:00',
+      case_status: '結案'
+    });
+    const model = buildWeek({
+      cases: [closed],
+      appointments: [],
+      events: [],
+      monday: MONDAY,
+      now: SATURDAY_NOON
+    });
+    expect(sessions(model)).toEqual([]);
+  });
+
+  it('本週還沒結束的第一場標成下一場，看別週時不標', () => {
+    const cases = [
+      tuesday,
+      makeCase(2, { recurr_day_of_week: 6, recurr_start_time: '11:30' }),
+      makeCase(3, { recurr_day_of_week: 6, recurr_start_time: '14:00' })
+    ];
+    const model = buildWeek({
+      cases,
+      appointments: [],
+      events: [],
+      monday: MONDAY,
+      now: SATURDAY_NOON
+    });
+    expect(
+      sessions(model)
+        .filter((block) => block.next)
+        .map((block) => block.caseId)
+    ).toEqual([2]);
+
+    const later = buildWeek({
+      cases,
+      appointments: [],
+      events: [],
+      monday: new Date(2026, 11, 21),
+      now: SATURDAY_NOON
+    });
+    expect(sessions(later).some((block) => block.next)).toBe(false);
+  });
+});
+
+describe('時間不固定的個案', () => {
+  const flexible = makeCase(4, { is_flexible_time: 1 });
+
+  it('還沒排、已排、請假', () => {
+    const unscheduled = buildWeek({
+      cases: [flexible],
+      appointments: [],
+      events: [],
+      monday: MONDAY,
+      now: SATURDAY_NOON
+    });
+    expect(unscheduled.flexible).toEqual([
+      { caseId: 4, name: '測試個案4', clientId: 'T004', state: 'unscheduled', slot: null }
+    ]);
+
+    const scheduled = buildWeek({
+      cases: [flexible],
+      appointments: [
+        makeAppointment({ case_id: 4, appointment_date: '2026-12-14', appointment_time: '15:00' })
+      ],
+      events: [],
+      monday: MONDAY,
+      now: SATURDAY_NOON
+    });
+    expect(scheduled.flexible[0]).toMatchObject({
+      state: 'scheduled',
+      slot: { date: '2026-12-14', time: '15:00' }
+    });
+    expect(scheduled.days[0]).toMatchObject([{ kind: 'flexible', hasSlot: false }]);
+    // 不固定時段的個案不列在本週調整
+    expect(scheduled.adjustments).toEqual([]);
+
+    const leave = buildWeek({
+      cases: [flexible],
+      appointments: [
+        makeAppointment({
+          case_id: 4,
+          appointment_date: '2026-12-14',
+          appointment_time: '15:00',
+          status: 'cancelled'
+        })
+      ],
+      events: [],
+      monday: MONDAY,
+      now: SATURDAY_NOON
+    });
+    expect(leave.flexible[0].state).toBe('leave');
+    expect(leave.adjustments).toEqual([]);
+  });
+});
+
+describe('其他行程', () => {
+  it('不重複、每週、每月與結束重複', () => {
+    expect(eventDates(makeEvent(1), DATES)).toEqual(['2026-12-16']);
+    expect(
+      eventDates(makeEvent(2, { event_date: '2026-11-04', repeat_rule: 'weekly' }), DATES)
+    ).toEqual(['2026-12-16']);
+    expect(
+      eventDates(
+        makeEvent(3, {
+          event_date: '2026-11-04',
+          repeat_rule: 'weekly',
+          repeat_until: '2026-12-15'
+        }),
+        DATES
+      )
+    ).toEqual([]);
+    expect(
+      eventDates(makeEvent(4, { event_date: '2026-10-18', repeat_rule: 'monthly' }), DATES)
+    ).toEqual(['2026-12-18']);
+    // 還沒開始的重複行程不顯示
+    expect(
+      eventDates(makeEvent(5, { event_date: '2026-12-21', repeat_rule: 'weekly' }), DATES)
+    ).toEqual([]);
+    // 31 日每月一次：12 月 31 日不在這一週
+    expect(
+      eventDates(makeEvent(6, { event_date: '2026-10-31', repeat_rule: 'monthly' }), DATES)
+    ).toEqual([]);
+  });
+
+  it('行程的長度取自開始與結束', () => {
+    const model = buildWeek({
+      cases: [],
+      appointments: [],
+      events: [makeEvent(1, { start_time: '12:00', end_time: '14:00' })],
+      monday: MONDAY,
+      now: SATURDAY_NOON
+    });
+    expect(model.days[2]).toMatchObject([{ type: 'event', time: '12:00', duration: 120 }]);
+  });
+});
+
+describe('版面', () => {
+  function block(key: string, time: string, duration = 50): Block {
+    return { type: 'event', key, event: makeEvent(1), date: '2026-12-16', time, duration };
+  }
+
+  it('重疊的行程並排，不重疊的各自一欄', () => {
+    const placed = placeDay([block('a', '13:00'), block('b', '13:30'), block('c', '15:00')]);
+    expect(placed.map(({ key, lane, lanes }) => ({ key, lane, lanes }))).toEqual([
+      { key: 'a', lane: 0, lanes: 2 },
+      { key: 'b', lane: 1, lanes: 2 },
+      { key: 'c', lane: 0, lanes: 1 }
+    ]);
+  });
+
+  it('接在後面的行程不算重疊', () => {
+    const placed = placeDay([block('a', '13:00', 60), block('b', '14:00', 60)]);
+    expect(placed.map((item) => item.lanes)).toEqual([1, 1]);
+  });
+
+  it('格線預設 08:00 到 24:00，有更早的行程時往前延伸', () => {
+    const normal = buildWeek({
+      cases: [tuesday],
+      appointments: [],
+      events: [],
+      monday: MONDAY,
+      now: SATURDAY_NOON
+    });
+    expect([normal.startHour, normal.endHour]).toEqual([8, 24]);
+    const early = buildWeek({
+      cases: [makeCase(2, { recurr_day_of_week: 1, recurr_start_time: '07:30' })],
+      appointments: [],
+      events: [],
+      monday: MONDAY,
+      now: SATURDAY_NOON
+    });
+    expect(early.startHour).toBe(7);
+  });
+
+  it('位置與畫布相同：每小時 58px', () => {
+    expect(blockBox(block('a', '09:10', 50), 8)).toEqual({ top: 68, height: 48 });
+    expect(timeAt(68, 8)).toBe('09:15');
+    expect(timeAt(-20, 8)).toBe('07:45');
+    expect(timeAt(99999, 8)).toBe('23:45');
+    expect(endTime('23:30', 60)).toBe('24:00');
+  });
+
+  it('ISO 週次', () => {
+    expect(isoWeek(MONDAY)).toEqual({ year: 2026, week: 51 });
+    expect(isoWeek(new Date(2026, 11, 31))).toEqual({ year: 2026, week: 53 });
+    expect(isoWeek(new Date(2027, 0, 4))).toEqual({ year: 2027, week: 1 });
+  });
+});
+
+describe('寫入的資料', () => {
+  it('固定時段改期附上原時段的註記，今日頁才認得', () => {
+    const rows = rescheduleRows(makeCase(1, { recurr_day_of_week: 2, recurr_start_time: '9:00' }), {
+      date: '2026-12-17',
+      time: '14:00',
+      duration: 60
+    });
+    expect(rows).toEqual([
+      {
+        appointment_date: '2026-12-17',
+        appointment_time: '14:00',
+        duration: 60,
+        status: 'scheduled',
+        is_from_recurring: true,
+        notes: '調整時間：從週2 09:00 調整至週4 14:00'
+      }
+    ]);
+    // 寫入後在那一週確實顯示成改期
+    const model = buildWeek({
+      cases: [makeCase(1, { recurr_day_of_week: 2, recurr_start_time: '9:00' })],
+      appointments: [makeAppointment({ ...rows[0] })],
+      events: [],
+      monday: MONDAY,
+      now: SATURDAY_NOON
+    });
+    expect(model.days[3]).toMatchObject([{ kind: 'moved', duration: 60 }]);
+  });
+
+  it('時間不固定的個案寫成排定', () => {
+    const rows = rescheduleRows(makeCase(4, { is_flexible_time: 1 }), {
+      date: '2026-12-20',
+      time: '10:00',
+      duration: 50
+    });
+    expect(rows[0]).toMatchObject({ is_from_recurring: false, notes: '排定時間：週7 10:00' });
+  });
+
+  it('請假記在那一場的位置', () => {
+    const model = buildWeek({
+      cases: [tuesday],
+      appointments: [],
+      events: [],
+      monday: MONDAY,
+      now: SATURDAY_NOON
+    });
+    const [session] = sessions(model);
+    expect(leaveRows(tuesday, session)).toEqual([
+      {
+        appointment_date: '2026-12-15',
+        appointment_time: '13:00',
+        duration: 50,
+        status: 'cancelled',
+        is_from_recurring: true,
+        notes: '標記請假'
+      }
+    ]);
+  });
+
+  it('重疊提醒不含自己與請假', () => {
+    const cases = [tuesday, makeCase(2, { recurr_day_of_week: 2, recurr_start_time: '13:30' })];
+    const model = buildWeek({
+      cases,
+      appointments: [],
+      events: [makeEvent(9, { event_date: '2026-12-15', start_time: '14:00', end_time: '15:00' })],
+      monday: MONDAY,
+      now: SATURDAY_NOON
+    });
+    const hits = overlapping(model.days, { date: '2026-12-15', time: '13:00', duration: 50 }, 1);
+    expect(hits.map((hit) => hit.key)).toEqual(['case-2']);
+    const later = overlapping(model.days, { date: '2026-12-15', time: '13:40', duration: 60 }, 1);
+    expect(later.map((hit) => hit.key)).toEqual(['case-2', 'event-9-2026-12-15']);
+  });
+});
