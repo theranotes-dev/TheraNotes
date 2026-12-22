@@ -1,6 +1,6 @@
-<!-- 行事曆（畫布 A2）。骨架先放 1.x 的行事曆檢視，新的週檢視在 #70 取代。 -->
+<!-- 行事曆（畫布 A2）：畫面在 #lib/calendar/CalendarPage.svelte -->
 <script lang="ts">
-  import CaseOverview from '#lib/components/CaseOverview.svelte';
+  import CalendarPage from '#lib/calendar/CalendarPage.svelte';
 </script>
 
-<CaseOverview />
+<CalendarPage />

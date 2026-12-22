@@ -130,7 +130,7 @@ export function mondayOf(date: Date): Date {
   return addDays(date, 1 - weekday);
 }
 
-function parseYmd(value: string): Date | null {
+export function parseYmd(value: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return null;
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
@@ -145,7 +145,8 @@ export function minutesOfDay(time: string | null | undefined): number | null {
   return hours < 24 && minutes < 60 ? hours * 60 + minutes : null;
 }
 
-function normalizeTime(time: string): string {
+/** 「9:05」「09:05:00」之類的寫法統一成「09:05」；格式不對時原樣回傳 */
+export function normalizeTime(time: string): string {
   const minutes = minutesOfDay(time);
   if (minutes === null) return time;
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
@@ -155,7 +156,8 @@ export function isActiveCase(item: Case): boolean {
   return !INACTIVE_STATUSES.has(item.case_status);
 }
 
-function hasFixedSlot(item: Case): boolean {
+/** 個案有沒有固定時段（不是時間不固定，且有星期與開始時間） */
+export function hasFixedSlot(item: Case): boolean {
   return (
     !item.is_flexible_time &&
     !!item.recurr_day_of_week &&
@@ -164,20 +166,15 @@ function hasFixedSlot(item: Case): boolean {
 }
 
 /**
- * 算出某一週（由週一指定）實際會進行的晤談。
- * appointments 可以包含其他週的資料，這裡只取這一週的。
- * sessionMinutes 是固定時段的晤談長度（設定裡的預設長度）；改期與排定的晤談用它自己記錄的長度。
+ * 某一週（由週一指定）每位個案算數的那一筆調整。
+ * 一位個案一週一筆；同一週有多筆時以後面的為準（與 1.x 行事曆相同）。
  */
-export function planWeek(
-  cases: Case[],
+export function weekAdjustments(
   appointments: Appointment[],
-  monday: Date,
-  sessionMinutes: number = DEFAULT_DURATION
-): WeekPlan {
+  monday: Date
+): Map<number, Appointment> {
   const first = toYmd(monday);
   const last = toYmd(addDays(monday, 6));
-
-  // 一位個案一週一筆調整；同一週有多筆時以後面的為準（與 1.x 行事曆相同）
   const adjustments = new Map<number, Appointment>();
   for (const appointment of appointments) {
     if (appointment.appointment_date < first || appointment.appointment_date > last) continue;
@@ -191,6 +188,21 @@ export function planWeek(
       }
     }
   }
+  return adjustments;
+}
+
+/**
+ * 算出某一週（由週一指定）實際會進行的晤談。
+ * appointments 可以包含其他週的資料，這裡只取這一週的。
+ * sessionMinutes 是固定時段的晤談長度（設定裡的預設長度）；改期與排定的晤談用它自己記錄的長度。
+ */
+export function planWeek(
+  cases: Case[],
+  appointments: Appointment[],
+  monday: Date,
+  sessionMinutes: number = DEFAULT_DURATION
+): WeekPlan {
+  const adjustments = weekAdjustments(appointments, monday);
 
   const occurrences: Occurrence[] = [];
   let leaves = 0;

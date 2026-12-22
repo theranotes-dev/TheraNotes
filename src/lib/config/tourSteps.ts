@@ -2,7 +2,7 @@
 import type { TourStep } from '#lib/types.ts';
 
 /**
- * CaseOverview 頁面的導覽步驟（包含主要功能與設定頁面）
+ * 使用導覽的步驟（包含主要功能與設定頁面）
  */
 export const caseOverviewSteps: TourStep[] = [
   {

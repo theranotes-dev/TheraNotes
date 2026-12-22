@@ -11,10 +11,10 @@ _English summary at the end._
 | 網址              | 頁面                     | 檔案                                                   | 之後由誰取代       |
 | ----------------- | ------------------------ | ------------------------------------------------------ | ------------------ |
 | `#/`              | 今日                     | `src/routes/+page.svelte`                              | 已完成（#66）      |
-| `#/cases`         | 個案                     | `src/routes/cases/+layout.svelte`（`src/lib/case/ClientList.svelte`） | 清單已完成；側欄的釘選、群組、最近開啟在 #67 |
+| `#/cases`         | 個案                     | `src/routes/cases/+layout.svelte`（`src/lib/case/ClientList.svelte`） | 已完成（#67）      |
 | `#/cases/12`      | 單一個案                 | `src/routes/cases/[id=integer]/+page.svelte`（`src/lib/case/CasePage.svelte`） | 已完成（#68） |
 | `#/cases/12/records/new`、`#/cases/12/records/34` | 撰寫、編輯紀錄 | `src/routes/cases/[id=integer]/records/`（`src/lib/case/RecordEditor.svelte`） | 已完成（#68） |
-| `#/calendar`      | 行事曆                   | `src/routes/calendar/+page.svelte`（暫用 1.x）         | #70                |
+| `#/calendar`      | 行事曆                   | `src/routes/calendar/+page.svelte`（`src/lib/calendar/CalendarPage.svelte`） | 已完成（#70）      |
 | `#/settings/一類` | 設定（一般、表單欄位、備份與加密） | `src/routes/settings/[[section=settingsSection]]/+page.svelte`（內容暫用 1.x） | #75 |
 
 - 連結的網址用 `$app/paths` 的 `resolve('/cases')` 產生（lint 會檢查），程式裡換頁用 `src/lib/navigation.ts` 的函式（`openCase(id)`、`goToCalendar()` 等）。
@@ -24,6 +24,7 @@ _English summary at the end._
 - 個案頁在 `src/lib/case/`：`CasePage`（頁首與四個分頁）、`RecordList`（紀錄由新到舊）、`RecordEditor`（左邊撰寫、右邊參照上次紀錄）、`FieldPanel`（一組欄位，沒填的不顯示，敏感欄位先遮蔽）。哪些欄位放哪一塊、遮蔽與排序的規則在 `caseView.ts`（只做計算，有測試）。新增與編輯個案是 `CaseForm`（`#/cases/new`、`#/cases/12/edit`），分類、預設值與送出前的整理在 `caseForm.ts`（只做計算，有測試）；附件欄位暫用 1.x 的上傳元件（#74）。匯出仍用 1.x 的視窗（#73）。
 - 個案清單（`ClientList`）由 `src/routes/cases/+layout.svelte` 放在個案頁左邊，`#/cases` 與 `#/cases/12` 都看得到；新增、編輯個案與撰寫紀錄時收起來。視窗寬度在 1180px 以下時一次只顯示一欄。搜尋、狀態篩選與排序的規則在 `clientList.ts`（只做計算，有測試）。搜尋框有焦點時列出常用標籤。
 - 側欄中間的釘選、自訂群組與最近開啟在 `src/lib/shell/SidebarGroups.svelte`，資料與修改在 `sidebarData.svelte.ts`（側欄與個案頁共用），後端是 `src-tauri/src/sidebar.rs`（釘選是 `cases.pin_order`，群組是 `case_groups`、`case_group_members`，最近開啟是 `cases.last_opened_at`）。個案要釘選或加入群組，從個案頁的「更多操作」。群組的拖曳排序用指標事件自己做（Tauri 在 Windows 會攔下瀏覽器內建的拖放），鍵盤則用「更多操作」的上移、下移。同一個資料夾裡，元件的測試與規則的測試檔名不可只差大小寫（Windows 與 macOS 會當成同一個檔案），規則的測試一律命名為 `名稱.logic.test.ts`。
+- 行事曆在 `src/lib/calendar/`：`CalendarPage`（一週的格子、本週調整、時間不固定的個案）、`RescheduleDialog`（本週改期或排定）、`EventDialog`（其他行程）、`PopupMenu`（點晤談出現的選單）。格子上每一格放什麼、重疊時怎麼並排、改期與請假要寫回哪些資料，規則在 `week.ts`（只做計算，有測試）；個案每週的調整沿用 1.x 的 `appointments`（一位個案一週一筆），由後端 `calendar.rs` 的 `replace_week_appointments` 整週換掉，所以每個動作都能用「復原」寫回原本的資料。
 - 使用導覽仍從個案頁開始，導覽開啟時會先切到個案頁（`AppShell.svelte`），到 #81 更新。
 
 ## 登入前的畫面（`src/lib/auth/`）
@@ -49,6 +50,7 @@ _English summary at the end._
 - `src/lib/design/tokens.css`、`src/lib/design/theranotes.css` 從設計系統整份複製，**請勿手改**。設計系統更新時整份覆蓋；`theranotes.css` 要再拿掉開頭載入 Google Fonts 的 `@import`（程式的內容安全政策不允許連外，字型改用系統內建的中文字型）。這兩個檔案不經 Prettier 排版，保持與設計系統一致。
 - 新畫面用設計系統的 `tn-` 類別與 tokens 變數（`var(--ink)`、`var(--space-4)`、`var(--text-h2)` 等），版面寫在元件自己的 `<style>` 裡。顏色、字級、間距不要寫死數值，從 tokens 取。
 - **Tailwind**：只留給 1.x 的舊畫面。新畫面不用 Tailwind 類別；舊畫面全部換掉後（#75 前後）移除 Tailwind 與 `tailwind.config.js`。
+  Tailwind 仍會掃描所有 `.svelte` 檔，所以新元件的類別名稱不可與 Tailwind 的類別同名（例如 `fixed`、`hidden`、`block`、`flex`、`grid`、`border`），否則會被套上 Tailwind 的樣式。取名時加上前綴，例如 `swatch-fixed`。
 - 需要等待的地方一律用 `<Loader>`；介面文字不用警示色嚇人，紅色（`danger`）只用於無法復原的動作。
 
 ## 共用元件（`src/lib/ui/`）

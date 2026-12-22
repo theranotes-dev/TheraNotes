@@ -1076,6 +1076,9 @@ fn delete_case(id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
 
+    // 行事曆上這位個案的調整
+    theranotes_lib::calendar::forget_case(conn, id).map_err(|e| e.code())?;
+
     // 先刪除這個個案與其紀錄留下的草稿（要在刪除紀錄之前）
     theranotes_lib::drafts::discard_for_case(conn, id).map_err(|e| e.to_string())?;
     theranotes_lib::attachments::delete_for_case(conn, id).map_err(|e| e.to_string())?;
@@ -1610,6 +1613,64 @@ fn delete_appointment(id: i64, db_conn: State<DbConnection>) -> Result<(), Strin
 
     println!("成功刪除預約 ID: {}", id);
     Ok(())
+}
+
+// --- 行事曆（#70）：整週換掉個案的調整、其他行程 ---
+
+/// 把個案在 `from` 到 `to` 之間的調整整個換成 `rows`（空的就是還原），回傳換掉之前的資料。
+#[tauri::command]
+fn replace_week_appointments(
+    case_id: i64,
+    from: String,
+    to: String,
+    rows: Vec<theranotes_lib::calendar::AppointmentInput>,
+    db_conn: State<DbConnection>,
+) -> Result<Vec<theranotes_lib::calendar::AppointmentInput>, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::calendar::replace_week(conn, case_id, &from, &to, &rows).map_err(|e| e.code())
+}
+
+#[tauri::command]
+fn list_events(
+    from: String,
+    to: String,
+    db_conn: State<DbConnection>,
+) -> Result<Vec<theranotes_lib::calendar::CalendarEvent>, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::calendar::list_events(conn, &from, &to).map_err(|e| e.code())
+}
+
+#[tauri::command]
+fn add_event(
+    event: theranotes_lib::calendar::EventInput,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::calendar::CalendarEvent, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::calendar::add_event(conn, &event).map_err(|e| e.code())
+}
+
+#[tauri::command]
+fn update_event(
+    id: i64,
+    event: theranotes_lib::calendar::EventInput,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::calendar::CalendarEvent, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::calendar::update_event(conn, id, &event).map_err(|e| e.code())
+}
+
+#[tauri::command]
+fn delete_event(
+    id: i64,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::calendar::CalendarEvent, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::calendar::delete_event(conn, id).map_err(|e| e.code())
 }
 
 // --- 匯出功能相關結構與函式 ---
@@ -4104,6 +4165,11 @@ fn main() {
             get_case_appointments,
             update_appointment,
             delete_appointment,
+            replace_week_appointments,
+            list_events,
+            add_event,
+            update_event,
+            delete_event,
             get_session_count,
             get_total_session_count,
             get_case_count,
