@@ -1014,7 +1014,7 @@
   "caseValue.status.upcoming": "Upcoming",
   "caseValue.status.active": "Active",
   "caseValue.status.closed": "Closed",
-  "caseValue.status.cancelled": "Cancelled",
+  "caseValue.status.cancelled": "Canceled",
   "caseValue.status.referred": "Referred",
   "caseValue.risk.none": "None",
   "caseValue.risk.low": "Low",
