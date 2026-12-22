@@ -33,6 +33,13 @@ The icons in the interface are SVG paths embedded in the Svelte components. They
 | [Tauri](https://tauri.app/) | MIT OR Apache-2.0 |
 | [Typst](https://typst.app/)（PDF 匯出的排版引擎 / the layout engine behind PDF export） | Apache-2.0 |
 | [Noto Sans TC](https://github.com/notofonts/noto-cjk)（內附於程式的 PDF 字型，檔案在 `src-tauri/fonts/` / the PDF font compiled into the app, stored in `src-tauri/fonts/`） | OFL-1.1（全文見 / full text in `src-tauri/fonts/OFL.txt`） |
+| [PDF.js](https://mozilla.github.io/pdf.js/)，© Mozilla Foundation（附件的 PDF 預覽 / PDF preview for attachments） | Apache-2.0 |
+| PDF.js 內附的替代字型 Foxit fonts / the Foxit substitute fonts shipped with PDF.js，© 2014 PDFium Authors | BSD-3-Clause |
+| PDF.js 內附的替代字型 Liberation Sans / the Liberation Sans substitute fonts shipped with PDF.js，© Red Hat, Inc. | GPL-2.0，附字型嵌入例外 / with a font embedding exception |
+| PDF.js 內附的 Adobe CMap（中日韓文字對照表 / character maps for Chinese, Japanese and Korean），© 1990-2009 Adobe Systems Incorporated | BSD-3-Clause |
+| PDF.js 內附的 JBIG2 解碼器 / the JBIG2 decoder shipped with PDF.js，© PDFium Authors、Mozilla Foundation | BSD-3-Clause、Apache-2.0 |
+| PDF.js 內附的 OpenJPEG 解碼器 / the OpenJPEG decoder shipped with PDF.js，© OpenJPEG contributors、Mozilla Foundation | BSD-2-Clause |
+| PDF.js 內附的 ICC 色彩描述檔 / the ICC colour profile shipped with PDF.js | CC0-1.0 |
 | [Svelte](https://svelte.dev/)、[SvelteKit](https://svelte.dev/docs/kit) | MIT |
 | [Tailwind CSS](https://tailwindcss.com/) | MIT |
 

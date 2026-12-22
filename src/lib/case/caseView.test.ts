@@ -5,7 +5,6 @@ import type { Appointment, Case, Session } from '#lib/types.ts';
 import {
   ageOf,
   fieldText,
-  fileCount,
   fileName,
   hasValue,
   isVisible,
@@ -110,12 +109,8 @@ describe('標籤、附件與紀錄', () => {
     expect(tagsOf(makeCase({ case_tags: '#睡眠 #家庭' }))).toEqual(['睡眠', '家庭']);
     expect(tagsOf(makeCase({ case_tags: null }))).toEqual([]);
   });
-  it('附件數量與檔名', () => {
-    const item = makeCase({
-      family_genogram: 'attachment:3/家庭圖.png',
-      attachment_2: 'x/同意書.pdf'
-    });
-    expect(fileCount(item)).toBe(2);
+  it('參照與舊版路徑只取檔名', () => {
+    expect(fileName('x/同意書.pdf')).toBe('同意書.pdf');
     expect(fileName('attachment:3/家庭圖.png')).toBe('家庭圖.png');
   });
   it('紀錄由新到舊，同一天比時間', () => {

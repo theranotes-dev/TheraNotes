@@ -5,6 +5,9 @@
 //! 格式為 `attachment:<編號>/<檔名>`。舊版（1.6.x）存的是相對於資料庫資料夾的路徑，
 //! 例如 `attachments/王小明/報告.pdf`，由 [`import_legacy_slot`] 移入資料庫後改為參照。
 //!
+//! 2.0 起每位個案的附件不限數量，附件頁直接列出資料表的內容（[`list_for_case`]），
+//! 新增的附件不再寫進 attachment_1 至 3；只有家庭圖仍以參照指向其中一份附件。
+//!
 //! 寫入與讀出都以串流進行（SQLite 的 incremental blob I/O），大檔案不需整份放進記憶體。
 
 use std::fs;
@@ -12,6 +15,7 @@ use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 use rusqlite::{params, Connection, OptionalExtension, MAIN_DB};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 /// 附件參照的開頭
@@ -40,7 +44,7 @@ const CHUNK: usize = 256 * 1024;
 
 /// 這個大小以下的附件先整份讀進記憶體再一次寫入，比串流快數倍
 /// （串流要先寫一份全 0 的內容再覆蓋）。使用者新增的附件都在這個範圍內。
-const IN_MEMORY_BYTES: u64 = 64 * 1024 * 1024;
+pub const IN_MEMORY_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug)]
 pub enum AttachmentError {
@@ -58,6 +62,10 @@ pub enum AttachmentError {
     Corrupted,
     /// 參照或欄位名稱不正確
     Invalid(&'static str),
+    /// 附件已不在資料庫裡
+    NotFound,
+    /// 不接受的檔案類型
+    UnsupportedType,
     Io(io::Error),
     Database(rusqlite::Error),
 }
@@ -73,6 +81,8 @@ impl std::fmt::Display for AttachmentError {
             }
             AttachmentError::Corrupted => write!(f, "附件內容與存入時不一致，無法開啟"),
             AttachmentError::Invalid(reason) => write!(f, "附件資料不正確：{reason}"),
+            AttachmentError::NotFound => write!(f, "找不到附件"),
+            AttachmentError::UnsupportedType => write!(f, "不支援的檔案類型"),
             AttachmentError::Io(error) => write!(f, "附件檔案讀寫失敗：{error}"),
             AttachmentError::Database(error) => write!(f, "附件存取失敗：{error}"),
         }
@@ -80,6 +90,39 @@ impl std::fmt::Display for AttachmentError {
 }
 
 impl std::error::Error for AttachmentError {}
+
+impl AttachmentError {
+    /// 給畫面用的錯誤代碼，文字由前端依語言顯示；沒有對應代碼的回傳原本的說明
+    pub fn code(&self) -> String {
+        match self {
+            AttachmentError::TooLarge { .. } => "ATTACHMENT_TOO_LARGE".into(),
+            AttachmentError::SizeMismatch { .. } => "ATTACHMENT_CHANGED".into(),
+            AttachmentError::Corrupted => "ATTACHMENT_DAMAGED".into(),
+            AttachmentError::NotFound => "ATTACHMENT_NOT_FOUND".into(),
+            AttachmentError::UnsupportedType => "ATTACHMENT_TYPE".into(),
+            AttachmentError::Io(error) if error.kind() == io::ErrorKind::NotFound => {
+                "ATTACHMENT_NOT_FOUND".into()
+            }
+            AttachmentError::Io(error) if error.kind() == io::ErrorKind::StorageFull => {
+                "ATTACHMENT_DISK_FULL".into()
+            }
+            AttachmentError::Io(error) if is_blocked(error) => "ATTACHMENT_ACCESS".into(),
+            AttachmentError::Database(rusqlite::Error::SqliteFailure(error, _))
+                if error.code == rusqlite::ErrorCode::DiskFull =>
+            {
+                "ATTACHMENT_DISK_FULL".into()
+            }
+            other => other.to_string(),
+        }
+    }
+}
+
+/// 沒有權限，或檔案正被其他程式使用
+fn is_blocked(error: &io::Error) -> bool {
+    // Windows 的 ERROR_SHARING_VIOLATION 與 ERROR_LOCK_VIOLATION
+    let in_use = cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33));
+    in_use || error.kind() == io::ErrorKind::PermissionDenied
+}
 
 impl From<io::Error> for AttachmentError {
     fn from(error: io::Error) -> Self {
@@ -116,6 +159,25 @@ pub struct Info {
     pub size: u64,
     pub sha256: String,
     pub source: Option<String>,
+    /// 存入的時間（本地時間，YYYY-MM-DD HH:MM:SS）
+    pub created_at: String,
+}
+
+/// 使用者可以新增的檔案類型
+pub const UPLOAD_EXTENSIONS: [&str; 10] = [
+    "jpg", "jpeg", "png", "gif", "bmp", "webp", "pdf", "txt", "doc", "docx",
+];
+
+/// 依副檔名確認是可以新增的類型
+pub fn check_type(file_name: &str) -> Result<()> {
+    let extension = Path::new(file_name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase);
+    match extension {
+        Some(extension) if UPLOAD_EXTENSIONS.contains(&extension.as_str()) => Ok(()),
+        _ => Err(AttachmentError::UnsupportedType),
+    }
 }
 
 /// 組出存在個案欄位裡的參照
@@ -158,7 +220,10 @@ pub fn mime_for(file_name: &str) -> Option<&'static str> {
     })
 }
 
-/// 把檔名整理成各平台都能用的單一檔名（去掉路徑與不合法的字元）
+/// 檔名最多保留幾個字
+const MAX_NAME_CHARS: usize = 200;
+
+/// 把檔名整理成各平台都能用的單一檔名（去掉路徑與不合法的字元）。太長時縮短主檔名，保留副檔名
 pub fn safe_file_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or("");
     let cleaned: String = base
@@ -175,8 +240,24 @@ pub fn safe_file_name(name: &str) -> String {
     if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
         "attachment".to_string()
     } else {
-        trimmed.chars().take(200).collect()
+        shorten(trimmed)
     }
+}
+
+fn shorten(name: &str) -> String {
+    let length = name.chars().count();
+    if length <= MAX_NAME_CHARS {
+        return name.to_string();
+    }
+    let extension: String = match name.rsplit_once('.') {
+        Some((_, extension)) if extension.chars().count() <= 10 => format!(".{extension}"),
+        _ => String::new(),
+    };
+    let stem: String = name
+        .chars()
+        .take(MAX_NAME_CHARS - extension.chars().count())
+        .collect();
+    format!("{stem}{extension}")
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -329,46 +410,184 @@ pub fn add_file(
     add_from_reader(conn, attachment, &mut file, size)
 }
 
+/// 讀出使用者要新增的檔案，回傳檔名與內容。
+///
+/// 讀檔可能很慢（尚未下載的雲端檔案、網路資料夾），所以不需要資料庫連線，呼叫端讀完再存入。
+pub fn read_upload(path: &Path) -> Result<(String, Vec<u8>)> {
+    let file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    check_type(&file_name)?;
+    if !path.is_file() {
+        return Err(AttachmentError::NotFound);
+    }
+    let file = fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    let too_large = |size| AttachmentError::TooLarge {
+        size,
+        limit: MAX_UPLOAD_BYTES,
+    };
+    if size > MAX_UPLOAD_BYTES {
+        return Err(too_large(size));
+    }
+    // 讀取途中檔案變大時也不超過上限
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(MAX_UPLOAD_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_UPLOAD_BYTES {
+        return Err(too_large(bytes.len() as u64));
+    }
+    Ok((file_name, bytes))
+}
+
+const INFO_COLUMNS: &str =
+    "id, case_id, session_id, file_name, mime_type, size, sha256, source, created_at";
+
+fn info_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Info> {
+    Ok(Info {
+        id: row.get(0)?,
+        case_id: row.get(1)?,
+        session_id: row.get(2)?,
+        file_name: row.get(3)?,
+        mime_type: row.get(4)?,
+        size: row.get::<_, i64>(5)?.max(0) as u64,
+        sha256: row.get(6)?,
+        source: row.get(7)?,
+        created_at: row.get(8)?,
+    })
+}
+
 /// 讀出附件的基本資料；不存在時回傳 `None`
 pub fn info(conn: &Connection, id: i64) -> Result<Option<Info>> {
     Ok(conn
         .query_row(
-            "SELECT id, case_id, session_id, file_name, mime_type, size, sha256, source
-             FROM attachments WHERE id = ?1",
+            &format!("SELECT {INFO_COLUMNS} FROM attachments WHERE id = ?1"),
             params![id],
-            |row| {
-                Ok(Info {
-                    id: row.get(0)?,
-                    case_id: row.get(1)?,
-                    session_id: row.get(2)?,
-                    file_name: row.get(3)?,
-                    mime_type: row.get(4)?,
-                    size: row.get::<_, i64>(5)?.max(0) as u64,
-                    sha256: row.get(6)?,
-                    source: row.get(7)?,
-                })
-            },
+            info_from_row,
         )
         .optional()?)
 }
 
-/// 列出個案的附件；給 `session_id` 時只列該次紀錄的附件
+/// 列出個案的附件，先加入的在前；給 `session_id` 時只列該次紀錄的附件
 pub fn list(conn: &Connection, case_id: i64, session_id: Option<i64>) -> Result<Vec<Info>> {
-    let mut statement = conn.prepare(
-        "SELECT id FROM attachments
+    let mut statement = conn.prepare(&format!(
+        "SELECT {INFO_COLUMNS} FROM attachments
          WHERE case_id = ?1 AND (?2 IS NULL OR session_id = ?2)
-         ORDER BY id",
+         ORDER BY created_at, id"
+    ))?;
+    let rows = statement.query_map(params![case_id, session_id], info_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// 附件頁的一列：資料庫裡的附件，或還沒能移入的舊版檔案
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    /// 參照；尚未移入的舊版附件是原本的相對路徑
+    pub reference: String,
+    /// 資料庫裡的編號；尚未移入的舊版附件沒有
+    pub id: Option<i64>,
+    pub session_id: Option<i64>,
+    pub file_name: String,
+    pub mime_type: Option<String>,
+    /// 檔案大小；舊版附件的檔案不見時沒有
+    pub size: Option<u64>,
+    pub created_at: Option<String>,
+    /// 從 1.x 移入後，未加密的原檔仍留在舊版附件資料夾
+    pub original: bool,
+}
+
+/// 個案的所有附件。資料庫裡的在前；個案欄位若還留著舊版路徑（移入失敗或檔案不見），接在後面。
+pub fn list_for_case(conn: &Connection, db_dir: &Path, case_id: i64) -> Result<Vec<Entry>> {
+    let stored = list(conn, case_id, None)?;
+    let originals: Vec<bool> = stored
+        .iter()
+        .map(|info| has_own_original(conn, db_dir, info))
+        .collect::<Result<_>>()?;
+    let mut entries: Vec<Entry> = stored
+        .into_iter()
+        .zip(originals)
+        .map(|(info, original)| Entry {
+            reference: make_ref(info.id, &info.file_name),
+            id: Some(info.id),
+            session_id: info.session_id,
+            file_name: info.file_name,
+            mime_type: info.mime_type,
+            size: Some(info.size),
+            created_at: Some(info.created_at),
+            original,
+        })
+        .collect();
+    for path in legacy_paths(conn, case_id)? {
+        let file_name = display_name(&path);
+        entries.push(Entry {
+            id: None,
+            session_id: None,
+            mime_type: mime_for(&file_name).map(str::to_string),
+            size: resolve_legacy_path(db_dir, &path)
+                .and_then(|file| fs::metadata(file).ok())
+                .filter(|metadata| metadata.is_file())
+                .map(|metadata| metadata.len()),
+            created_at: None,
+            original: false,
+            file_name,
+            reference: path,
+        });
+    }
+    Ok(entries)
+}
+
+/// 原檔是否還在磁碟上，而且只有這份附件用到（刪除附件時會一併刪除）。
+/// 清單常常要讀，這裡不比對內容；內容改過的檔案在刪除時會留下
+fn has_own_original(conn: &Connection, db_dir: &Path, found: &Info) -> Result<bool> {
+    let Some(source) = &found.source else {
+        return Ok(false);
+    };
+    if !resolve_legacy_path(db_dir, source).is_some_and(|file| file.is_file()) {
+        return Ok(false);
+    }
+    let shared: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM attachments WHERE source = ?1 AND id <> ?2)",
+        params![source, found.id],
+        |row| row.get(0),
     )?;
-    let ids: Vec<i64> = statement
-        .query_map(params![case_id, session_id], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    let mut result = Vec::with_capacity(ids.len());
-    for id in ids {
-        if let Some(found) = info(conn, id)? {
-            result.push(found);
+    Ok(!shared
+        && !pending_legacy(conn)?
+            .iter()
+            .any(|slot| &slot.path == source))
+}
+
+/// 個案欄位裡還沒移入資料庫的舊版路徑
+fn legacy_paths(conn: &Connection, case_id: i64) -> Result<Vec<String>> {
+    let values: Vec<Option<String>> = conn
+        .query_row(
+            &format!("SELECT {} FROM cases WHERE id = ?1", CASE_SLOTS.join(", ")),
+            params![case_id],
+            |row| (0..CASE_SLOTS.len()).map(|index| row.get(index)).collect(),
+        )
+        .optional()?
+        .unwrap_or_default();
+    let mut paths: Vec<String> = Vec::new();
+    for value in values.into_iter().flatten() {
+        if !value.trim().is_empty() && !is_ref(&value) && !paths.contains(&value) {
+            paths.push(value);
         }
     }
-    Ok(result)
+    Ok(paths)
+}
+
+/// 個案所有附件的檔名，匯出時列出
+pub fn names_for_case(conn: &Connection, case_id: i64) -> Result<Vec<String>> {
+    let mut names: Vec<String> = list(conn, case_id, None)?
+        .into_iter()
+        .map(|info| info.file_name)
+        .collect();
+    names.extend(
+        legacy_paths(conn, case_id)?
+            .iter()
+            .map(|path| display_name(path)),
+    );
+    Ok(names)
 }
 
 /// 把附件內容寫到 `writer`，同時核對雜湊值。回傳寫出的位元組數。
@@ -376,7 +595,7 @@ pub fn list(conn: &Connection, case_id: i64, session_id: Option<i64>) -> Result<
 /// 內容與存入時不符時回傳 [`AttachmentError::Corrupted`]；
 /// 這時 `writer` 已收到不完整或錯誤的內容，呼叫端要自行丟棄。
 pub fn write_to(conn: &Connection, id: i64, writer: &mut dyn Write) -> Result<u64> {
-    let found = info(conn, id)?.ok_or(AttachmentError::Invalid("找不到附件"))?;
+    let found = info(conn, id)?.ok_or(AttachmentError::NotFound)?;
     let mut blob = conn.blob_open(MAIN_DB, c"attachments", c"data", id, true)?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; CHUNK];
@@ -396,6 +615,85 @@ pub fn write_to(conn: &Connection, id: i64, writer: &mut dyn Write) -> Result<u6
     Ok(total)
 }
 
+/// 把內容寫成 `target` 這個檔案。先寫到同一個資料夾的暫存檔，完整且核對無誤後才換上，
+/// 途中失敗不會留下半份檔案，也不會動到原本同名的檔案。
+pub fn save_as(target: &Path, write: impl FnOnce(&mut dyn Write) -> Result<u64>) -> Result<()> {
+    let mut random = [0u8; 8];
+    getrandom::fill(&mut random).map_err(|error| io::Error::other(error.to_string()))?;
+    let mut name = target
+        .file_name()
+        .ok_or(AttachmentError::Invalid("沒有檔名"))?
+        .to_os_string();
+    name.push(format!(".{}.tmp", hex(&random)));
+    let temporary = target.with_file_name(name);
+
+    let result = (|| {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        write(&mut file)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temporary, target)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+/// 把附件取出到 `dir`，供其他程式檢視。檔案設為唯讀：取出的檔案關閉程式時會清除，
+/// 在其他程式裡修改後存檔會遺失，唯讀時那些程式會提醒另存新檔。
+pub fn extract_read_only(conn: &Connection, id: i64, dir: &Path) -> Result<PathBuf> {
+    let found = info(conn, id)?.ok_or(AttachmentError::NotFound)?;
+    fs::create_dir_all(dir)?;
+    let path = dir.join(safe_file_name(&found.file_name));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o400);
+    }
+    let mut file = options.open(&path)?;
+    let written = write_to(conn, id, &mut file).and_then(|_| Ok(file.sync_all()?));
+    drop(file);
+    if let Err(error) = written {
+        let _ = fs::remove_file(&path);
+        return Err(error);
+    }
+    #[cfg(windows)]
+    {
+        let mut permissions = fs::metadata(&path)?.permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions)?;
+    }
+    Ok(path)
+}
+
+/// 清除取出的檔案。仍被其他程式開著而刪不掉的留到下次。
+pub fn clear_extracted(dir: &Path) {
+    // Windows 上唯讀的檔案要先取消唯讀才刪得掉
+    #[cfg(windows)]
+    #[allow(clippy::permissions_set_readonly_false)]
+    for folder in fs::read_dir(dir).into_iter().flatten().flatten() {
+        for file in fs::read_dir(folder.path()).into_iter().flatten().flatten() {
+            if let Ok(metadata) = file.metadata() {
+                let mut permissions = metadata.permissions();
+                permissions.set_readonly(false);
+                let _ = fs::set_permissions(file.path(), permissions);
+            }
+        }
+    }
+    // 逐一刪除各次取出的資料夾，其中一個刪不掉時其他的仍會清除
+    for folder in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let _ = fs::remove_dir_all(folder.path());
+    }
+    let _ = fs::remove_dir(dir);
+}
+
 /// 讀出整份附件內容
 pub fn read_all(conn: &Connection, id: i64) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
@@ -403,17 +701,123 @@ pub fn read_all(conn: &Connection, id: i64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// 刪除附件；回傳是否真的刪到
-pub fn delete(conn: &Connection, id: i64) -> Result<bool> {
-    Ok(conn.execute("DELETE FROM attachments WHERE id = ?1", params![id])? > 0)
+/// 刪除附件，並清空指向它的個案欄位（家庭圖，或從 1.x 帶過來的附件欄位）。
+/// `reference` 也可以是尚未移入的舊版路徑，這時清空欄位並刪除那個檔案。
+/// 從 1.x 移入、原檔還留在磁碟上的，原檔一併刪除，不留下未加密的內容。
+pub fn remove(conn: &Connection, db_dir: &Path, case_id: i64, reference: &str) -> Result<()> {
+    let transaction = conn.unchecked_transaction()?;
+    if is_ref(reference) {
+        let id = parse_ref(reference).ok_or(AttachmentError::Invalid("參照格式不正確"))?;
+        let found = info(&transaction, id)?
+            .filter(|found| found.case_id == case_id)
+            .ok_or(AttachmentError::NotFound)?;
+        transaction.execute("DELETE FROM attachments WHERE id = ?1", params![id])?;
+        // 欄位裡的檔名可能與資料表的不同，只比對編號
+        let prefix = format!("{REF_PREFIX}{id}/");
+        for column in CASE_SLOTS {
+            transaction.execute(
+                &format!(
+                    "UPDATE cases SET {column} = NULL
+                     WHERE id = ?1 AND substr({column}, 1, ?2) = ?3"
+                ),
+                params![case_id, prefix.chars().count() as i64, prefix],
+            )?;
+        }
+        // 刪不掉原檔時整件事取消，附件仍在，可以再試一次
+        let original = unchanged_original(db_dir, &found)?;
+        if let (Some(path), Some(source)) = (original, &found.source) {
+            if !legacy_file_in_use(&transaction, source)? {
+                remove_legacy_files(db_dir, &[path])?;
+            }
+        }
+        transaction.commit()?;
+        return Ok(());
+    }
+
+    let mut cleared = 0;
+    for column in CASE_SLOTS {
+        cleared += transaction.execute(
+            &format!("UPDATE cases SET {column} = NULL WHERE id = ?1 AND {column} = ?2"),
+            params![case_id, reference],
+        )?;
+    }
+    if cleared == 0 {
+        return Err(AttachmentError::NotFound);
+    }
+    // 其他個案也指著同一個檔案時只清空欄位，不刪檔案
+    if !legacy_file_in_use(&transaction, reference)? {
+        if let Some(path) = resolve_legacy_path(db_dir, reference).filter(|path| path.is_file()) {
+            remove_legacy_files(db_dir, &[path])?;
+        }
+    }
+    transaction.commit()?;
+    Ok(())
 }
 
-/// 刪除個案時，連同它所有的附件一起刪除（程式沒有開外鍵，不能靠 ON DELETE CASCADE）
-pub fn delete_for_case(conn: &Connection, case_id: i64) -> Result<usize> {
-    Ok(conn.execute(
+/// 改變附件屬於哪一次紀錄；`None` 表示只屬於個案
+pub fn assign_session(conn: &Connection, id: i64, session_id: Option<i64>) -> Result<()> {
+    if let Some(session_id) = session_id {
+        let same_case: bool = conn.query_row(
+            "SELECT EXISTS (
+                 SELECT 1 FROM sessions
+                 JOIN attachments ON attachments.case_id = sessions.case_id
+                 WHERE sessions.id = ?1 AND attachments.id = ?2
+             )",
+            params![session_id, id],
+            |row| row.get(0),
+        )?;
+        if !same_case {
+            return Err(AttachmentError::NotFound);
+        }
+    }
+    let changed = conn.execute(
+        "UPDATE attachments SET session_id = ?1 WHERE id = ?2",
+        params![session_id, id],
+    )?;
+    if changed == 0 {
+        return Err(AttachmentError::NotFound);
+    }
+    Ok(())
+}
+
+/// 刪除個案時，連同它所有的附件一起刪除（程式沒有開外鍵，不能靠 ON DELETE CASCADE）。
+/// 只有這位個案用到、還留在舊版附件資料夾裡的檔案也刪除；刪不掉時回傳錯誤，資料庫維持原樣。
+pub fn delete_for_case(conn: &Connection, db_dir: &Path, case_id: i64) -> Result<usize> {
+    let transaction = conn.unchecked_transaction()?;
+    let mut candidates: Vec<(String, PathBuf)> = Vec::new();
+    for found in list(&transaction, case_id, None)? {
+        if let (Some(path), Some(source)) =
+            (unchanged_original(db_dir, &found)?, found.source.clone())
+        {
+            candidates.push((source, path));
+        }
+    }
+    for source in legacy_paths(&transaction, case_id)? {
+        if let Some(path) = resolve_legacy_path(db_dir, &source).filter(|path| path.is_file()) {
+            candidates.push((source, path));
+        }
+    }
+
+    let deleted = transaction.execute(
         "DELETE FROM attachments WHERE case_id = ?1",
         params![case_id],
-    )?)
+    )?;
+    // 欄位也清空，下面才能判斷檔案是否還有其他個案在用
+    for column in CASE_SLOTS {
+        transaction.execute(
+            &format!("UPDATE cases SET {column} = NULL WHERE id = ?1"),
+            params![case_id],
+        )?;
+    }
+    let mut files: Vec<PathBuf> = Vec::new();
+    for (source, path) in candidates {
+        if !files.contains(&path) && !legacy_file_in_use(&transaction, &source)? {
+            files.push(path);
+        }
+    }
+    remove_legacy_files(db_dir, &files)?;
+    transaction.commit()?;
+    Ok(deleted)
 }
 
 /// 刪除紀錄時，原本掛在這次紀錄的附件改為只屬於個案（與資料表的 ON DELETE SET NULL 相同）
@@ -602,18 +1006,39 @@ pub fn legacy_originals(conn: &Connection, db_dir: &Path) -> Result<Vec<PathBuf>
 
     let mut paths: Vec<PathBuf> = Vec::new();
     for (source, sha256) in rows {
-        let Some(path) = resolve_legacy_path(db_dir, &source) else {
-            continue;
-        };
-        if !path.is_file() || paths.contains(&path) {
-            continue;
-        }
-        // 內容與存進資料庫的一致才算原檔；之後被換掉的檔案不碰
-        if file_sha256(&path)? == sha256 {
-            paths.push(path);
+        if let Some(path) = matching_file(db_dir, &source, &sha256)? {
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
         }
     }
     Ok(paths)
+}
+
+/// 舊版路徑上的檔案。內容與存進資料庫的一致才算原檔；之後被換掉的檔案不碰
+fn matching_file(db_dir: &Path, source: &str, sha256: &str) -> Result<Option<PathBuf>> {
+    match resolve_legacy_path(db_dir, source).filter(|path| path.is_file()) {
+        Some(path) if file_sha256(&path)? == sha256 => Ok(Some(path)),
+        _ => Ok(None),
+    }
+}
+
+/// 這份附件移入後仍留在磁碟上的原檔
+fn unchanged_original(db_dir: &Path, found: &Info) -> Result<Option<PathBuf>> {
+    match &found.source {
+        Some(source) => matching_file(db_dir, source, &found.sha256),
+        None => Ok(None),
+    }
+}
+
+/// 是否還有附件或個案欄位用到這個舊版檔案
+fn legacy_file_in_use(conn: &Connection, source: &str) -> Result<bool> {
+    let stored: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM attachments WHERE source = ?1)",
+        params![source],
+        |row| row.get(0),
+    )?;
+    Ok(stored || pending_legacy(conn)?.iter().any(|slot| slot.path == source))
 }
 
 /// 刪除已移入資料庫的舊版原檔，再移除因此變空的資料夾。回傳刪除的檔案數。
@@ -621,15 +1046,42 @@ pub fn legacy_originals(conn: &Connection, db_dir: &Path) -> Result<Vec<PathBuf>
 /// 只刪 [`legacy_originals`] 列出的檔案；附件資料夾裡其他檔案（例如沒有對應到個案的）不動。
 pub fn delete_legacy_originals(conn: &Connection, db_dir: &Path) -> Result<usize> {
     let originals = legacy_originals(conn, db_dir)?;
-    let mut removed = 0;
-    for path in &originals {
-        fs::remove_file(path)?;
-        removed += 1;
+    remove_legacy_files(db_dir, &originals)?;
+    Ok(originals.len())
+}
+
+/// 刪除舊版附件資料夾裡的檔案，再由深到淺移除因此變空的資料夾，最後是 attachments/ 本身。
+///
+/// 先把所有檔案改名：其中一個被其他程式開著時改名會失敗，這時全部改回原名，一個都不刪。
+fn remove_legacy_files(db_dir: &Path, files: &[PathBuf]) -> Result<()> {
+    let mut random = [0u8; 8];
+    getrandom::fill(&mut random).map_err(|error| io::Error::other(error.to_string()))?;
+    let suffix = format!(".{}.deleting", hex(&random));
+    let renamed = |path: &Path| {
+        let mut name = path.as_os_str().to_os_string();
+        name.push(&suffix);
+        PathBuf::from(name)
+    };
+    let restore = |paths: &[PathBuf]| {
+        for path in paths {
+            let _ = fs::rename(renamed(path), path);
+        }
+    };
+    for (index, path) in files.iter().enumerate() {
+        if let Err(error) = fs::rename(path, renamed(path)) {
+            restore(&files[..index]);
+            return Err(error.into());
+        }
+    }
+    for (index, path) in files.iter().enumerate() {
+        if let Err(error) = fs::remove_file(renamed(path)) {
+            restore(&files[index..]);
+            return Err(error.into());
+        }
     }
 
-    // 由深到淺移除變空的資料夾，最後是 attachments/ 本身
     let root = db_dir.join(LEGACY_DIR);
-    let mut directories: Vec<PathBuf> = originals
+    let mut directories: Vec<PathBuf> = files
         .iter()
         .flat_map(|path| path.ancestors().skip(1).map(Path::to_path_buf))
         .filter(|dir| dir.starts_with(&root))
@@ -640,7 +1092,7 @@ pub fn delete_legacy_originals(conn: &Connection, db_dir: &Path) -> Result<usize
         // 不是空的就留著，失敗不影響結果
         let _ = fs::remove_dir(&dir);
     }
-    Ok(removed)
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

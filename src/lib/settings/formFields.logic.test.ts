@@ -22,13 +22,13 @@ const onIds = (settings: Record<string, boolean>) =>
   options.filter((item) => !item.required && isOn(item, settings)).map((item) => item.id);
 
 describe('表單欄位的分類', () => {
-  it('每個表單欄位剛好對應一個選項，請假次數只在個案頁', () => {
+  it('每個表單欄位剛好對應一個選項，請假次數與附件只在個案頁', () => {
     const fields = options.flatMap((item) => item.fields);
     expect(new Set(fields).size).toBe(fields.length);
     const form = FORM_SECTIONS.flatMap((section) => section.rows.flat()).filter(
       (field) => !REQUIRED_FIELDS.includes(field)
     );
-    expect([...fields].sort()).toEqual([...form, 'leave_count'].sort());
+    expect([...fields].sort()).toEqual([...form, 'leave_count', 'attachments'].sort());
   });
 
   it('分類的數量照畫布 A18', () => {

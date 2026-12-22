@@ -17,6 +17,17 @@ describe('Dialog', () => {
     expect(screen.getByText('刪除後無法復原。')).toBeInTheDocument();
   });
 
+  it('外層直接移除開著的對話框時，焦點回到開啟前的位置', () => {
+    const opener = document.body.appendChild(document.createElement('button'));
+    opener.focus();
+    const inside = createRawSnippet(() => ({ render: () => '<button>關閉</button>' }));
+    const view = render(Dialog, { open: true, title: '標題', children: inside });
+    screen.getByRole('button', { name: '關閉' }).focus();
+    view.unmount();
+    expect(opener).toHaveFocus();
+    opener.remove();
+  });
+
   it('關閉時不顯示', () => {
     render(Dialog, { open: false, title: '標題', children: body });
     expect(dialogElement()).not.toHaveAttribute('open');

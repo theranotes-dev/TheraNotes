@@ -346,30 +346,6 @@ export const FIELD_CONFIGS: FieldMetadata[] = [
     required: false,
     rows: 3,
     placeholder: '其他需要記錄的資訊...'
-  },
-  {
-    name: 'attachment_1',
-    label: '附件 1',
-    type: 'file',
-    category: '其他資訊',
-    required: false,
-    hint: '支援格式：JPG, PNG, PDF, TXT, DOCX'
-  },
-  {
-    name: 'attachment_2',
-    label: '附件 2',
-    type: 'file',
-    category: '其他資訊',
-    required: false,
-    hint: '支援格式：JPG, PNG, PDF, TXT, DOCX'
-  },
-  {
-    name: 'attachment_3',
-    label: '附件 3',
-    type: 'file',
-    category: '其他資訊',
-    required: false,
-    hint: '支援格式：JPG, PNG, PDF, TXT, DOCX'
   }
 ];
 

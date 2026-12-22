@@ -7,14 +7,17 @@ const goto = vi.fn();
 vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) }));
 
 import type { Case, Session } from '#lib/types.ts';
+import type { Attachment } from './attachments.ts';
 import { toasts } from '#lib/ui/toast.svelte.ts';
 import CasePage from './CasePage.svelte';
+import { uploadsOf } from './uploads.svelte.ts';
 
 const plain = (text: string) => text.replace(/\s+/g, ' ');
 
 let item: Case;
 let sessions: Session[];
 let visibility: Record<string, boolean>;
+let attachments: Attachment[];
 let failOnce = false;
 
 function session(id: number, date: string, title: string, notes: string): Session {
@@ -64,6 +67,18 @@ beforeEach(() => {
     session(3, '2026-12-05', '第 3 次晤談', '建立作息紀錄表。')
   ];
   visibility = {};
+  attachments = [
+    {
+      reference: 'attachment:3/家庭圖.png',
+      id: 3,
+      sessionId: null,
+      fileName: '家庭圖.png',
+      mimeType: 'image/png',
+      size: 148 * 1024,
+      createdAt: '2026-11-28 10:20:00',
+      original: false
+    }
+  ];
   toasts.length = 0;
   invoke.mockReset();
   goto.mockReset();
@@ -77,6 +92,8 @@ beforeEach(() => {
         return item;
       case 'list_sessions':
         return sessions;
+      case 'list_case_attachments':
+        return attachments;
       case 'get_field_visibility_settings':
         return visibility;
       case 'get_schedule_preferences':
@@ -183,9 +200,7 @@ describe('個案頁', () => {
   it('關掉附件與家庭圖就沒有附件分頁，關掉危機程度與個案狀態就不標出', async () => {
     visibility = {
       show_family_genogram: false,
-      show_attachment_1: false,
-      show_attachment_2: false,
-      show_attachment_3: false,
+      show_attachments: false,
       show_case_status: false
     };
     await renderPage();
@@ -202,11 +217,59 @@ describe('個案頁', () => {
     await fireEvent.click(screen.getByRole('tab', { name: '臨床資訊' }));
     expect(screen.getByText('以認知重建與作息調整為主軸。')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: '檢視家庭圖.png' }));
-    expect(invoke).toHaveBeenCalledWith('open_attachment', {
-      relativePath: 'attachment:3/家庭圖.png'
+    const preview = await screen.findByRole('dialog', { name: '家庭圖.png' });
+    expect(invoke).toHaveBeenCalledWith('read_attachment', {
+      reference: 'attachment:3/家庭圖.png'
     });
+    await fireEvent.click(within(preview).getByRole('button', { name: '關閉' }));
     await fireEvent.click(screen.getByRole('tab', { name: '附件 1' }));
     expect(screen.getByText('家庭圖.png')).toBeInTheDocument();
+  });
+
+  it('加入附件途中切到其他分頁，加入後清單與數量仍會更新', async () => {
+    await renderPage();
+    const [first] = attachments;
+    let finish: () => void = () => {};
+    const normal = invoke.getMockImplementation();
+    invoke.mockImplementation((command: string, ...rest: unknown[]) =>
+      command === 'add_attachment_file'
+        ? new Promise<void>((done) => (finish = done))
+        : normal?.(command, ...rest)
+    );
+    void uploadsOf(1).add([{ name: '新.pdf', path: '/a/新.pdf' }], '測試甲');
+    await fireEvent.click(screen.getByRole('tab', { name: '基本資料' }));
+    attachments = [first, { ...first, id: 9, reference: 'attachment:9/新.pdf' }];
+    finish();
+    expect(await screen.findByRole('tab', { name: '附件 2' })).toBeInTheDocument();
+    expect(toasts.at(-1)?.message).toBe('已為「測試甲」加入 1 個附件');
+  });
+
+  it('刪不掉舊版的原檔時，對話框留著並說明；刪除後不留下前一位的加入結果', async () => {
+    attachments = [{ ...attachments[0], original: true }];
+    await renderPage();
+    uploadsOf(1).rejected = [{ name: '影片.mp4', reason: '不支援' }];
+    await fireEvent.click(screen.getByRole('button', { name: '更多操作，包含刪除個案' }));
+    await fireEvent.click(screen.getByRole('menuitem', { name: '刪除個案' }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog).toHaveTextContent('刪除後無法復原。舊版附件資料夾中的原檔將一併刪除。');
+    await fireEvent.input(within(dialog).getByLabelText('輸入個案代號 T001 以確認'), {
+      target: { value: 'T001' }
+    });
+    const normal = invoke.getMockImplementation();
+    let blocked = true;
+    invoke.mockImplementation(async (command: string, ...rest: unknown[]) => {
+      if (command === 'delete_case' && blocked) throw 'ATTACHMENT_ACCESS';
+      return normal?.(command, ...rest);
+    });
+    const confirm = within(dialog).getByRole('button', { name: '刪除個案' });
+    await fireEvent.click(confirm);
+    expect(await within(dialog).findByText(/無法刪除舊版附件資料夾中的原檔/)).toBeInTheDocument();
+    expect(uploadsOf(1).rejected).toHaveLength(1);
+
+    blocked = false;
+    await fireEvent.click(confirm);
+    await waitFor(() => expect(goto).toHaveBeenCalled());
+    expect(uploadsOf(1).rejected).toHaveLength(0);
   });
 
   it('刪除個案要輸入個案代號才能按', async () => {

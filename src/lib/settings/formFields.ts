@@ -118,11 +118,7 @@ export const FIELD_GROUPS: FieldGroup[] = [
     options: [
       option('case_tags', 'caseField.case_tags'),
       option('remarks', 'caseField.remarks'),
-      option('attachments', 'settings.form.attachments', [
-        'attachment_1',
-        'attachment_2',
-        'attachment_3'
-      ]),
+      option('attachments', 'settings.form.attachments'),
       option('service_plan', 'caseField.service_plan')
     ]
   }

@@ -72,10 +72,12 @@ describe('設定「表單欄位」', () => {
 
   it('勾選後立即存入，整組欄位一起改', async () => {
     await open();
-    await fireEvent.click(box('其他資訊', '附件'));
-    await waitFor(() => expect(stored.show_attachment_3).toBe(true));
-    expect(stored.show_attachment_1).toBe(true);
+    await fireEvent.click(box('晤談資訊', '固定時段'));
+    await waitFor(() => expect(stored.show_recurr_start_time).toBe(false));
+    expect(stored.show_recurr_day_of_week).toBe(false);
     expect(stored.show_gender).toBe(true);
+    await fireEvent.click(box('其他資訊', '附件'));
+    await waitFor(() => expect(stored.show_attachments).toBe(true));
     expect(within(group('其他資訊')).getByText('2 / 4')).toBeInTheDocument();
   });
 

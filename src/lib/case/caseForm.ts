@@ -76,14 +76,7 @@ export const FORM_SECTIONS: FormSection[] = [
   {
     id: 'other',
     title: 'casePanel.other',
-    rows: [
-      ['case_tags'],
-      ['remarks'],
-      ['service_plan'],
-      ['attachment_1'],
-      ['attachment_2'],
-      ['attachment_3']
-    ]
+    rows: [['case_tags'], ['remarks'], ['service_plan']]
   }
 ];
 
@@ -106,9 +99,6 @@ const CONTROLS: Record<string, Control> = {
   professional_contact: 'textarea',
   remarks: 'textarea',
   family_genogram: 'file',
-  attachment_1: 'file',
-  attachment_2: 'file',
-  attachment_3: 'file',
   is_flexible_time: 'check',
   is_recorded: 'check'
 };
@@ -120,8 +110,8 @@ export function controlOf(field: string): Control {
 /** 個案代號與姓名必填，不受欄位顯示設定影響 */
 export const REQUIRED_FIELDS = ['client_id', 'name'];
 
-/** 存成附件的欄位 */
-export const FILE_SLOTS = ['family_genogram', 'attachment_1', 'attachment_2', 'attachment_3'];
+/** 內容是一份附件的欄位；其他附件在個案頁的附件分頁加入，不在表單裡 */
+export const FILE_SLOTS = ['family_genogram'];
 
 /** 性別的選項，照畫布的順序；空字串是「未填」 */
 export const GENDER_OPTIONS = ['女', '男', '非二元性別', ''];
@@ -261,7 +251,10 @@ export function parseDraft(saved: string, base: CaseFormValues): CaseFormValues 
     const text = { ...base.text };
     for (const field of Object.keys(text)) {
       const value = (data.text as Record<string, unknown>)[field];
-      if (typeof value === 'string') text[field] = value;
+      if (typeof value !== 'string') continue;
+      // 檔案欄位只接受「已移除」：草稿存下之後，那份附件可能已在附件頁刪除或更換
+      if (FILE_SLOTS.includes(field) && value !== '') continue;
+      text[field] = value;
     }
     return {
       client_id: typeof data.client_id === 'string' ? data.client_id : base.client_id,
