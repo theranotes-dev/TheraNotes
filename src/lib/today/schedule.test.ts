@@ -1,15 +1,26 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
+import { dateDisplay } from '#lib/i18n/dateFormat.svelte.ts';
 import type { Appointment, Case } from '#lib/types.ts';
 import {
   buildToday,
+  crossesSunday,
+  dayIndex,
   excerpt,
   mondayOf,
+  nextOccurrenceFor,
   planWeek,
+  startOfWeek,
   todayRange,
   toYmd,
+  weekdayDate,
+  weekdaysInOrder,
   type TodayData
 } from './schedule.ts';
+
+afterEach(() => {
+  dateDisplay.weekStart = 1;
+});
 
 // 2026-12-19 是週六；那一週的週一是 12-14，上週一是 12-07
 const MONDAY = new Date(2026, 11, 14);
@@ -300,6 +311,131 @@ describe('buildToday', () => {
       time: '09:10'
     });
     expect(buildToday({ cases: [], appointments: [], data: EMPTY, now: at(10) }).next).toBeNull();
+  });
+});
+
+describe('每週從週日開始', () => {
+  // 2026-12-20 是週日，那一週到 12-26（週六）
+  const SUNDAY = new Date(2026, 11, 20);
+
+  it('一週從週日算起，週六是最後一天', () => {
+    expect(toYmd(startOfWeek(new Date(2026, 11, 19), 0))).toBe('2026-12-13');
+    expect(toYmd(startOfWeek(new Date(2026, 11, 20), 0))).toBe('2026-12-20');
+    expect(toYmd(startOfWeek(new Date(2026, 11, 26), 0))).toBe('2026-12-20');
+    expect(dayIndex(new Date(2026, 11, 26), SUNDAY)).toBe(6);
+    expect(toYmd(weekdayDate(7, SUNDAY))).toBe('2026-12-20');
+    expect(toYmd(weekdayDate(1, SUNDAY))).toBe('2026-12-21');
+    expect(weekdaysInOrder(0)).toEqual([7, 1, 2, 3, 4, 5, 6]);
+    expect(weekdaysInOrder(1)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  it('沒有指定時照設定的每週起始日', () => {
+    expect(toYmd(startOfWeek(new Date(2026, 11, 20)))).toBe('2026-12-14');
+    dateDisplay.weekStart = 0;
+    expect(toYmd(startOfWeek(new Date(2026, 11, 20)))).toBe('2026-12-20');
+    expect(todayRange(new Date(2026, 11, 22), 14)).toEqual({
+      from: '2026-12-06',
+      to: '2027-01-09',
+      today: '2026-12-22'
+    });
+  });
+
+  it('固定時段在週日開始的一週裡排在正確的日期，週日排在第一天', () => {
+    const cases = [
+      makeCase(1, { recurr_day_of_week: 7, recurr_start_time: '10:00' }),
+      makeCase(2, { recurr_day_of_week: 6, recurr_start_time: '10:00' })
+    ];
+    const { occurrences } = planWeek(cases, [], SUNDAY);
+    expect(occurrences.map((o) => [o.caseId, o.date])).toEqual([
+      [1, '2026-12-20'],
+      [2, '2026-12-26']
+    ]);
+  });
+
+  it('週內的改期與請假照常套用', () => {
+    const cases = [makeCase(1, { recurr_day_of_week: 2, recurr_start_time: '13:00' })];
+    const moved = makeAppointment({
+      appointment_date: '2026-12-26',
+      appointment_time: '15:00',
+      is_from_recurring: true,
+      notes: '調整時間：從週2 13:00 調整至週6 15:00'
+    });
+    const plan = planWeek(cases, [moved], SUNDAY);
+    expect(plan.occurrences).toMatchObject([{ date: '2026-12-26', time: '15:00', moved: true }]);
+  });
+
+  it('今日頁的本週從週日算起', () => {
+    dateDisplay.weekStart = 0;
+    const cases = [
+      makeCase(1, { recurr_day_of_week: 7, recurr_start_time: '10:00' }),
+      makeCase(2, { recurr_day_of_week: 1, recurr_start_time: '10:00' }),
+      makeCase(3, { recurr_day_of_week: 6, recurr_start_time: '10:00' })
+    ];
+    // 12-22 是週二
+    const model = buildToday({
+      cases,
+      appointments: [],
+      data: EMPTY,
+      now: new Date(2026, 11, 22, 9, 0)
+    });
+    expect(model.week.perDay).toEqual([1, 1, 0, 0, 0, 0, 1]);
+    expect(model.week.todayIndex).toBe(2);
+    // 週日、週一已過、沒有紀錄，列為待補
+    expect(model.pending.map((item) => item.date)).toEqual([
+      '2026-12-21',
+      '2026-12-20',
+      '2026-12-19',
+      '2026-12-14',
+      '2026-12-13',
+      '2026-12-12'
+    ]);
+  });
+
+  it('下一場晤談跨過週日也找得到', () => {
+    dateDisplay.weekStart = 0;
+    const item = makeCase(1, { recurr_day_of_week: 7, recurr_start_time: '10:00' });
+    expect(nextOccurrenceFor(item, [], new Date(2026, 11, 26, 12, 0))).toMatchObject({
+      date: '2026-12-27'
+    });
+  });
+
+  it('改到週日或從週日改出的改期需要確認，其他的不用', () => {
+    const fromWednesdayToSunday = makeAppointment({
+      appointment_date: '2026-12-20',
+      is_from_recurring: true,
+      notes: '調整時間：從週3 13:00 調整至週7 10:00'
+    });
+    const fromSundayToMonday = makeAppointment({
+      appointment_date: '2026-12-14',
+      is_from_recurring: true,
+      notes: '調整時間：從週7 10:00 調整至週1 10:00'
+    });
+    const sundayLonger = makeAppointment({
+      appointment_date: '2026-12-20',
+      is_from_recurring: true,
+      notes: '調整時間：從週7 10:00 調整至週7 10:00'
+    });
+    const withinWeek = makeAppointment({
+      appointment_date: '2026-12-17',
+      is_from_recurring: true,
+      notes: '調整時間：從週2 13:00 調整至週4 14:00'
+    });
+    const leave = makeAppointment({
+      appointment_date: '2026-12-20',
+      status: 'cancelled',
+      is_from_recurring: true,
+      notes: '從週3 13:00'
+    });
+    const flexible = makeAppointment({
+      appointment_date: '2026-12-20',
+      notes: '排定時間：週7 10:00'
+    });
+    expect(crossesSunday(fromWednesdayToSunday)).toBe(true);
+    expect(crossesSunday(fromSundayToMonday)).toBe(true);
+    expect(crossesSunday(sundayLonger)).toBe(false);
+    expect(crossesSunday(withinWeek)).toBe(false);
+    expect(crossesSunday(leave)).toBe(false);
+    expect(crossesSunday(flexible)).toBe(false);
   });
 });
 

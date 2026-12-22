@@ -6,6 +6,7 @@ import DateField from './DateField.svelte';
 
 afterEach(() => {
   dateDisplay.format = 'iso';
+  dateDisplay.weekStart = 1;
   vi.useRealTimers();
 });
 
@@ -72,6 +73,21 @@ describe('日期欄位', () => {
     expect(onchange).toHaveBeenLastCalledWith('2027-01-08');
     expect(input.value).toBe('2027-01-08');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('月曆照設定的每週起始日排列', async () => {
+    setup();
+    await fireEvent.click(screen.getByRole('button', { name: '從月曆選擇諮商日期' }));
+    let picker = screen.getByRole('dialog', { name: '諮商日期' });
+    // 2026-12-01 是週二：週一開始時第一格是 11-30，週日開始時是 11-29
+    expect(picker.querySelector('[data-day]')).toHaveAttribute('data-day', '2026-11-30');
+    await fireEvent.keyDown(picker, { key: 'Escape' });
+
+    dateDisplay.weekStart = 0;
+    await tick();
+    await fireEvent.click(screen.getByRole('button', { name: '從月曆選擇諮商日期' }));
+    picker = screen.getByRole('dialog', { name: '諮商日期' });
+    expect(picker.querySelector('[data-day]')).toHaveAttribute('data-day', '2026-11-29');
   });
 
   it('月曆可用鍵盤操作，Esc 關閉並回到按鈕', async () => {

@@ -14,17 +14,21 @@ import { dateDisplay } from '#lib/i18n/dateFormat.svelte.ts';
 import AppearanceSettings from './AppearanceSettings.svelte';
 
 let failSave = false;
+let appointments: unknown[] = [];
 
 beforeEach(() => {
   localStorage.clear();
   failSave = false;
+  appointments = [];
   dateDisplay.format = 'iso';
+  dateDisplay.weekStart = 1;
   invoke.mockReset();
   invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {
     if (command === 'save_format_preferences') {
       if (failSave) throw '資料庫未連接或未解鎖';
       return args.preferences;
     }
+    if (command === 'list_appointments_by_date_range') return appointments;
     return null;
   });
   setZoom(1);
@@ -78,13 +82,59 @@ describe('設定「外觀與語言」', () => {
       expect(pressed('2026-12-19')).toBe('true');
       await fireEvent.click(screen.getByRole('button', { name: '115/12/19' }));
       expect(invoke).toHaveBeenCalledWith('save_format_preferences', {
-        preferences: { dateFormat: 'roc' }
+        preferences: { dateFormat: 'roc', weekStart: 'monday' }
       });
       await waitFor(() => expect(dateDisplay.format).toBe('roc'));
       expect(pressed('115/12/19')).toBe('true');
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('每週起始日預設週一，選週日就存進資料庫', async () => {
+    render(AppearanceSettings);
+    expect(screen.getByText('每週起始日')).toBeInTheDocument();
+    expect(pressed('週一')).toBe('true');
+    await fireEvent.click(screen.getByRole('button', { name: '週日' }));
+    expect(invoke).toHaveBeenCalledWith('save_format_preferences', {
+      preferences: { dateFormat: 'iso', weekStart: 'sunday' }
+    });
+    await waitFor(() => expect(dateDisplay.weekStart).toBe(0));
+    expect(pressed('週日')).toBe('true');
+    // 沒有跨過週日的改期就不提醒
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('list_appointments_by_date_range', expect.anything())
+    );
+    expect(screen.queryByText(/筆改期需要確認/)).not.toBeInTheDocument();
+  });
+
+  it('換起始日時，有改到週日或從週日改出的改期就提醒到行事曆確認', async () => {
+    appointments = [
+      {
+        id: 1,
+        case_id: 1,
+        appointment_date: '2026-12-20',
+        appointment_time: '10:00',
+        duration: 50,
+        status: 'scheduled',
+        is_from_recurring: true,
+        notes: '調整時間：從週3 13:00 調整至週7 10:00'
+      },
+      {
+        id: 2,
+        case_id: 2,
+        appointment_date: '2026-12-17',
+        appointment_time: '10:00',
+        duration: 50,
+        status: 'scheduled',
+        is_from_recurring: true,
+        notes: '調整時間：從週2 13:00 調整至週4 10:00'
+      }
+    ];
+    render(AppearanceSettings);
+    await fireEvent.click(screen.getByRole('button', { name: '週日' }));
+    expect(await screen.findByText('有 1 筆改期需要確認')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '開啟行事曆' })).toBeInTheDocument();
   });
 
   it('存不了時說明原因，格式維持原本的', async () => {

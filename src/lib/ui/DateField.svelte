@@ -29,7 +29,7 @@
     id?: string;
     class?: string;
     disabled?: boolean;
-    /** 每週從週一（1）或週日（0）開始 */
+    /** 每週從週一（1）或週日（0）開始；沒給時照設定 */
     weekStart?: WeekStart;
     onchange?: (value: string) => void;
   };
@@ -42,11 +42,12 @@
     id,
     class: extraClass = '',
     disabled = false,
-    weekStart = 1,
+    weekStart,
     onchange
   }: Props = $props();
 
   const uid = $props.id();
+  let firstDay = $derived(weekStart ?? dateDisplay.weekStart);
   let inputId = $derived(id ?? `date-${uid}`);
   let messageId = $derived(`${inputId}-message`);
   let pickerId = $derived(`${inputId}-picker`);
@@ -126,10 +127,10 @@
   const GAP = 4;
 
   let days = $derived(
-    monthGrid(view.year, view.month, weekStart).map((date) => ({ date, key: ymd(date) }))
+    monthGrid(view.year, view.month, firstDay).map((date) => ({ date, key: ymd(date) }))
   );
   let weekdays = $derived(
-    weekdayOrder(weekStart).map((day) => {
+    weekdayOrder(firstDay).map((day) => {
       // 2026-01-04 是週日
       const sample = new Date(2026, 0, 4 + day);
       return { short: formatWeekday(sample, 'narrow'), long: formatWeekday(sample, 'long') };
@@ -192,7 +193,7 @@
   function ongridkey(event: KeyboardEvent) {
     const current = toDate(focused);
     if (!current) return;
-    const next = moveDay(current, event.key, weekStart);
+    const next = moveDay(current, event.key, firstDay);
     if (!next) return;
     event.preventDefault();
     view = { year: next.getFullYear(), month: next.getMonth() };

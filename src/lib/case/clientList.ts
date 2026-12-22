@@ -1,7 +1,7 @@
 // 個案清單（畫布 A1 中間那一欄）的篩選、搜尋、排序與「下次晤談」的寫法。
 // 只做計算，不讀資料、不碰畫面，方便測試。
 
-import { addDays, mondayOf, toYmd, type Occurrence } from '#lib/today/schedule.ts';
+import { addDays, startOfWeek, toYmd, type Occurrence } from '#lib/today/schedule.ts';
 import { tagsOf } from '#lib/case/caseView.ts';
 import type { Case } from '#lib/types.ts';
 
@@ -107,11 +107,11 @@ export type NextWhen = {
 export function nextWhen(occurrence: Occurrence | null | undefined, now: Date): NextWhen | null {
   if (!occurrence) return null;
   const { date, time } = occurrence;
-  const monday = mondayOf(now);
+  const first = startOfWeek(now);
   let kind: NextWhen['kind'] = 'later';
   if (date === toYmd(now)) kind = 'today';
-  else if (date <= toYmd(addDays(monday, 6))) kind = 'thisWeek';
-  else if (date <= toYmd(addDays(monday, 13))) kind = 'nextWeek';
+  else if (date <= toYmd(addDays(first, 6))) kind = 'thisWeek';
+  else if (date <= toYmd(addDays(first, 13))) kind = 'nextWeek';
   return { kind, date, time };
 }
 

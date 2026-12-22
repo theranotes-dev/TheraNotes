@@ -4,6 +4,7 @@ import type { Appointment, Case } from '#lib/types.ts';
 import {
   blockBox,
   buildWeek,
+  dateOfWeekday,
   endTime,
   eventDates,
   isoWeek,
@@ -87,13 +88,60 @@ function sessions(model: ReturnType<typeof buildWeek>): SessionBlock[] {
 
 const tuesday = makeCase(1, { recurr_day_of_week: 2, recurr_start_time: '13:00' });
 
+describe('每週從週日開始', () => {
+  // 2026-12-13 是週日，那一週到 12-19（週六）
+  const SUNDAY = new Date(2026, 11, 13);
+
+  it('七天從週日排起，週日的固定時段在第一欄', () => {
+    const sundayCase = makeCase(2, { recurr_day_of_week: 7, recurr_start_time: '10:00' });
+    const model = buildWeek({
+      cases: [tuesday, sundayCase],
+      appointments: [],
+      events: [],
+      firstDay: SUNDAY,
+      now: SATURDAY_NOON
+    });
+    expect(model.dates[0]).toBe('2026-12-13');
+    expect(model.dates[6]).toBe('2026-12-19');
+    expect(model.days[0]).toMatchObject([{ caseId: 2, date: '2026-12-13' }]);
+    expect(model.days[2]).toMatchObject([{ caseId: 1, date: '2026-12-15' }]);
+  });
+
+  it('改期的原時段寫的是這一週的那一天', () => {
+    const model = buildWeek({
+      cases: [tuesday],
+      appointments: [
+        makeAppointment({
+          appointment_date: '2026-12-19',
+          appointment_time: '10:00',
+          is_from_recurring: true,
+          notes: '調整時間：從週2 13:00 調整至週6 10:00'
+        })
+      ],
+      events: [],
+      firstDay: SUNDAY,
+      now: SATURDAY_NOON
+    });
+    expect(model.adjustments).toMatchObject([
+      { kind: 'moved', from: { date: '2026-12-15', time: '13:00' }, to: { date: '2026-12-19' } }
+    ]);
+  });
+
+  it('依星期幾找到這一週的日期', () => {
+    const dates = ['2026-12-13', ...DATES.slice(0, 6)];
+    expect(dateOfWeekday(dates, 7)).toBe('2026-12-13');
+    expect(dateOfWeekday(dates, 1)).toBe('2026-12-14');
+    expect(dateOfWeekday(DATES, 7)).toBe('2026-12-20');
+  });
+});
+
 describe('一週的晤談', () => {
   it('固定時段排在該週的那一天，長度用設定的預設長度', () => {
     const model = buildWeek({
       cases: [tuesday],
       appointments: [],
       events: [],
-      monday: MONDAY,
+      firstDay: MONDAY,
       now: SATURDAY_NOON,
       sessionMinutes: 60
     });
@@ -125,7 +173,7 @@ describe('一週的晤談', () => {
         })
       ],
       events: [],
-      monday: MONDAY,
+      firstDay: MONDAY,
       now: SATURDAY_NOON
     });
     expect(model.days[1]).toEqual([]);
@@ -152,7 +200,7 @@ describe('一週的晤談', () => {
         })
       ],
       events: [],
-      monday: MONDAY,
+      firstDay: MONDAY,
       now: SATURDAY_NOON
     });
     expect(model.days[1]).toMatchObject([{ kind: 'fixed', duration: 90, adjusted: true }]);
@@ -164,7 +212,7 @@ describe('一週的晤談', () => {
       cases: [tuesday],
       appointments: [makeAppointment({ status: 'cancelled', is_from_recurring: true })],
       events: [],
-      monday: MONDAY,
+      firstDay: MONDAY,
       now: SATURDAY_NOON
     });
     expect(model.days[1]).toMatchObject([{ kind: 'leave', time: '13:00', adjusted: true }]);
@@ -183,7 +231,7 @@ describe('一週的晤談', () => {
       cases: [closed],
       appointments: [],
       events: [],
-      monday: MONDAY,
+      firstDay: MONDAY,
       now: SATURDAY_NOON
     });
     expect(sessions(model)).toEqual([]);
@@ -199,7 +247,7 @@ describe('一週的晤談', () => {
       cases,
       appointments: [],
       events: [],
-      monday: MONDAY,
+      firstDay: MONDAY,
       now: SATURDAY_NOON
     });
     expect(
@@ -212,7 +260,7 @@ describe('一週的晤談', () => {
       cases,
       appointments: [],
       events: [],
-      monday: new Date(2026, 11, 21),
+      firstDay: new Date(2026, 11, 21),
       now: SATURDAY_NOON
     });
     expect(sessions(later).some((block) => block.next)).toBe(false);
@@ -227,7 +275,7 @@ describe('時間不固定的個案', () => {
       cases: [flexible],
       appointments: [],
       events: [],
-      monday: MONDAY,
+      firstDay: MONDAY,
       now: SATURDAY_NOON
     });
     expect(unscheduled.flexible).toEqual([
@@ -240,7 +288,7 @@ describe('時間不固定的個案', () => {
         makeAppointment({ case_id: 4, appointment_date: '2026-12-14', appointment_time: '15:00' })
       ],
       events: [],
-      monday: MONDAY,
+      firstDay: MONDAY,
       now: SATURDAY_NOON
     });
     expect(scheduled.flexible[0]).toMatchObject({
@@ -262,7 +310,7 @@ describe('時間不固定的個案', () => {
         })
       ],
       events: [],
-      monday: MONDAY,
+      firstDay: MONDAY,
       now: SATURDAY_NOON
     });
     expect(leave.flexible[0].state).toBe('leave');
@@ -304,7 +352,7 @@ describe('其他行程', () => {
       cases: [],
       appointments: [],
       events: [makeEvent(1, { start_time: '12:00', end_time: '14:00' })],
-      monday: MONDAY,
+      firstDay: MONDAY,
       now: SATURDAY_NOON
     });
     expect(model.days[2]).toMatchObject([{ type: 'event', time: '12:00', duration: 120 }]);
@@ -335,7 +383,7 @@ describe('版面', () => {
       cases: [tuesday],
       appointments: [],
       events: [],
-      monday: MONDAY,
+      firstDay: MONDAY,
       now: SATURDAY_NOON
     });
     expect([normal.startHour, normal.endHour]).toEqual([8, 24]);
@@ -343,7 +391,7 @@ describe('版面', () => {
       cases: [makeCase(2, { recurr_day_of_week: 1, recurr_start_time: '07:30' })],
       appointments: [],
       events: [],
-      monday: MONDAY,
+      firstDay: MONDAY,
       now: SATURDAY_NOON
     });
     expect(early.startHour).toBe(7);
@@ -386,7 +434,7 @@ describe('寫入的資料', () => {
       cases: [makeCase(1, { recurr_day_of_week: 2, recurr_start_time: '9:00' })],
       appointments: [makeAppointment({ ...rows[0] })],
       events: [],
-      monday: MONDAY,
+      firstDay: MONDAY,
       now: SATURDAY_NOON
     });
     expect(model.days[3]).toMatchObject([{ kind: 'moved', duration: 60 }]);
@@ -406,7 +454,7 @@ describe('寫入的資料', () => {
       cases: [tuesday],
       appointments: [],
       events: [],
-      monday: MONDAY,
+      firstDay: MONDAY,
       now: SATURDAY_NOON
     });
     const [session] = sessions(model);
@@ -428,7 +476,7 @@ describe('寫入的資料', () => {
       cases,
       appointments: [],
       events: [makeEvent(9, { event_date: '2026-12-15', start_time: '14:00', end_time: '15:00' })],
-      monday: MONDAY,
+      firstDay: MONDAY,
       now: SATURDAY_NOON
     });
     const hits = overlapping(model.days, { date: '2026-12-15', time: '13:00', duration: 50 }, 1);

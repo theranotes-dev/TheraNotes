@@ -15,7 +15,8 @@ import {
   parseYmd,
   planWeek,
   toYmd,
-  weekAdjustments
+  weekAdjustments,
+  weekdayDate
 } from '#lib/today/schedule.ts';
 
 /** 時間格線預設從 08:00 到 24:00（最後一列是 23:00）。有更早或更晚的行程時會往外延伸 */
@@ -118,9 +119,9 @@ export type FlexibleItem = {
 };
 
 export type WeekModel = {
-  /** 週一到週日，YYYY-MM-DD */
+  /** 這一週的七天（從設定的每週起始日開始），YYYY-MM-DD */
   dates: string[];
-  /** 週一到週日各自的行程，已排好並排的位置 */
+  /** 這七天各自的行程，已排好並排的位置 */
   days: Placed[][];
   adjustments: Adjustment[];
   flexible: FlexibleItem[];
@@ -133,6 +134,11 @@ export type WeekModel = {
 export function weekdayOf(date: string): number {
   const day = parseYmd(date);
   return day ? day.getDay() || 7 : 1;
+}
+
+/** 這一週的七天裡，某個星期幾（1 是週一、7 是週日）是哪一天 */
+export function dateOfWeekday(dates: string[], weekday: number): string {
+  return dates.find((date) => weekdayOf(date) === weekday) ?? dates[0];
 }
 
 function timeText(minutes: number): string {
@@ -219,18 +225,18 @@ export function buildWeek(input: {
   cases: Case[];
   appointments: Appointment[];
   events: CalendarEvent[];
-  /** 這一週的週一 */
-  monday: Date;
+  /** 這一週的第一天 */
+  firstDay: Date;
   now: Date;
   /** 固定時段的晤談長度（分鐘），預設 50 */
   sessionMinutes?: number;
 }): WeekModel {
-  const { cases, appointments, events, monday, now } = input;
+  const { cases, appointments, events, firstDay, now } = input;
   const sessionMinutes = input.sessionMinutes ?? DEFAULT_DURATION;
-  const dates = Array.from({ length: 7 }, (_, index) => toYmd(addDays(monday, index)));
+  const dates = Array.from({ length: 7 }, (_, index) => toYmd(addDays(firstDay, index)));
   const byId = new Map(cases.map((item) => [item.id, item]));
-  const adjustmentOf = weekAdjustments(appointments, monday);
-  const plan = planWeek(cases, appointments, monday, sessionMinutes);
+  const adjustmentOf = weekAdjustments(appointments, firstDay);
+  const plan = planWeek(cases, appointments, firstDay, sessionMinutes);
 
   const blocks: Block[] = [];
   const adjustments: Adjustment[] = [];
@@ -257,7 +263,7 @@ export function buildWeek(input: {
     });
     if (slot && adjusted) {
       const original = {
-        date: dates[(item.recurr_day_of_week ?? 1) - 1],
+        date: toYmd(weekdayDate(item.recurr_day_of_week ?? 1, firstDay)),
         time: normalizeTime(item.recurr_start_time ?? '')
       };
       const to = { date: occurrence.date, time: occurrence.time, duration: occurrence.duration };

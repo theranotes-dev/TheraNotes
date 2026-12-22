@@ -1,10 +1,11 @@
 <!--
   設定「外觀與語言」（畫布 A16）：介面縮放、紀錄內文字級、減少動態效果、日期格式。
   縮放、字級與動態效果存在這台電腦（登入前的畫面也套用）；日期格式跟著資料庫。
-  畫布上的「主題」等白色與深色主題完成後才放（#86、#93），「介面語言」隨英文介面（#85）加入，
-  「每週起始日」另一個 PR 加入。
+  畫布上的「主題」等白色與深色主題完成後才放（#86、#93），「介面語言」隨英文介面（#85）加入。
+  每週起始日也跟著資料庫；換起始日時，若有改到週日或從週日改出的改期，提醒到行事曆確認。
 -->
 <script lang="ts">
+  import { invoke } from '@tauri-apps/api/core';
   import {
     display,
     RECORD_TEXT_SIZES,
@@ -14,18 +15,29 @@
     ZOOM_LEVELS
   } from '#lib/appearance/display.svelte.ts';
   import { DATE_FORMATS, dateDisplay, type DateFormat } from '#lib/i18n/dateFormat.svelte.ts';
-  import { formatNumber, formatYmd } from '#lib/i18n/format.ts';
+  import { formatNumber, formatWeekday, formatYmd } from '#lib/i18n/format.ts';
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
-  import { saveFormatPreferences } from '#lib/preferences.svelte.ts';
+  import { goToCalendar } from '#lib/navigation.ts';
+  import { saveFormatPreferences, type WeekStartName } from '#lib/preferences.svelte.ts';
+  import { addDays, crossesSunday, toYmd } from '#lib/today/schedule.ts';
+  import type { Appointment } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
+  import Button from '#lib/ui/Button.svelte';
   import '#lib/case/case.css';
   import SettingRow from './SettingRow.svelte';
   import SettingsPane from './SettingsPane.svelte';
 
   const uid = $props.id();
   let failed = $state('');
+  /** 換了每週起始日後，需要到行事曆確認的改期筆數 */
+  let toCheck = $state(0);
   // 日期格式的選項用今天的日期示範
   const sample = new Date();
+  // 2026-01-05 是週一、2026-01-04 是週日
+  const WEEK_STARTS: { value: WeekStartName; day: Date }[] = [
+    { value: 'monday', day: new Date(2026, 0, 5) },
+    { value: 'sunday', day: new Date(2026, 0, 4) }
+  ];
 
   async function chooseDateFormat(format: DateFormat) {
     failed = '';
@@ -36,12 +48,51 @@
       failed = String(error);
     }
   }
+
+  async function chooseWeekStart(value: WeekStartName) {
+    if ((value === 'sunday') === (dateDisplay.weekStart === 0)) return;
+    failed = '';
+    try {
+      await saveFormatPreferences({ weekStart: value });
+    } catch (error) {
+      console.error('儲存每週起始日失敗:', error);
+      failed = String(error);
+      return;
+    }
+    toCheck = await countCrossingSunday();
+  }
+
+  /** 四週前起（含之後所有）改到週日或從週日改出的改期 */
+  async function countCrossingSunday(): Promise<number> {
+    try {
+      const appointments = await invoke<Appointment[]>('list_appointments_by_date_range', {
+        startDate: toYmd(addDays(new Date(), -28)),
+        endDate: '9999-12-31'
+      });
+      return appointments.filter(crossesSunday).length;
+    } catch (error) {
+      console.error('檢查改期失敗:', error);
+      return 0;
+    }
+  }
 </script>
 
 <div class="cp-col set-page">
   {#if failed}
     <Alert tone="danger" title={t('settings.failed')} onclose={() => (failed = '')}>
       {failed}
+    </Alert>
+  {/if}
+
+  {#if toCheck > 0}
+    <Alert
+      title={t('settings.appearance.weekStart.check', { count: toCheck })}
+      onclose={() => (toCheck = 0)}
+    >
+      {t('settings.appearance.weekStart.checkBody')}
+      {#snippet actions()}
+        <Button onclick={() => goToCalendar()}>{t('today.openCalendar')}</Button>
+      {/snippet}
     </Alert>
   {/if}
 
@@ -103,6 +154,19 @@
             onclick={() => chooseDateFormat(format)}
           >
             {formatYmd(sample, format)}
+          </button>
+        {/each}
+      </div>
+    </SettingRow>
+    <SettingRow label={t('settings.appearance.weekStart')} labelId="week-start-{uid}">
+      <div class="cp-seg" role="group" aria-labelledby="week-start-{uid}">
+        {#each WEEK_STARTS as option (option.value)}
+          <button
+            type="button"
+            aria-pressed={(option.value === 'sunday') === (dateDisplay.weekStart === 0)}
+            onclick={() => chooseWeekStart(option.value)}
+          >
+            {formatWeekday(option.day)}
           </button>
         {/each}
       </div>

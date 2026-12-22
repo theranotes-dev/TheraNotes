@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
+import { dateDisplay } from '#lib/i18n/dateFormat.svelte.ts';
 import type { Occurrence } from '#lib/today/schedule.ts';
 import type { Case } from '#lib/types.ts';
 import {
@@ -147,6 +148,20 @@ describe('nextWhen', () => {
 
   it('沒有下一場時回傳 null', () => {
     expect(nextWhen(null, now)).toBeNull();
+  });
+
+  describe('每週從週日開始', () => {
+    afterEach(() => {
+      dateDisplay.weekStart = 1;
+    });
+
+    it('週日算下一週', () => {
+      dateDisplay.weekStart = 0;
+      expect(nextWhen(at(1, '2026-12-26', '09:00'), now)?.kind).toBe('thisWeek');
+      expect(nextWhen(at(1, '2026-12-27', '09:00'), now)?.kind).toBe('nextWeek');
+      expect(nextWhen(at(1, '2027-01-02', '09:00'), now)?.kind).toBe('nextWeek');
+      expect(nextWhen(at(1, '2027-01-03', '09:00'), now)?.kind).toBe('later');
+    });
   });
 });
 
