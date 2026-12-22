@@ -29,7 +29,7 @@ export const FIELD_GROUPS: FieldGroup[] = [
       { id: 'client_id', label: 'settings.form.client_id', fields: [], required: true },
       { id: 'name', label: 'settings.form.name', fields: [], required: true },
       option('gender', 'caseField.gender'),
-      option('birth_date', 'settings.form.birth_date'),
+      option('birth_date', 'caseField.birth_date'),
       option('identifier_no', 'caseField.identifier_no'),
       option('department', 'caseField.department')
     ]
@@ -51,7 +51,7 @@ export const FIELD_GROUPS: FieldGroup[] = [
       option('risk_level', 'caseField.risk_level'),
       option('report_status', 'caseField.report_status'),
       option('case_source', 'caseField.case_source'),
-      option('case_manager', 'settings.form.case_manager'),
+      option('case_manager', 'caseField.case_manager'),
       option('case_open_date', 'caseField.case_open_date'),
       option('case_close_date', 'caseField.case_close_date'),
       option('case_close_reason', 'caseField.case_close_reason'),

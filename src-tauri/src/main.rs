@@ -1969,7 +1969,7 @@ fn generate_text_export(
         add_field!(
             field_settings,
             show_case_manager,
-            "個案管理員",
+            "個管",
             case.case_manager.as_ref()
         );
         add_field!(
@@ -2464,7 +2464,7 @@ fn export_case_fields(
     if field_settings.is_none_or(|s| s.show_case_manager) {
         if let Some(val) = &case.case_manager {
             if !val.is_empty() {
-                fields.push(format!("個案管理員：{}", val));
+                fields.push(format!("個管：{}", val));
             }
         }
     }

@@ -63,8 +63,8 @@ describe('設定「表單欄位」', () => {
       expect(group(name)).toBeInTheDocument();
     }
     expect(within(group('基本資訊')).getByText('4 / 6')).toBeInTheDocument();
-    expect(box('基本資訊', '個案編號（必填）')).toBeDisabled();
-    expect(box('基本資訊', '個案編號（必填）')).toBeChecked();
+    expect(box('基本資訊', '個案代號（必填）')).toBeDisabled();
+    expect(box('基本資訊', '個案代號（必填）')).toBeChecked();
     expect(box('基本資訊', '身分證字號')).not.toBeChecked();
     expect(box('晤談資訊', '固定時段')).toBeChecked();
     expect(box('其他資訊', '附件')).not.toBeChecked();

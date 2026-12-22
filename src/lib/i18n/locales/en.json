@@ -610,8 +610,6 @@
   "settings.form.count": "{shown} / {total}",
   "settings.form.client_id": "Client code (required)",
   "settings.form.name": "Name (required)",
-  "settings.form.birth_date": "Date of birth",
-  "settings.form.case_manager": "Case manager",
   "settings.form.is_flexible_time": "Flexible time",
   "settings.form.is_recorded": "Consent to recording",
   "settings.form.attachments": "Attachments",

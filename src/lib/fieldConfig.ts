@@ -33,7 +33,7 @@ export const FIELD_CONFIGS: FieldMetadata[] = [
   },
   {
     name: 'birth_date',
-    label: '生日',
+    label: '出生日期',
     type: 'date',
     category: '基本資訊',
     required: false
