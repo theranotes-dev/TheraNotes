@@ -7,10 +7,10 @@
   import './case.css';
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
+  import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { resolve } from '$app/paths';
-  import ExportSessionDialog from '#lib/components/ExportSessionDialog.svelte';
   import { formatWeekday, toDate } from '#lib/i18n/format.ts';
-  import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
+  import { plural, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import {
     editCase,
     editRecord,
@@ -54,6 +54,7 @@
     type Panel
   } from './caseView.ts';
   import DeleteCaseDialog from './DeleteCaseDialog.svelte';
+  import ExportDialog from './ExportDialog.svelte';
   import FieldPanel from './FieldPanel.svelte';
   import RecordList from './RecordList.svelte';
   import { forgetUploads, uploadsOf } from './uploads.svelte.ts';
@@ -86,6 +87,10 @@
     }
   }
   let exporting = $state(false);
+  /** 打不開資料夾的檔案位置 */
+  let folderFailed = $state('');
+  /** 在刪除個案的視窗裡匯出的結果，留在那個視窗顯示 */
+  let exportedBeforeDelete = $state.raw<{ count: number; path: string } | null>(null);
   let deletingCase = $state(false);
   let deleteBusy = $state(false);
   let deleteFailed = $state('');
@@ -262,6 +267,32 @@
     }
   }
 
+  function askDeleteCase() {
+    exportedBeforeDelete = null;
+    deletingCase = true;
+  }
+
+  function exported(count: number, path: string) {
+    folderFailed = '';
+    if (deletingCase) {
+      exportedBeforeDelete = { count, path };
+      return;
+    }
+    showToast(plural('export.done', count), {
+      action: { label: t('export.openFolder'), run: () => openFolder(path) }
+    });
+  }
+
+  async function openFolder(path: string) {
+    folderFailed = '';
+    try {
+      await revealItemInDir(path);
+    } catch (error) {
+      console.error('開啟資料夾失敗:', error);
+      folderFailed = path;
+    }
+  }
+
   async function deleteCase() {
     const id = caseId;
     deleteBusy = true;
@@ -420,7 +451,7 @@
               class="danger"
               onclick={() => {
                 menuOpen = false;
-                deletingCase = true;
+                askDeleteCase();
               }}
             >
               {t('case.more.delete')}
@@ -457,6 +488,15 @@
       {#if fileFailed}
         <Alert tone="danger" title={t('case.files.failed')} onclose={() => (fileFailed = '')}>
           {fileFailed}
+        </Alert>
+      {/if}
+      {#if folderFailed}
+        <Alert
+          tone="danger"
+          title={t('export.openFolderFailed')}
+          onclose={() => (folderFailed = '')}
+        >
+          {t('export.savedAt', { path: folderFailed })}
         </Alert>
       {/if}
       {#if tab === 'records'}
@@ -523,7 +563,7 @@
           <span class="cp-sp"></span>
           <DeleteButton
             label={t('case.delete.label', { name: item.name })}
-            onclick={() => (deletingCase = true)}
+            onclick={askDeleteCase}
           />
         </div>
       {:else if tab === 'clinical'}
@@ -575,6 +615,7 @@
     originals={attachments.some((file) => file.original)}
     busy={deleteBusy}
     failed={deleteFailed}
+    exported={exportedBeforeDelete}
     onexport={() => (exporting = true)}
     onconfirm={() => void deleteCase()}
   />
@@ -608,12 +649,12 @@
   <GroupPicker bind:open={pickingGroups} {caseId} name={item.name} />
 
   {#if exporting}
-    <ExportSessionDialog
-      {caseId}
-      caseName={item.name}
-      clientId={item.client_id}
+    <ExportDialog
+      {item}
       {sessions}
-      onClose={() => (exporting = false)}
+      beforeDelete={deletingCase}
+      onexported={exported}
+      onclose={() => (exporting = false)}
     />
   {/if}
 {/if}
