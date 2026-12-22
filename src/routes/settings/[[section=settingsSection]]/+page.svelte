@@ -1,6 +1,6 @@
 <!--
   設定（畫布 A15）：左邊是分類，右邊是該分類的內容。
-  「一般」已換成新的畫面；表單欄位、備份與加密仍沿用 1.x，其他分類（外觀與語言、側欄）隨後加入（#75）。
+  「一般」「外觀與語言」已換成新的畫面；表單欄位、備份與加密仍沿用 1.x，側欄等分類隨後加入（#75）。
 -->
 <script lang="ts">
   import { page } from '$app/state';
@@ -8,6 +8,7 @@
   import { resolve } from '$app/paths';
   import { SETTINGS_SECTIONS, type SettingsSection } from '#lib/navigation.ts';
   import GeneralSettings from '#lib/settings/GeneralSettings.svelte';
+  import AppearanceSettings from '#lib/settings/AppearanceSettings.svelte';
   import FormSettings from '#lib/components/settings/FormSettings.svelte';
   import BackupSettings from '#lib/components/settings/BackupSettings.svelte';
   import PasswordSection from '#lib/components/settings/PasswordSection.svelte';
@@ -16,6 +17,7 @@
 
   const labelKeys = {
     general: 'settings.section.general',
+    appearance: 'settings.section.appearance',
     form: 'settings.section.form',
     backup: 'settings.section.backup'
   } satisfies Record<SettingsSection, MessageKey>;
@@ -46,6 +48,8 @@
     <div class="panel settings-panel settings-panel-{section}">
       {#if section === 'general'}
         <GeneralSettings />
+      {:else if section === 'appearance'}
+        <AppearanceSettings />
       {:else if section === 'form'}
         <FormSettings />
       {:else}

@@ -2,6 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { save } from '@tauri-apps/plugin-dialog';
   import type { Session } from '#lib/types.ts';
+  import { formatYmd } from '#lib/i18n/format.ts';
 
   let {
     caseId,
@@ -252,7 +253,7 @@
                     第 {sessions.length - index} 次 - {session.title || '未命名'}
                   </div>
                   <div class="text-xs text-warm-gray-600">
-                    {session.session_date}
+                    {formatYmd(session.session_date)}
                     {#if session.session_time}
                       {session.session_time}
                     {/if}

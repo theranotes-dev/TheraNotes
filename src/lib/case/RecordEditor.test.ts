@@ -137,6 +137,16 @@ describe('撰寫紀錄', () => {
     expect(invoke).not.toHaveBeenCalledWith('add_session', expect.anything());
   });
 
+  it('打了無法辨識的日期時不儲存，並說明寫法', async () => {
+    await renderEditor();
+    const field = screen.getByLabelText('諮商日期');
+    await fireEvent.input(field, { target: { value: '2026/12/40' } });
+    await fireEvent.click(screen.getByRole('button', { name: '儲存紀錄' }));
+    expect(await screen.findByText(/無法辨識的日期/)).toBeInTheDocument();
+    expect(document.activeElement).toBe(field);
+    expect(invoke).not.toHaveBeenCalledWith('add_session', expect.anything());
+  });
+
   it('修改既有紀錄：帶入原內容，對照欄只列更早的紀錄', async () => {
     const title = await renderEditor(4);
     expect(title.value).toBe('第 2 次晤談');

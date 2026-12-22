@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { dateDisplay } from '#lib/i18n/dateFormat.svelte.ts';
 import { nextOccurrenceFor } from '#lib/today/schedule.ts';
 import type { Appointment, Case, Session } from '#lib/types.ts';
 import {
@@ -15,6 +16,10 @@ import {
   sessionStamp,
   tagsOf
 } from './caseView.ts';
+
+afterEach(() => {
+  dateDisplay.format = 'iso';
+});
 
 function makeCase(fields: Partial<Case> = {}): Case {
   return {
@@ -65,6 +70,22 @@ describe('時段與欄位文字', () => {
     expect(ageOf('不是日期', now)).toBeNull();
     expect(fieldText(makeCase({ birth_date: '1996-03-12' }), 'birth_date', now)).toBe(
       '1996-03-12（30 歲）'
+    );
+  });
+  it('日期依設定頁的日期格式顯示', () => {
+    const now = new Date(2026, 11, 21);
+    dateDisplay.format = 'roc';
+    const item = makeCase({
+      birth_date: '1996-03-12',
+      case_open_date: '2026-09-01',
+      case_close_date: ' 2026-12-20 '
+    });
+    expect(fieldText(item, 'birth_date', now)).toBe('85/03/12（30 歲）');
+    expect(fieldText(item, 'case_open_date')).toBe('115/09/01');
+    expect(fieldText(item, 'case_close_date')).toBe('115/12/20');
+    dateDisplay.format = 'slash';
+    expect(sessionStamp({ session_date: '2026-12-05', session_time: '14:00:00' })).toBe(
+      '2026/12/05 14:00'
     );
   });
   it('同意錄音一律有值，請假 0 次視為未填', () => {

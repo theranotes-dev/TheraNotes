@@ -1,17 +1,22 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { dateDisplay } from './dateFormat.svelte.ts';
 import { setLocale } from './index.svelte.ts';
 import {
+  datePattern,
   formatBytes,
   formatDate,
   formatDateTime,
   formatNumber,
   formatTime,
   formatWeekday,
+  formatYmd,
+  parseDateText,
   toDate
 } from './format.ts';
 
 afterEach(() => {
   setLocale('zh-TW');
+  dateDisplay.format = 'iso';
 });
 
 const afternoon = new Date(2026, 11, 21, 14, 5);
@@ -38,7 +43,7 @@ describe('日期與時間', () => {
     expect(formatDate('2026-12-21')).toBe('2026年12月21日');
     expect(plain(formatDate('2026-12-21', 'long'))).toBe('2026年12月21日 星期一');
     expect(formatTime(afternoon)).toBe('14:05');
-    expect(plain(formatDateTime(afternoon))).toBe('2026/12/21 14:05');
+    expect(formatDateTime(afternoon)).toBe('2026-12-21 14:05');
     expect(formatWeekday('2026-12-21')).toBe('週一');
   });
 
@@ -61,5 +66,72 @@ describe('數字與檔案大小', () => {
     expect(formatBytes(12.5 * 1024 * 1024)).toBe('12.5 MB');
     expect(formatBytes(8 * 1024 * 1024)).toBe('8.0 MB');
     expect(formatBytes(1.5 * 1024 * 1024 * 1024)).toBe('1.50 GB');
+  });
+});
+
+describe('設定頁的日期格式', () => {
+  it('三種寫法，預設與 1.x 相同', () => {
+    expect(formatYmd('2026-12-19')).toBe('2026-12-19');
+    expect(formatYmd('2026-12-19', 'slash')).toBe('2026/12/19');
+    expect(formatYmd('2026-12-19', 'roc')).toBe('115/12/19');
+    expect(formatYmd(new Date(2026, 0, 5), 'roc')).toBe('115/01/05');
+  });
+
+  it('跟著目前選的格式，日期加時間也一樣', () => {
+    dateDisplay.format = 'slash';
+    expect(formatYmd('2026-12-19')).toBe('2026/12/19');
+    expect(formatDateTime(afternoon)).toBe('2026/12/21 14:05');
+    dateDisplay.format = 'roc';
+    expect(formatDateTime(afternoon)).toBe('115/12/21 14:05');
+  });
+
+  it('民國元年以前寫西元年，無法解析的字串原樣顯示', () => {
+    expect(formatYmd('1911-12-31', 'roc')).toBe('1911/12/31');
+    expect(formatYmd('1912-01-01', 'roc')).toBe('1/01/01');
+    expect(formatYmd('不明')).toBe('不明');
+    expect(formatYmd('')).toBe('');
+    expect(formatYmd(Number.NaN)).toBe('');
+  });
+
+  it('日期欄位的提示', () => {
+    expect(datePattern('roc')).toBe('民國年/月/日');
+    dateDisplay.format = 'slash';
+    expect(datePattern()).toBe('年/月/日');
+  });
+});
+
+describe('辨識使用者打的日期', () => {
+  it('西元年與各種分隔', () => {
+    for (const text of ['2026-12-19', '2026/12/19', '2026.12.19', '2026 12 19', ' 2026/12/19 ']) {
+      expect(parseDateText(text)).toBe('2026-12-19');
+    }
+    expect(parseDateText('2026/1/5')).toBe('2026-01-05');
+    expect(parseDateText('2026年1月5日')).toBe('2026-01-05');
+    expect(parseDateText('20261219')).toBe('2026-12-19');
+  });
+
+  it('三位數以內的年份當作民國年，不論目前的格式', () => {
+    expect(parseDateText('115/12/19')).toBe('2026-12-19');
+    expect(parseDateText('115-1-5')).toBe('2026-01-05');
+    expect(parseDateText('民國115年12月19日')).toBe('2026-12-19');
+    expect(parseDateText('1151219')).toBe('2026-12-19');
+    expect(parseDateText('99/12/31')).toBe('2010-12-31');
+  });
+
+  it('無法辨識或不存在的日期回傳 null', () => {
+    for (const text of [
+      '',
+      '2026/12',
+      '12/19/2026',
+      '2026-02-30',
+      '2026-13-01',
+      '115/0/1',
+      'abc',
+      '1850-01-01'
+    ]) {
+      expect(parseDateText(text)).toBeNull();
+    }
+    expect(parseDateText('2028-02-29')).toBe('2028-02-29');
+    expect(parseDateText('2027-02-29')).toBeNull();
   });
 });

@@ -22,7 +22,11 @@
     SETTINGS_SECTIONS,
     type SettingsSection
   } from '#lib/navigation.ts';
-  import { loadGeneralPreferences, loadSchedulePreferences } from '#lib/preferences.svelte.ts';
+  import {
+    loadFormatPreferences,
+    loadGeneralPreferences,
+    loadSchedulePreferences
+  } from '#lib/preferences.svelte.ts';
   import {
     readLastRoute,
     rememberRoute,
@@ -71,6 +75,7 @@
     void loadCaseCount();
     // 行事曆與今日頁都會用到晤談長度等設定，登入後先讀一次
     void loadSchedulePreferences();
+    void loadFormatPreferences();
     void openStartPage();
     tourStore.checkAndShowTour();
 

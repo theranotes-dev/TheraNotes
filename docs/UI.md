@@ -15,7 +15,7 @@ _English summary at the end._
 | `#/cases/12`      | 單一個案                 | `src/routes/cases/[id=integer]/+page.svelte`（`src/lib/case/CasePage.svelte`） | 已完成（#68） |
 | `#/cases/12/records/new`、`#/cases/12/records/34` | 撰寫、編輯紀錄 | `src/routes/cases/[id=integer]/records/`（`src/lib/case/RecordEditor.svelte`） | 已完成（#68） |
 | `#/calendar`      | 行事曆                   | `src/routes/calendar/+page.svelte`（`src/lib/calendar/CalendarPage.svelte`） | 已完成（#70）      |
-| `#/settings/一類` | 設定（一般、表單欄位、備份與加密） | `src/routes/settings/[[section=settingsSection]]/+page.svelte`（「一般」是 `src/lib/settings/GeneralSettings.svelte`，其他分類暫用 1.x） | #75 |
+| `#/settings/一類` | 設定（一般、外觀與語言、表單欄位、備份與加密） | `src/routes/settings/[[section=settingsSection]]/+page.svelte`（「一般」「外觀與語言」在 `src/lib/settings/`，其他分類暫用 1.x） | #75 |
 
 - 連結的網址用 `$app/paths` 的 `resolve('/cases')` 產生（lint 會檢查），程式裡換頁用 `src/lib/navigation.ts` 的函式（`openCase(id)`、`goToCalendar()` 等）。
 - 新增頁面時，在 `src/routes/` 加資料夾，側欄項目在 `src/lib/shell/Sidebar.svelte`。
@@ -25,6 +25,8 @@ _English summary at the end._
 - 個案清單（`ClientList`）由 `src/routes/cases/+layout.svelte` 放在個案頁左邊，`#/cases` 與 `#/cases/12` 都看得到；新增、編輯個案與撰寫紀錄時收起來。視窗寬度在 1180px 以下時一次只顯示一欄。搜尋、狀態篩選與排序的規則在 `clientList.ts`（只做計算，有測試）。同一個資料夾裡，元件的測試與規則的測試檔名不可只差大小寫（Windows 與 macOS 會當成同一個檔案），規則的測試一律命名為 `名稱.logic.test.ts`。
 - 行事曆在 `src/lib/calendar/`：`CalendarPage`（一週的格子、本週調整、時間不固定的個案）、`RescheduleDialog`（本週改期或排定）、`EventDialog`（其他行程）、`PopupMenu`（點晤談出現的選單）。格子上每一格放什麼、重疊時怎麼並排、改期與請假要寫回哪些資料，規則在 `week.ts`（只做計算，有測試）；個案每週的調整沿用 1.x 的 `appointments`（一位個案一週一筆），由後端 `calendar.rs` 的 `replace_week_appointments` 整週換掉，所以每個動作都能用「復原」寫回原本的資料。
 - 設定頁的新畫面在 `src/lib/settings/`：每個分類由幾個 `SettingsPane`（標題加幾列）組成，一列用 `SettingRow`（左邊名稱與說明，右邊控制項）。設定改了就存，沒有「儲存」按鈕，存不了時在上方說明。跟著資料庫走的設定在後端 `preferences.rs`（存在 `app_meta`），前端從 `src/lib/preferences.svelte.ts` 讀寫。開啟程式後先顯示哪一頁由 `AppShell` 在登入後決定，「上次離開的畫面」記在這台電腦（`settings/startPage.ts`）。
+- 介面縮放、紀錄內文字級、減少動態效果記在這台電腦（`src/lib/appearance/display.svelte.ts`，登入前的畫面也套用），日期格式跟著資料庫。縮放用 webview 本身的縮放（後端指令 `set_interface_zoom`），macOS 11 以前不支援時改用 CSS 縮放。顯示諮商紀錄內文的地方，字級寫成 `calc(原本的字級 + var(--record-text-step))`。程式捲動畫面時用 `scrollBehavior()`，開了減少動態效果就不做平滑捲動。
+- 畫面上年月日都寫出來的日期用 `formatYmd()`，依設定頁的日期格式（2026-12-19、2026/12/19、115/12/19）。日期欄位一律用 `DateField`，不用系統內建的 `type="date"`。
 - 使用導覽仍從個案頁開始，導覽開啟時會先切到個案頁（`AppShell.svelte`），到 #81 更新。
 
 ## 登入前的畫面（`src/lib/auth/`）
@@ -59,6 +61,7 @@ _English summary at the end._
 | --- | --- |
 | `Button` | 按鈕。`variant`：`default`、`primary`（一個畫面最多一個）、`ghost`、`danger`（只用於無法復原的動作）；`size="lg"`；給 `href` 變成外觀相同的連結。預設 `type="button"`，不會誤送出表單。 |
 | `TextField` | 標籤加輸入框。`hint` 是說明，`error` 是錯誤訊息（輸入框會標成無效並由螢幕閱讀器念出）。`bind:value`。 |
+| `DateField` | 日期欄位，用法與 `TextField` 相同，`bind:value` 一律是 `YYYY-MM-DD`。依設定的日期格式顯示，也認得其他寫法（民國年、不同分隔、連著打）；右邊的按鈕開月曆。打了無法辨識的日期時 value 維持原本的值，表單儲存前要用 `dateGrid.ts` 的 `firstInvalidDate()` 擋下。 |
 | `Dialog` | 對話框，用瀏覽器內建的 `<dialog>`：開啟時背景不能操作，按 Esc 關閉。刪除這類無法復原的確認用 `role="alertdialog"`，點背景不會關閉。按鈕放在 `actions`，取消在左、主要動作在右。 |
 | `showToast()`、`Toaster` | 操作完成的訊息（畫布 A44）：右下角出現，數秒後或點畫面其他地方時消失。可以反悔的操作傳 `action: { label: '復原', run }`。`Toaster` 已放在外框，任何地方呼叫 `showToast()` 即可。 |
 | `Alert` | 留在畫面上直到關閉的提示。操作失敗用 `tone="danger"`：標題寫結果，內文寫下一步，`actions` 放可以接著做的按鈕。 |
@@ -97,10 +100,10 @@ _English summary at the end._
 ## English summary
 
 - After sign-in, `src/routes/+layout.svelte` wraps every page in `AppShell` (sidebar on the left, the page on the right). Pages are chosen from the part of the URL after `#` (SvelteKit hash routing), so Tauri only serves `index.html`.
-- Routes: `#/` Today, `#/cases`, `#/cases/<id>`, `#/calendar`, `#/settings/<general|form|backup>`. Most of them still show the 1.x screens until the screen issues (#66 to #75) replace them. The app opens on Today; its schedule logic lives in `src/lib/today/schedule.ts`.
+- Routes: `#/` Today, `#/cases`, `#/cases/<id>`, `#/calendar`, `#/settings/<general|appearance|form|backup>`. Most of them still show the 1.x screens until the screen issues (#66 to #75) replace them. The app opens on Today; its schedule logic lives in `src/lib/today/schedule.ts`.
 - Before sign-in, `src/lib/auth/AuthScreen.svelte` shows first-run setup, sign-in, database-not-found, password reset by recovery code, and the save-recovery-code screen. The recovery code is shown once and never stored by the frontend; the clipboard is cleared 60 seconds after copying, and the text-file download never defaults to the database folder.
 - The client page lives in `src/lib/case/`: `CasePage` (header and four tabs), `RecordList`, `RecordEditor` (writing on the left, earlier records on the right, on its own route `#/cases/<id>/records/new` or `/<record>`), and `FieldPanel`. Field grouping, masking and ordering rules are pure functions in `caseView.ts`. New and edit client forms are `CaseForm` (`#/cases/new`, `#/cases/<id>/edit`) with their rules in `caseForm.ts`; file fields still use the 1.x uploader (#74) and exporting still uses the 1.x dialog (#73). The client list (`ClientList`, rules in `clientList.ts`) is placed beside the client page by `src/routes/cases/+layout.svelte` and collapses to one column below 1180px. Name pure-logic tests `name.logic.test.ts` so they never differ from a component test only by letter case.
 - Build links with `resolve()` from `$app/paths` (lint enforces it), and navigate from code with the helpers in `src/lib/navigation.ts`. Route parameter matchers live in `src/params.ts`.
 - `src/lib/design/` is copied verbatim from the TheraNotes design system. Do not edit it by hand; overwrite it when the design system changes and drop the Google Fonts `@import` from `theranotes.css` (the content security policy blocks remote fonts). Prettier skips this folder.
 - New screens use the design system's `tn-` classes and token variables, with layout in the component's own `<style>`. Tailwind stays only for the 1.x screens and will be removed once they are all replaced.
-- Shared components in `src/lib/ui/`: `Button`, `TextField`, `Dialog` (native `<dialog>`; use `role="alertdialog"` for irreversible confirmations), `showToast()` with `Toaster`, `Alert` (stays until dismissed; use `tone="danger"` for failures with a next step), `Loader` (use it wherever the user waits), and `DeleteButton` (the round delete button for irreversible actions).
+- Shared components in `src/lib/ui/`: `Button`, `TextField`, `DateField` (shows dates in the format chosen in settings; never use `type="date"`; check forms with `firstInvalidDate()` before saving), `Dialog` (native `<dialog>`; use `role="alertdialog"` for irreversible confirmations), `showToast()` with `Toaster`, `Alert` (stays until dismissed; use `tone="danger"` for failures with a next step), `Loader` (use it wherever the user waits), and `DeleteButton` (the round delete button for irreversible actions).

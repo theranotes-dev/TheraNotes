@@ -1,0 +1,33 @@
+/*
+  設定頁「外觀與語言」的顯示設定（display.svelte.ts 在 <html> 上切換）。
+  設計系統的檔案（design/）不可手改，所以放在這裡。
+*/
+
+/* 紀錄內文字級：只用在諮商紀錄的閱讀與撰寫區，各處在原本的字級上加這個值 */
+:root {
+  --record-text-step: 0px;
+}
+:root[data-record-text='large'] {
+  --record-text-step: 2px;
+}
+:root[data-record-text='largest'] {
+  --record-text-step: 4px;
+}
+
+/*
+  減少動態效果：關掉轉場與動畫，效果與系統的「減少動態效果」相同。
+  載入圖示仍要讓人看得出在等待，比照設計系統在系統設定下的做法，只留鑰匙孔淡入淡出。
+*/
+:root[data-motion='reduce'] *,
+:root[data-motion='reduce'] *::before,
+:root[data-motion='reduce'] *::after {
+  transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
+  animation-duration: 0.01ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+}
+:root[data-motion='reduce'] .tn-loader .tn-ld-key {
+  animation: tn-ld-fade 2.4s ease-in-out infinite !important;
+}

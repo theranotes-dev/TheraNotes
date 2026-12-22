@@ -1,7 +1,8 @@
 // 日期、時間、數字與檔案大小的格式，一律依目前語言。
 // 畫面上不要直接呼叫 toLocaleString 或自己拼日期，改用這裡的函式。
 
-import { getLocale, t } from './index.svelte.ts';
+import { dateDisplay, type DateFormat } from './dateFormat.svelte.ts';
+import { getLocale, t, type MessageKey } from './index.svelte.ts';
 
 /** 可傳入的日期：Date、ISO 字串（含時間），或資料庫裡的 `YYYY-MM-DD` */
 export type DateInput = Date | string | number;
@@ -52,16 +53,61 @@ export function formatTime(value: DateInput): string {
   return format(value, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 }
 
-/** 日期加時間：2026/12/21 14:05 */
+/** 民國紀元元年是西元 1912 年 */
+const ROC_OFFSET = 1911;
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/**
+ * 年月日都寫出來的日期，依設定頁的日期格式：2026-12-19、2026/12/19 或 115/12/19（民國年）。
+ * 民國元年以前的日期一律寫西元年。無法解析的字串原樣回傳（舊資料可能不是標準寫法），
+ * 其他無法解析的值回傳空白。
+ */
+export function formatYmd(value: DateInput, style: DateFormat = dateDisplay.format): string {
+  const date = toDate(value);
+  if (!date) return typeof value === 'string' ? value : '';
+  const year = date.getFullYear();
+  const month = pad(date.getMonth() + 1);
+  const day = pad(date.getDate());
+  if (style === 'iso') return `${year}-${month}-${day}`;
+  if (style === 'roc' && year > ROC_OFFSET) return `${year - ROC_OFFSET}/${month}/${day}`;
+  return `${year}/${month}/${day}`;
+}
+
+/** 可以辨識的年份範圍（西元） */
+const YEAR_RANGE = { min: 1900, max: 2199 };
+
+/**
+ * 把使用者打的日期換成 YYYY-MM-DD；無法辨識或日期不存在時回傳 null。
+ * 年月日之間可以用 - / . 空白或「年」「月」分隔，也可以連著打（20261219、1151219）；
+ * 前面的「民國」可有可無。三位數以內的年份當作民國年、四位數當作西元年，與目前選的格式無關。
+ */
+export function parseDateText(text: string): string | null {
+  const value = text.trim().replace(/^民國\s*/, '');
+  const match =
+    /^(\d{1,4})\s*[-/.年\s]\s*(\d{1,2})\s*[-/.月\s]\s*(\d{1,2})\s*日?$/.exec(value) ??
+    /^(\d{2,4})(\d{2})(\d{2})$/.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]) + (match[1].length <= 3 ? ROC_OFFSET : 0);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < YEAR_RANGE.min || year > YEAR_RANGE.max) return null;
+  const date = new Date(year, month - 1, day);
+  if (date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return `${year}-${pad(month)}-${pad(day)}`;
+}
+
+/** 日期欄位沒填時的提示，例如「年/月/日」 */
+export function datePattern(style: DateFormat = dateDisplay.format): string {
+  return t(`dateField.pattern.${style}` as MessageKey);
+}
+
+/** 日期加時間：2026-12-21 14:05（日期依設定頁的日期格式） */
 export function formatDateTime(value: DateInput): string {
-  return format(value, {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23'
-  });
+  const date = toDate(value);
+  return date ? `${formatYmd(date)} ${formatTime(date)}` : '';
 }
 
 /** 星期幾。short：週一／Mon；long：星期一／Monday；narrow：一／M */

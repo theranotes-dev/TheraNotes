@@ -186,3 +186,48 @@ mod general {
         assert_eq!(parsed.start_page, StartPage::Last);
     }
 }
+
+mod format {
+    use super::db;
+    use rusqlite::params;
+    use theranotes_lib::preferences::{
+        load_format, save_format, DateFormat, FormatPreferences, DATE_FORMAT_KEY,
+    };
+
+    #[test]
+    fn default_date_format_is_iso() {
+        assert_eq!(load_format(&db()).date_format, DateFormat::Iso);
+    }
+
+    #[test]
+    fn saved_date_format_is_read_back() {
+        let conn = db();
+        for wanted in [DateFormat::Roc, DateFormat::Slash, DateFormat::Iso] {
+            let preferences = FormatPreferences {
+                date_format: wanted,
+            };
+            assert_eq!(save_format(&conn, preferences).unwrap(), preferences);
+            assert_eq!(load_format(&conn).date_format, wanted);
+        }
+    }
+
+    #[test]
+    fn unknown_value_falls_back_to_default() {
+        let conn = db();
+        conn.execute(
+            "INSERT INTO app_meta (key, value) VALUES (?1, 'japanese')",
+            params![DATE_FORMAT_KEY],
+        )
+        .unwrap();
+        assert_eq!(load_format(&conn).date_format, DateFormat::Iso);
+    }
+
+    #[test]
+    fn serialises_as_lowercase_names() {
+        let json = serde_json::to_string(&FormatPreferences {
+            date_format: DateFormat::Roc,
+        })
+        .unwrap();
+        assert_eq!(json, r#"{"dateFormat":"roc"}"#);
+    }
+}

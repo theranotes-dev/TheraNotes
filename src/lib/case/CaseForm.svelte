@@ -8,7 +8,10 @@
   import { invoke } from '@tauri-apps/api/core';
   import { resolve } from '$app/paths';
   import { onDestroy, onMount, tick } from 'svelte';
+  import { scrollBehavior } from '#lib/appearance/display.svelte.ts';
   import AttachmentUploader, { type PendingFile } from '#lib/components/AttachmentUploader.svelte';
+  import DateField from '#lib/ui/DateField.svelte';
+  import { firstInvalidDate } from '#lib/ui/dateGrid.ts';
   import { createDraft, type Draft } from '#lib/drafts.ts';
   import { formatWeekday } from '#lib/i18n/format.ts';
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
@@ -227,6 +230,11 @@
   async function save() {
     if (!ready || saving) return;
     saveError = '';
+    const unreadable = firstInvalidDate(document.querySelector('.form-body'));
+    if (unreadable) {
+      unreadable.focus();
+      return;
+    }
     if (!validate()) {
       await tick();
       document.querySelector<HTMLElement>('.form-body [aria-invalid="true"]')?.focus();
@@ -287,7 +295,9 @@
 
   function goToSection(id: string) {
     activeSection = id;
-    document.getElementById(`${uid}-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    document
+      .getElementById(`${uid}-${id}`)
+      ?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
   }
 
   // 捲動時，左邊的分類跟著標示目前看到的那一類
@@ -477,13 +487,15 @@
                         onDeleteSuccess={() => (form.text[field] = '')}
                       />
                     </div>
+                  {:else if control === 'date'}
+                    <DateField
+                      class="narrow"
+                      id={fieldId}
+                      label={labelOf(field)}
+                      bind:value={form.text[field]}
+                    />
                   {:else}
-                    <div
-                      class={[
-                        'tn-field',
-                        control === 'date' ? 'narrow' : control === 'time' ? 'tiny' : 'wide'
-                      ]}
-                    >
+                    <div class={['tn-field', control === 'time' ? 'tiny' : 'wide']}>
                       <label class="label" for={fieldId}>{labelOf(field)}</label>
                       <input
                         class="tn-input"
@@ -614,7 +626,7 @@
     align-items: flex-start;
     gap: 16px;
   }
-  .fields .tn-field {
+  .fields :global(.tn-field) {
     width: auto;
     min-width: 0;
   }
@@ -622,7 +634,8 @@
     width: 100%;
     min-width: 0;
   }
-  .narrow {
+  /* 日期欄位是另一個元件（DateField），要用 :global 才套得到 */
+  .fields :global(.narrow) {
     flex: 0 0 170px;
   }
   .tiny {

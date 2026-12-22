@@ -3,6 +3,8 @@
   // 設計系統：tokens 要先載入，元件樣式才讀得到變數
   import '#lib/design/tokens.css';
   import '#lib/design/theranotes.css';
+  import '#lib/appearance/appearance.css';
+  import { display, loadDisplay, stepZoom } from '#lib/appearance/display.svelte.ts';
   import { isAuthenticated } from '#lib/stores/authStore.ts';
   import AuthScreen from '#lib/auth/AuthScreen.svelte';
   import AppShell from '#lib/shell/AppShell.svelte';
@@ -19,11 +21,6 @@
   import { onMount, type Snippet } from 'svelte';
   let { children }: { children: Snippet } = $props();
 
-  // 縮放狀態
-  let zoomLevel = $state(1);
-  const MIN_ZOOM = 0.5;
-  const MAX_ZOOM = 2.0;
-  const ZOOM_STEP = 0.1;
   const shortcutsDialogTitleId = `shortcuts-dialog-title-${Math.random().toString(36).slice(2)}`;
 
   import { invoke } from '@tauri-apps/api/core';
@@ -46,12 +43,8 @@
   let backupProgress = $state('');
 
   onMount(() => {
-    // 從 localStorage 讀取儲存的縮放等級
-    const savedZoom = localStorage.getItem('app-zoom-level');
-    if (savedZoom) {
-      zoomLevel = parseFloat(savedZoom);
-      applyZoom(zoomLevel);
-    }
+    // 介面縮放、紀錄字級、減少動態效果（存在這台電腦，登入前就套用）
+    loadDisplay();
 
     // 監聽切換快捷鍵說明的事件
     function handleToggleShortcuts() {
@@ -101,24 +94,16 @@
         unlisten = unlistenFn;
       });
 
-    // Ctrl + 滑鼠滾輪縮放功能
+    // Ctrl + 滑鼠滾輪：在設定頁的幾個縮放級距間切換。觸控板一次會送出很多事件，
+    // 換一級後稍等一下才接受下一次，免得一下子跳到底
+    let lastZoomStep = 0;
     function handleZoom(event: WheelEvent) {
-      if (event.ctrlKey) {
-        event.preventDefault();
-
-        // deltaY > 0 表示向下滾動（縮小），< 0 表示向上滾動（放大）
-        const delta = event.deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP;
-        let newZoom = zoomLevel + delta;
-
-        // 限制縮放範圍
-        newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newZoom));
-
-        zoomLevel = newZoom;
-        applyZoom(newZoom);
-
-        // 儲存到 localStorage
-        localStorage.setItem('app-zoom-level', newZoom.toString());
-      }
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      if (event.deltaY === 0 || event.timeStamp - lastZoomStep < 150) return;
+      lastZoomStep = event.timeStamp;
+      // deltaY > 0 表示向下滾動（縮小），< 0 表示向上滾動（放大）
+      stepZoom(event.deltaY > 0 ? -1 : 1);
     }
 
     // 全域快捷鍵處理
@@ -185,10 +170,6 @@
     };
   });
 
-  function applyZoom(zoom: number) {
-    document.documentElement.style.zoom = zoom.toString();
-  }
-
   function triggerSave() {
     // 觸發自定義的存檔事件，讓各元件可以監聽
     const saveEvent = new CustomEvent('app-save-trigger', {
@@ -218,7 +199,7 @@
   }
 
   function showSaveNotification() {
-    notificationMessage = `已觸發存檔 (縮放: ${Math.round(zoomLevel * 100)}%)`;
+    notificationMessage = `已觸發存檔 (縮放: ${Math.round(display.zoom * 100)}%)`;
     showNotification = true;
 
     setTimeout(() => {

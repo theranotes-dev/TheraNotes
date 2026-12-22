@@ -1364,6 +1364,60 @@ fn save_general_preferences(
     theranotes_lib::preferences::save_general(conn, preferences).map_err(|e| e.to_string())
 }
 
+/// 設定頁「外觀與語言」：日期格式
+#[tauri::command]
+fn get_format_preferences(
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::preferences::FormatPreferences, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    Ok(theranotes_lib::preferences::load_format(conn))
+}
+
+#[tauri::command]
+fn save_format_preferences(
+    preferences: theranotes_lib::preferences::FormatPreferences,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::preferences::FormatPreferences, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::preferences::save_format(conn, preferences).map_err(|e| e.to_string())
+}
+
+/// 介面縮放（設定頁「外觀與語言」與 Ctrl 加滑鼠滾輪）。用 webview 本身的縮放，
+/// 畫面座標與滑鼠位置才會一致。macOS 11 之前的系統沒有這個功能，回傳錯誤，前端改用 CSS 縮放。
+#[tauri::command]
+fn set_interface_zoom(webview: tauri::Webview, scale: f64) -> Result<(), String> {
+    if !(0.5..=2.0).contains(&scale) {
+        return Err("縮放比例超出範圍".to_string());
+    }
+    if !native_zoom_supported() {
+        return Err("unsupported".to_string());
+    }
+    webview.set_zoom(scale).map_err(|e| e.to_string())
+}
+
+/// WKWebView 的 pageZoom 從 macOS 11 起才有，舊系統呼叫會讓程式結束
+#[cfg(target_os = "macos")]
+fn native_zoom_supported() -> bool {
+    use std::sync::OnceLock;
+    static SUPPORTED: OnceLock<bool> = OnceLock::new();
+    *SUPPORTED.get_or_init(|| {
+        std::process::Command::new("sw_vers")
+            .arg("-productVersion")
+            .output()
+            .ok()
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+            .and_then(|version| version.trim().split('.').next()?.parse::<u32>().ok())
+            .is_some_and(|major| major >= 11)
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn native_zoom_supported() -> bool {
+    true
+}
+
 // --- 預約管理 CRUD Commands ---
 
 #[tauri::command]
@@ -4104,6 +4158,9 @@ fn main() {
             save_schedule_preferences,
             get_general_preferences,
             save_general_preferences,
+            get_format_preferences,
+            save_format_preferences,
+            set_interface_zoom,
             add_appointment,
             list_appointments_by_date_range,
             get_case_appointments,
