@@ -783,6 +783,8 @@ fn unlock_database(
     };
 
     read_database_id(&current_path);
+    // 畫面重新載入後再次登入時，之前的連線還在，先補寫；換了資料庫時已沒有連線，直接清掉
+    write_unwritten_drafts(&app_handle);
     app_handle
         .state::<theranotes_lib::drafts::Unwritten>()
         .clear();
@@ -1192,7 +1194,12 @@ fn add_case(
 
 // 可能要逐一比對並刪除舊版的附件，不在主執行緒上執行
 #[tauri::command(async)]
-fn delete_case(id: i64, app_handle: AppHandle, db_conn: State<DbConnection>) -> Result<(), String> {
+fn delete_case(
+    id: i64,
+    app_handle: AppHandle,
+    db_conn: State<DbConnection>,
+    unwritten: State<theranotes_lib::drafts::Unwritten>,
+) -> Result<(), String> {
     let db_dir = current_db_dir(&app_handle)?;
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
@@ -1205,6 +1212,7 @@ fn delete_case(id: i64, app_handle: AppHandle, db_conn: State<DbConnection>) -> 
 
     // 先刪除這個個案與其紀錄留下的草稿（要在刪除紀錄之前）
     theranotes_lib::drafts::discard_for_case(conn, id).map_err(|e| e.to_string())?;
+    unwritten.forget_case(id);
     theranotes_lib::today::forget_case(conn, id).map_err(|e| e.to_string())?;
     theranotes_lib::sidebar::forget_case(conn, id).map_err(|e| e.code())?;
 
@@ -1349,11 +1357,16 @@ fn update_session(session_data: Session, db_conn: State<DbConnection>) -> Result
 }
 
 #[tauri::command]
-fn delete_session(id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
+fn delete_session(
+    id: i64,
+    db_conn: State<DbConnection>,
+    unwritten: State<theranotes_lib::drafts::Unwritten>,
+) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     theranotes_lib::drafts::discard_for_session(conn, id).map_err(|e| e.to_string())?;
+    unwritten.forget_session(id);
     theranotes_lib::attachments::detach_session(conn, id).map_err(|e| e.to_string())?;
 
     let rows_affected = conn
@@ -1377,10 +1390,14 @@ fn load_draft(
     case_id: Option<i64>,
     session_id: Option<i64>,
     db_conn: State<DbConnection>,
+    unwritten: State<theranotes_lib::drafts::Unwritten>,
 ) -> Result<Option<String>, String> {
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     let target = theranotes_lib::drafts::Target::new(&kind, case_id, session_id);
+    if let Some(content) = unwritten.latest(target) {
+        return Ok(Some(content));
+    }
     theranotes_lib::drafts::load(conn, target).map_err(|e| e.to_string())
 }
 
@@ -1431,14 +1448,17 @@ fn discard_draft(
 
 /// 程式結束前，把還沒寫入的草稿寫進資料庫
 fn write_unwritten_drafts(app_handle: &AppHandle) {
+    let unwritten = app_handle.state::<theranotes_lib::drafts::Unwritten>();
+    // 正常關閉視窗時草稿都已寫入。這時不等資料庫的鎖，備份進行中選擇略過才會馬上結束
+    if unwritten.is_empty() {
+        return;
+    }
     let db_conn = app_handle.state::<DbConnection>();
-    let conn_lock = db_conn.0.lock().unwrap();
+    let conn_lock = db_conn.0.lock().unwrap_or_else(|error| error.into_inner());
     let Some(conn) = conn_lock.as_ref() else {
         return;
     };
-    let failed = app_handle
-        .state::<theranotes_lib::drafts::Unwritten>()
-        .write_all(conn);
+    let failed = unwritten.write_all(conn);
     if failed > 0 {
         eprintln!("結束時有 {} 份草稿寫不進去", failed);
     }
@@ -3709,7 +3729,11 @@ fn main() {
     #[cfg(target_os = "macos")]
     let builder = builder
         .menu(|app| app_menu::build(app, true))
-        .on_menu_event(app_menu::on_event);
+        .on_menu_event(app_menu::on_event)
+        // 系統收回網頁的處理程序時（例如記憶體不足），視窗會一片空白，也無法從選單結束
+        .on_web_content_process_terminate(|webview| {
+            let _ = webview.reload();
+        });
     builder
         // 必須是第一個 plugin。同時只開一個 TheraNotes：再次啟動時把檔案交給已開著的這一個
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {

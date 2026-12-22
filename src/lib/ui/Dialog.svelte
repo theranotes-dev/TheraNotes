@@ -101,7 +101,8 @@
     requestClose();
   }
   // 用注音這類輸入法組字時按 Esc 是取消組字，不是關閉對話框。Mac 的 WebKit 兩件事都會做，要擋下後者。
-  // 有些輸入法先結束組字才送出按鍵，所以剛結束的那一下也算
+  // 有些輸入法先結束組字才送出按鍵，所以剛結束的那一下也算。
+  // 在整個視窗上聽：焦點不在對話框裡時按的 Esc 也要重新判斷，否則會一直關不掉
   let composedAt = -Infinity;
   let escapeIsForInput = false;
   function handleKeydown(event: KeyboardEvent) {
@@ -119,6 +120,11 @@
   }
 </script>
 
+<svelte:window
+  onkeydowncapture={handleKeydown}
+  oncompositionend={(event) => (composedAt = event.timeStamp)}
+/>
+
 <dialog
   bind:this={dialog}
   class={bare ? 'bare' : 'tn-dialog'}
@@ -130,8 +136,6 @@
   style:width="{width}px"
   onclose={handleClose}
   oncancel={handleCancel}
-  onkeydowncapture={handleKeydown}
-  oncompositionend={(event) => (composedAt = event.timeStamp)}
   onclick={handleClick}
 >
   {#if title}<h3 id={titleId}>{title}</h3>{/if}

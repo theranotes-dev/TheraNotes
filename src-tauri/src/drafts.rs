@@ -11,14 +11,13 @@
 //! | `edit_session`（編輯紀錄） | 紀錄所屬的個案 | 該紀錄 |
 //!
 //! 草稿內容是表單自己的 JSON 字串，這裡不解讀欄位。
-
 //!
 //! 前端停止輸入一小段時間後才寫入資料庫。還沒寫入的先放在記憶體（[`Unwritten`]），
 //! 程式不經過關閉視窗就結束時（例如 macOS 從 Dock 結束或登出），由後端補寫。
 
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 /// 單一草稿的大小上限。表單內容是純文字，遠小於這個數字；
 /// 上限只是避免異常的呼叫把資料庫撐大。
@@ -164,38 +163,64 @@ impl Unwritten {
         (target.kind.to_string(), target.case_id, target.session_id)
     }
 
+    /// 別處出錯而留下的鎖不影響這裡：結束前的補寫一定要能進行
+    fn drafts(&self) -> MutexGuard<'_, HashMap<TargetKey, String>> {
+        self.0.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
     /// 記下剛輸入的內容
     pub fn keep(&self, target: Target<'_>, content: String) -> Result<(), DraftError> {
         target.validate()?;
         if content.len() > MAX_CONTENT_BYTES {
             return Err(DraftError::TooLarge);
         }
-        self.0.lock().unwrap().insert(Self::key(target), content);
+        self.drafts().insert(Self::key(target), content);
         Ok(())
     }
 
     /// 這份內容已經寫入資料庫。之後又輸入了別的內容時，較新的那一份留著
     pub fn written(&self, target: Target<'_>, content: &str) {
-        let mut drafts = self.0.lock().unwrap();
+        let mut drafts = self.drafts();
         let key = Self::key(target);
         if drafts.get(&key).is_some_and(|kept| kept == content) {
             drafts.remove(&key);
         }
     }
 
+    /// 還沒寫入的內容。寫入失敗後回到表單時，它比資料庫裡的新
+    pub fn latest(&self, target: Target<'_>) -> Option<String> {
+        self.drafts().get(&Self::key(target)).cloned()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.drafts().is_empty()
+    }
+
     /// 草稿已捨棄
     pub fn forget(&self, target: Target<'_>) {
-        self.0.lock().unwrap().remove(&Self::key(target));
+        self.drafts().remove(&Self::key(target));
+    }
+
+    /// 個案已刪除。編號之後可能由新的個案沿用，留著會變成別人的草稿
+    pub fn forget_case(&self, id: i64) {
+        self.drafts()
+            .retain(|(_, case_id, _), _| *case_id != Some(id));
+    }
+
+    /// 紀錄已刪除，理由同上
+    pub fn forget_session(&self, id: i64) {
+        self.drafts()
+            .retain(|(_, _, session_id), _| *session_id != Some(id));
     }
 
     /// 開啟資料庫時呼叫：之前留下的屬於另一個資料庫，或還原前的內容
     pub fn clear(&self) {
-        self.0.lock().unwrap().clear();
+        self.drafts().clear();
     }
 
     /// 程式結束前補寫。回傳寫不進去的份數
     pub fn write_all(&self, conn: &Connection) -> usize {
-        let drafts = std::mem::take(&mut *self.0.lock().unwrap());
+        let drafts = std::mem::take(&mut *self.drafts());
         drafts
             .iter()
             .filter(|((kind, case_id, session_id), content)| {

@@ -94,6 +94,15 @@ describe('Dialog', () => {
       expect(pressEscape()).toBe(false);
     });
 
+    it('取消組字後點到別處，焦點不在對話框裡時，按 Esc 仍會關閉', () => {
+      render(Dialog, { open: true, title: '搜尋', children: input });
+      expect(pressEscape({ isComposing: true })).toBe(true);
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      const cancel = new Event('cancel', { cancelable: true });
+      dialogElement().dispatchEvent(cancel);
+      expect(cancel.defaultPrevented).toBe(false);
+    });
+
     it('輸入法先結束組字才送出 Esc 時也不關閉', async () => {
       render(Dialog, { open: true, title: '搜尋', children: input });
       await fireEvent.compositionEnd(screen.getByLabelText('關鍵字'));

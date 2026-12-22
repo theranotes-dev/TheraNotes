@@ -114,6 +114,11 @@ export function createDraft(
     }
   }
 
+  /** 等待寫入的期間程式若直接結束（macOS 從 Dock 結束或登出），由後端補寫 */
+  function keep(content: string) {
+    invoke<void>('keep_draft', { ...args, content }).catch(() => undefined);
+  }
+
   function flush(): Promise<boolean> {
     cancelTimer();
     if (pending === null) return running ?? Promise.resolve(true);
@@ -150,8 +155,7 @@ export function createDraft(
     },
     save(content: string) {
       pending = content;
-      // 等待寫入的期間程式若直接結束（macOS 從 Dock 結束或登出），由後端補寫
-      invoke<void>('keep_draft', { ...args, content }).catch(() => undefined);
+      keep(content);
       unwritten.add(draft);
       cancelTimer();
       timer = setTimeout(() => void flush(), delayMs);
@@ -169,9 +173,14 @@ export function createDraft(
       pending = null;
       unwritten.delete(draft);
       discards += 1;
-      return enqueue(() => invoke<void>('discard_draft', args)).catch(() => {
-        console.error('草稿清除失敗');
-      });
+      return enqueue(() => invoke<void>('discard_draft', args))
+        .catch(() => {
+          console.error('草稿清除失敗');
+        })
+        .then(() => {
+          // 等待捨棄的期間又輸入的內容，後端會連同舊的一起清掉，再交給它一次
+          if (pending !== null) keep(pending);
+        });
     }
   };
   return draft;

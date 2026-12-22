@@ -97,16 +97,14 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, zh: bool) -> tauri::Result<Menu<R>>
 }
 
 /// 選單的「結束」：關閉主視窗，由前端存好草稿、做完備份後才真的關閉
-pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: tauri::menu::MenuEvent) {
+pub fn on_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
     if event.id() != QUIT {
         return;
     }
     match app.get_webview_window("main") {
         Some(window) => {
-            // 縮到 Dock 時先叫回來，不能關閉的原因才看得到
-            if window.is_minimized().unwrap_or(false) {
-                let _ = window.unminimize();
-            }
+            // 縮到 Dock 或在其他視窗後面時先叫回來，不能關閉的原因才看得到
+            crate::show_main_window(app);
             if window.close().is_err() {
                 app.exit(0);
             }

@@ -473,3 +473,31 @@ fn unwritten_drafts_follow_the_same_rules_and_report_failures() {
     conn.execute_batch("DROP TABLE drafts").unwrap();
     assert_eq!(unwritten.write_all(&conn), 1);
 }
+
+#[test]
+fn text_that_could_not_be_written_is_offered_again_but_not_to_someone_else() {
+    let conn = database();
+    let case_id = add_case(&conn, "甲");
+    let other = add_case(&conn, "乙");
+    let record = Target::new("new_session", Some(case_id), None);
+    let edited = Target::new("edit_session", Some(case_id), Some(7));
+    let kept = Target::new("new_session", Some(other), None);
+    let unwritten = Unwritten::default();
+    assert!(unwritten.is_empty());
+    assert_eq!(unwritten.latest(record), None);
+
+    // 寫入失敗後回到表單，看到的是最後輸入的內容
+    unwritten.keep(record, "較新".to_string()).unwrap();
+    unwritten.keep(edited, "編輯".to_string()).unwrap();
+    unwritten.keep(kept, "乙的".to_string()).unwrap();
+    assert_eq!(unwritten.latest(record).as_deref(), Some("較新"));
+    assert!(!unwritten.is_empty());
+
+    // 刪除後編號可能由新的紀錄或個案沿用，不可變成它的草稿
+    unwritten.forget_session(7);
+    assert_eq!(unwritten.latest(edited), None);
+    assert!(unwritten.latest(record).is_some());
+    unwritten.forget_case(case_id);
+    assert_eq!(unwritten.latest(record), None);
+    assert_eq!(unwritten.latest(kept).as_deref(), Some("乙的"));
+}

@@ -212,6 +212,22 @@ describe('createDraft', () => {
     expect(calls('save_draft')).toHaveLength(1);
   });
 
+  it('捨棄還沒完成時又輸入的內容，捨棄後再交給後端一次', async () => {
+    vi.useFakeTimers();
+    const draft = createDraft({ kind: 'new_session', caseId: 5 });
+    draft.save('{"notes":"舊"}');
+    const discarding = draft.discard();
+    draft.save('{"notes":"新"}');
+    await discarding;
+    const order = invoke.mock.calls.map(([command, payload]) => [
+      command,
+      (payload as { content?: string }).content
+    ]);
+    expect(order.at(-1)).toEqual(['keep_draft', '{"notes":"新"}']);
+    expect(order.at(-2)?.[0]).toBe('discard_draft');
+    await draft.finish();
+  });
+
   it('寫入到一半時離開，等它寫完並回報結果', async () => {
     let fail: () => void = () => undefined;
     invoke.mockImplementation(
