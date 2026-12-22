@@ -1329,6 +1329,18 @@ fn dismiss_pending_record(
         .map_err(|e| e.to_string())
 }
 
+/// 復原隱藏待補紀錄
+#[tauri::command]
+fn restore_pending_record(
+    case_id: i64,
+    session_date: String,
+    db_conn: State<DbConnection>,
+) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::today::restore(conn, case_id, &session_date).map_err(|e| e.to_string())
+}
+
 /// 待補紀錄的範圍與每次晤談預設的長度
 #[tauri::command]
 fn get_schedule_preferences(
@@ -1528,6 +1540,29 @@ fn case_placement(
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
     theranotes_lib::sidebar::placement_of(conn, case_id).map_err(|e| e.code())
+}
+
+/// 這位個案目前的釘選與群組位置，變更前先記下來供復原
+#[tauri::command]
+fn case_sidebar_spot(
+    case_id: i64,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::sidebar::CaseSpot, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::sidebar::spot_of(conn, case_id).map_err(|e| e.code())
+}
+
+/// 復原釘選與群組的變更
+#[tauri::command]
+fn restore_case_sidebar_spot(
+    case_id: i64,
+    spot: theranotes_lib::sidebar::CaseSpot,
+    db_conn: State<DbConnection>,
+) -> Result<(), String> {
+    let mut conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_mut().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::sidebar::restore_spot(conn, case_id, &spot).map_err(|e| e.code())
 }
 
 #[tauri::command]
@@ -3322,6 +3357,7 @@ fn main() {
             import_legacy_drafts,
             today_data,
             dismiss_pending_record,
+            restore_pending_record,
             get_schedule_preferences,
             sidebar_data,
             set_case_pinned,
@@ -3331,6 +3367,8 @@ fn main() {
             set_case_group_collapsed,
             reorder_case_groups,
             case_placement,
+            case_sidebar_spot,
+            restore_case_sidebar_spot,
             set_case_groups,
             record_recent_case,
             clear_recent_cases,

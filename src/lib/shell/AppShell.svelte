@@ -1,6 +1,6 @@
 <!--
   新介面的外框：左邊側欄，右邊是目前的頁面（畫布 A0 的版面）。登入後才會出現。
-  同時負責整個程式只需要一份的東西：操作訊息、關於、贊助提示、使用導覽，以及登入後的自動備份檢查。
+  同時負責整個程式只需要一份的東西：操作訊息、贊助提示、使用導覽，以及登入後的自動備份檢查。
 -->
 <script lang="ts">
   import { BACKUP_FINISHED } from '#lib/settings/backup.ts';
@@ -9,9 +9,7 @@
   import { page } from '$app/state';
   import Sidebar from './Sidebar.svelte';
   import Toaster from '#lib/ui/Toaster.svelte';
-  import About from '#lib/components/About.svelte';
-  import DonationDialog from '#lib/components/DonationDialog.svelte';
-  import FloatingHeartButton from '#lib/components/FloatingHeartButton.svelte';
+  import DonationReminder from '#lib/about/DonationReminder.svelte';
   import OnboardingTour from '#lib/components/OnboardingTour.svelte';
   import { caseOverviewSteps } from '#lib/config/tourSteps.ts';
   import { tourStore } from '#lib/stores/tourStore.ts';
@@ -40,9 +38,7 @@
   let { children }: { children: Snippet } = $props();
 
   let caseCount = $state<number | null>(null);
-  let showAbout = $state(false);
-  let showDonationDialog = $state(false);
-  let showFloatingButton = $state(false);
+  let reminderShown = $state(false);
 
   // 上次離開的畫面要在記下這次的畫面之前先讀出來
   const lastRoute = readLastRoute();
@@ -84,17 +80,6 @@
     tourStore.checkAndShowTour();
 
     (async () => {
-      // 晤談紀錄累積 20 筆後顯示一次贊助提示
-      try {
-        const hasShownPrompt = await invoke<boolean>('get_donation_prompt_shown');
-        if (!hasShownPrompt) {
-          const totalSessions = await invoke<number>('get_total_session_count');
-          if (totalSessions >= 20) showFloatingButton = true;
-        }
-      } catch (error) {
-        console.error('檢查贊助提示失敗:', error);
-      }
-
       try {
         await invoke<boolean>('check_and_auto_backup');
       } catch (error) {
@@ -139,23 +124,14 @@
 </script>
 
 <div class="shell">
-  <Sidebar {caseCount} onabout={() => (showAbout = true)} />
+  <Sidebar {caseCount} />
   <div class="page">
     {@render children()}
   </div>
 </div>
 
-<Toaster />
-<About bind:isOpen={showAbout} />
-<DonationDialog bind:isOpen={showDonationDialog} onClose={() => (showDonationDialog = false)} />
-{#if showFloatingButton}
-  <FloatingHeartButton
-    onClick={() => {
-      showFloatingButton = false;
-      showDonationDialog = true;
-    }}
-  />
-{/if}
+<Toaster raised={reminderShown} />
+<DonationReminder bind:shown={reminderShown} />
 <OnboardingTour
   steps={caseOverviewSteps}
   isOpen={$tourStore.isOpen}

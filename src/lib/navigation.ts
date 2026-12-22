@@ -10,7 +10,7 @@ import type { SettingsSection } from '#lib/settingsSections.ts';
 export { SETTINGS_SECTIONS, type SettingsSection } from '#lib/settingsSections.ts';
 
 /** 側欄上的項目 */
-export type NavItem = 'today' | 'cases' | 'calendar' | 'backup' | 'settings';
+export type NavItem = 'today' | 'cases' | 'calendar' | 'backup' | 'settings' | 'about';
 
 /**
  * 目前的頁面對應側欄哪一項。
@@ -22,6 +22,7 @@ export function activeNavItem(routeId: string | null, section?: string): NavItem
   if (routeId?.startsWith('/cases')) return 'cases';
   if (routeId?.startsWith('/calendar')) return 'calendar';
   if (routeId?.startsWith('/settings')) return section === 'backup' ? 'backup' : 'settings';
+  if (routeId?.startsWith('/about')) return 'about';
   return null;
 }
 

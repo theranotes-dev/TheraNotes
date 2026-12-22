@@ -4,7 +4,7 @@
   import '#lib/design/tokens.css';
   import '#lib/design/theranotes.css';
   import '#lib/appearance/appearance.css';
-  import { display, loadDisplay, stepZoom } from '#lib/appearance/display.svelte.ts';
+  import { loadDisplay, stepZoom } from '#lib/appearance/display.svelte.ts';
   import { isAuthenticated } from '#lib/stores/authStore.ts';
   import AuthScreen from '#lib/auth/AuthScreen.svelte';
   import AppShell from '#lib/shell/AppShell.svelte';
@@ -139,13 +139,8 @@
       detail: { timestamp: Date.now() }
     });
     window.dispatchEvent(saveEvent);
-
-    // 顯示通知
-    showSaveNotification();
   }
 
-  let showNotification = $state(false);
-  let notificationMessage = $state('');
   let showShortcutsHelp = $state(false);
 
   function handleShortcutsOverlayKey(event: KeyboardEvent) {
@@ -161,47 +156,20 @@
     }
   }
 
-  function showSaveNotification() {
-    notificationMessage = `已觸發存檔 (縮放: ${Math.round(display.zoom * 100)}%)`;
-    showNotification = true;
-
-    setTimeout(() => {
-      showNotification = false;
-    }, 2000);
-  }
-
   // 快捷鍵觸發函式
   function triggerNewCase() {
-    void startNewCase().then(() => showKeyboardNotification('跳轉到新增個案'));
+    void startNewCase();
   }
 
   function triggerSearch() {
-    void focusCaseSearch().then(() => showKeyboardNotification('開啟搜尋功能'));
+    void focusCaseSearch();
   }
 
   function triggerEscape() {
     const event = new CustomEvent('app-escape');
     window.dispatchEvent(event);
   }
-
-  function showKeyboardNotification(message: string) {
-    notificationMessage = message;
-    showNotification = true;
-
-    setTimeout(() => {
-      showNotification = false;
-    }, 1500);
-  }
 </script>
-
-<!-- 存檔通知 -->
-{#if showNotification}
-  <div
-    class="fixed top-4 right-4 z-50 bg-brand-primary text-white px-6 py-3 rounded-lg shadow-lg animate-fade-in"
-  >
-    {notificationMessage}
-  </div>
-{/if}
 
 <!-- 升級後把 1.x 的附件移入資料庫 -->
 {#if $isAuthenticated}
@@ -318,20 +286,3 @@
 {:else}
   <AuthScreen />
 {/if}
-
-<style>
-  @keyframes fade-in {
-    from {
-      opacity: 0;
-      transform: translateY(-10px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  :global(.animate-fade-in) {
-    animation: fade-in 0.3s ease-out;
-  }
-</style>

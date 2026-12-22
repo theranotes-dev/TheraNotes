@@ -4,6 +4,7 @@ import { activeNavItem } from './navigation.ts';
 describe('activeNavItem', () => {
   it('依目前的頁面標出側欄項目', () => {
     expect(activeNavItem('/')).toBe('today');
+    expect(activeNavItem('/about')).toBe('about');
     expect(activeNavItem('/cases')).toBe('cases');
     expect(activeNavItem('/cases/[id=integer]')).toBe('cases');
     expect(activeNavItem('/calendar')).toBe('calendar');

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { render, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // 目前的頁面由測試指定
@@ -22,10 +22,9 @@ describe('Sidebar', () => {
     render(Sidebar);
     const nav = screen.getByRole('navigation', { name: '主導覽' });
     expect(nav).toBeInTheDocument();
-    for (const name of ['今日', '個案', '行事曆', '備份與加密', '設定']) {
+    for (const name of ['今日', '個案', '行事曆', '備份與加密', '設定', '關於']) {
       expect(screen.getByRole('link', { name })).toBeInTheDocument();
     }
-    expect(screen.getByRole('button', { name: '關於' })).toBeInTheDocument();
     expect(screen.getByText('系統')).toBeInTheDocument();
   });
 
@@ -58,10 +57,9 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: '個案' })).toBeInTheDocument();
   });
 
-  it('按關於會通知外框開啟關於', async () => {
-    const onabout = vi.fn();
-    render(Sidebar, { onabout });
-    await fireEvent.click(screen.getByRole('button', { name: '關於' }));
-    expect(onabout).toHaveBeenCalledOnce();
+  it('在關於頁時標示關於', () => {
+    page.route.id = '/about';
+    render(Sidebar);
+    expect(screen.getByRole('link', { name: '關於' })).toHaveAttribute('aria-current', 'page');
   });
 });

@@ -7,7 +7,7 @@
 //! 資料庫沒有開啟外鍵，刪除群組或個案時由這裡自行清掉相關的資料列。
 
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// 最近開啟最多記幾位（設定裡可選的顯示筆數最大是 8）
 pub const RECENT_MAX: usize = 8;
@@ -306,6 +306,60 @@ pub fn set_case_groups(conn: &Connection, case_id: i64, group_ids: &[i64]) -> Re
             params![group_id, case_id],
         )?;
     }
+    Ok(())
+}
+
+/// 一位個案在側欄上的位置，用來復原釘選與群組的變更
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaseSpot {
+    pub pin_order: Option<i64>,
+    /// 所屬群組的編號與在群組裡的排序
+    pub groups: Vec<(i64, i64)>,
+}
+
+pub fn spot_of(conn: &Connection, case_id: i64) -> Result<CaseSpot> {
+    let pin_order: Option<Option<i64>> = conn
+        .query_row(
+            "SELECT pin_order FROM cases WHERE id = ?1",
+            params![case_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(pin_order) = pin_order else {
+        return Err(SidebarError::NotFound);
+    };
+    let groups = conn
+        .prepare(
+            "SELECT group_id, sort_order FROM case_group_members
+             WHERE case_id = ?1 ORDER BY group_id",
+        )?
+        .query_map(params![case_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(CaseSpot { pin_order, groups })
+}
+
+/// 放回原本的位置。期間已刪除的群組不會再加入。
+pub fn restore_spot(conn: &mut Connection, case_id: i64, spot: &CaseSpot) -> Result<()> {
+    let tx = conn.transaction()?;
+    let changed = tx.execute(
+        "UPDATE cases SET pin_order = ?2 WHERE id = ?1",
+        params![case_id, spot.pin_order],
+    )?;
+    if changed == 0 {
+        return Err(SidebarError::NotFound);
+    }
+    tx.execute(
+        "DELETE FROM case_group_members WHERE case_id = ?1",
+        params![case_id],
+    )?;
+    for (group_id, sort_order) in &spot.groups {
+        tx.execute(
+            "INSERT INTO case_group_members (group_id, case_id, sort_order)
+             SELECT id, ?2, ?3 FROM case_groups WHERE id = ?1",
+            params![group_id, case_id, sort_order],
+        )?;
+    }
+    tx.commit()?;
     Ok(())
 }
 

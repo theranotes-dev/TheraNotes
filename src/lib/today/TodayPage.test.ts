@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.fn();
@@ -8,6 +9,7 @@ vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) 
 
 import { takeRecordRequest } from '#lib/navigation.ts';
 import type { GeneralPreferences } from '#lib/preferences.svelte.ts';
+import { tourStore } from '#lib/stores/tourStore.ts';
 import { dismissAllToasts, toasts } from '#lib/ui/toast.svelte.ts';
 import type { Case } from '#lib/types.ts';
 import TodayPage from '../../routes/+page.svelte';
@@ -105,6 +107,9 @@ beforeEach(() => {
               }
             ]
           : [];
+      case 'restore_pending_record':
+        data = { ...data, dismissals: [] };
+        return null;
       case 'dismiss_pending_record':
         data = {
           ...data,
@@ -196,6 +201,43 @@ describe('今日頁', () => {
     );
     expect(screen.getByText('8 筆')).toBeInTheDocument();
     expect(toasts.map((toast) => toast.message)).toContain('12 小時內不再提醒這筆待補紀錄');
+
+    // 可以反悔：按「復原」後重新列出
+    const toast = toasts.find((entry) => entry.message.startsWith('12 小時內'));
+    expect(toast?.action?.label).toBe('復原');
+    await toast?.action?.run();
+    expect(invoke).toHaveBeenCalledWith('restore_pending_record', {
+      caseId: 2,
+      sessionDate: '2026-12-19'
+    });
+    expect(await screen.findByText('9 筆')).toBeInTheDocument();
+  });
+
+  it('還沒有個案時引導新增個案與觀看導覽（畫布 A34）', async () => {
+    cases = [];
+    data = { sessions: [], counts_before_today: [], dismissals: [] };
+    lastBackup = null;
+    render(TodayPage);
+
+    expect(await screen.findByRole('heading', { name: '尚未建立個案' })).toBeInTheDocument();
+    expect(
+      screen.getByText('建立個案並設定固定時段後，當天的晤談與待補紀錄將顯示於此。')
+    ).toBeInTheDocument();
+    expect(screen.queryByText('今天沒有晤談')).not.toBeInTheDocument();
+    expect(screen.getByText('沒有待補的紀錄。')).toBeInTheDocument();
+
+    const main = screen.getByRole('main');
+    await fireEvent.click(within(main).getByRole('button', { name: '新增個案' }));
+    expect(goto).toHaveBeenLastCalledWith(expect.stringMatching(/\/cases\/new$/));
+    await fireEvent.click(screen.getByRole('button', { name: '觀看導覽' }));
+    expect(get(tourStore).isOpen).toBe(true);
+    tourStore.skipTour();
+
+    expect(
+      await screen.findByText('尚未備份。可於設定調整自動備份的頻率與位置。')
+    ).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: '備份設定' }));
+    expect(goto).toHaveBeenLastCalledWith(expect.stringContaining('/settings/backup'));
   });
 
   it('依設定隱藏指定的小時數，或永久隱藏', async () => {
@@ -269,7 +311,7 @@ describe('今日頁', () => {
 
     expect(await screen.findByRole('heading', { name: '今天沒有晤談' })).toBeInTheDocument();
     expect(screen.getByText(plain('下次晤談：週一 09:10　測試己'))).toBeInTheDocument();
-    expect(screen.getByText('尚未備份')).toBeInTheDocument();
+    expect(screen.getByText('尚未備份。可於設定調整自動備份的頻率與位置。')).toBeInTheDocument();
     // 這位個案本週一 09:10 的晤談沒有紀錄
     expect(screen.getByRole('button', { name: /測試己，週一 09:10，寫紀錄/ })).toBeInTheDocument();
   });

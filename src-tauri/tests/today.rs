@@ -1,7 +1,7 @@
 //! 今日頁資料查詢的測試。
 
 use rusqlite::{params, Connection};
-use theranotes_lib::today::{dismiss, forget_case, load};
+use theranotes_lib::today::{dismiss, forget_case, load, restore};
 
 fn db() -> Connection {
     let conn = Connection::open_in_memory().unwrap();
@@ -116,4 +116,23 @@ fn forgetting_a_case_removes_only_its_dismissals() {
     let data = load(&conn, "2026-12-07", "2027-01-02", "2026-12-19").unwrap();
     assert_eq!(data.dismissals.len(), 1);
     assert_eq!(data.dismissals[0].case_id, b);
+}
+
+#[test]
+fn restoring_brings_back_only_that_record() {
+    let conn = db();
+    let a = add_case(&conn, "T001");
+    let b = add_case(&conn, "T002");
+    dismiss(&conn, a, "2026-12-18", None).unwrap();
+    dismiss(&conn, a, "2026-12-19", None).unwrap();
+    dismiss(&conn, b, "2026-12-19", None).unwrap();
+    restore(&conn, a, "2026-12-19").unwrap();
+
+    let data = load(&conn, "2026-12-07", "2027-01-02", "2026-12-19").unwrap();
+    let seen: Vec<_> = data
+        .dismissals
+        .iter()
+        .map(|d| (d.case_id, d.session_date.as_str()))
+        .collect();
+    assert_eq!(seen, vec![(a, "2026-12-18"), (b, "2026-12-19")]);
 }

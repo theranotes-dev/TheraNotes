@@ -13,6 +13,8 @@
   import Dialog from '#lib/ui/Dialog.svelte';
   import Loader from '#lib/ui/Loader.svelte';
   import ProgressBar from '#lib/ui/ProgressBar.svelte';
+  import { flushDrafts } from '#lib/drafts.ts';
+  import { problems, showProblem } from '#lib/ui/toast.svelte.ts';
   import { isClosingHeld } from './closeGuard.ts';
 
   let closing = $state(false);
@@ -24,6 +26,15 @@
         if (closing || isClosingHeld()) {
           event.preventDefault();
           return;
+        }
+        // 剛輸入的內容還沒存成草稿時先存。存不進去就先不關閉，說明後再按一次才關閉
+        if (!(await flushDrafts())) {
+          const next = t('closing.draftFailed.next');
+          if (!problems.some((problem) => problem.body === next)) {
+            event.preventDefault();
+            showProblem(t('record.draftFailed'), next);
+            return;
+          }
         }
         let due = false;
         try {

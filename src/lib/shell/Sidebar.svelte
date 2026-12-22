@@ -12,10 +12,9 @@
 
   type Props = {
     caseCount?: number | null;
-    onabout?: () => void;
   };
 
-  let { caseCount = null, onabout }: Props = $props();
+  let { caseCount = null }: Props = $props();
 
   let active = $derived(activeNavItem(page.route.id, page.params.section));
 
@@ -39,7 +38,7 @@
       <circle cx="9" cy="8" r="3.5" />
       <path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6" />
     </svg>{t('nav.cases')}
-    {#if caseCount !== null && sidebarSettings.showCounts}
+    {#if caseCount && sidebarSettings.showCounts}
       <span class="tn-badge">{caseCount}</span>
     {/if}
   </a>
@@ -76,12 +75,12 @@
       />
     </svg>{t('nav.settings')}
   </a>
-  <button type="button" class="tn-nav" onclick={onabout}>
+  <a class="tn-nav" href={resolve('/about')} aria-current={current('about')}>
     <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
       <circle cx="12" cy="12" r="9" />
       <path d="M12 11v5M12 8h.01" />
     </svg>{t('nav.about')}
-  </button>
+  </a>
 </nav>
 
 <style>
@@ -92,7 +91,7 @@
     height: 100%;
     overflow-y: auto;
   }
-  /* 連結和按鈕長得一樣：設計系統的 tn-nav 是寫給 button 的 */
+  /* 設計系統的 tn-nav 是寫給 button 的，連結要拿掉底線 */
   a.tn-nav {
     text-decoration: none;
   }

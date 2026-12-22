@@ -33,7 +33,7 @@
   import DeleteButton from '#lib/ui/DeleteButton.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
   import Loader from '#lib/ui/Loader.svelte';
-  import { showToast } from '#lib/ui/toast.svelte.ts';
+  import { dismissProblem, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
   import { deleteErrorText, findByReference, type Attachment } from './attachments.ts';
   import AttachmentsTab from './AttachmentsTab.svelte';
   import AttachmentViewer from './AttachmentViewer.svelte';
@@ -79,11 +79,14 @@
     menuOpen = false;
     const next = !pinned;
     try {
-      await setPinned(caseId, next);
-      showToast(t(next ? 'case.pinned' : 'case.unpinned'));
+      dismissProblem(t('case.pinFailed'));
+      const undo = await setPinned(caseId, next);
+      showToast(t(next ? 'case.pinned' : 'case.unpinned'), {
+        action: { label: t('common.undo'), run: undo }
+      });
     } catch (error) {
       console.error('變更釘選失敗:', error);
-      showToast(t('sidebar.failed'));
+      showProblem(t('case.pinFailed'), t('common.tryAgainLater'));
     }
   }
   let exporting = $state(false);
@@ -96,6 +99,7 @@
   let deleteFailed = $state('');
   let recordToDelete = $state<Session | null>(null);
   let deleteRecordOpen = $state(false);
+  let deleteRecordFailed = $state(false);
   let now = $state(new Date());
 
   let ordered = $derived(newestFirst(sessions));
@@ -246,12 +250,14 @@
 
   function askDeleteRecord(session: Session) {
     recordToDelete = session;
+    deleteRecordFailed = false;
     deleteRecordOpen = true;
   }
 
   async function deleteRecord() {
     const session = recordToDelete;
     if (!session) return;
+    deleteRecordFailed = false;
     try {
       await invoke('delete_session', { id: session.id });
       deleteRecordOpen = false;
@@ -262,8 +268,7 @@
       notifyCasesChanged();
     } catch (error) {
       console.error('刪除紀錄失敗:', error);
-      deleteRecordOpen = false;
-      showToast(`${t('deleteRecord.failed')}：${error}`);
+      deleteRecordFailed = true;
     }
   }
 
@@ -629,6 +634,11 @@
       <div class="cp-col confirm">
         <p>{t('deleteRecord.who', { name: item.name, when: sessionStamp(recordToDelete) })}</p>
         <p class="ink">{t('deleteRecord.body')}</p>
+        {#if deleteRecordFailed}
+          <Alert tone="danger" title={t('deleteRecord.failed')}>
+            <span>{t('deleteRecord.failed.next')}</span>
+          </Alert>
+        {/if}
       </div>
     {/if}
     {#snippet actions()}

@@ -92,7 +92,7 @@ gh attestation verify TheraNotes_1.6.7_x64-setup.exe --repo theranotes-dev/Thera
 
 - **第一次發布 alpha 之後**：把 `release-please-config.next.json` 裡的 `"release-as": "2.0.0-alpha.1"` 刪掉，之後才會自動變成 alpha.2、alpha.3。
 - **進入 beta**：把 `"prerelease-type"` 改成 `beta`，並暫時加上 `"release-as": "2.0.0-beta.1"`，發布後再刪掉。
-- **把 main 的修正帶進 next**：開一個從 `main` 到 `next` 的 PR。版本號相關的檔案（`.github/.release-please-manifest.json`、`package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json`、`About.svelte` 的版本字串、`CHANGELOG.md`）有衝突時一律保留 `next` 的內容。
+- **把 main 的修正帶進 next**：開一個從 `main` 到 `next` 的 PR。版本號相關的檔案（`.github/.release-please-manifest.json`、`package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json`、`CHANGELOG.md`）有衝突時一律保留 `next` 的內容。
 - **2.0.0 正式發布**：把 `next` 合併回 `main`，由 `main` 的發布 PR 發出 2.0.0。
 
 Dependabot 只對 `main` 開 PR；2.0 的大版本升級在 `next` 上手動進行。

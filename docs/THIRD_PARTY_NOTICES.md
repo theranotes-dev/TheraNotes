@@ -20,7 +20,6 @@ The icons in the interface are SVG paths embedded in the Svelte components. They
 | --- | --- | --- |
 | [Heroicons](https://heroicons.com/) v1 (outline), © Tailwind Labs, Inc. | 大多數介面圖示，例如關閉、設定、搜尋、行事曆、下載、警告 / most interface icons, such as close, settings, search, calendar, download and warning | MIT |
 | [Material Design Icons](https://github.com/google/material-design-icons), © Google LLC | 實心愛心圖示（`favorite`）/ the filled heart icon (`favorite`) | Apache-2.0 |
-| [Feather](https://feathericons.com/), © Cole Bemis | 實心星星圖示（`star` 的外形）/ the filled star icon (the `star` shape) | MIT |
 | [Uiverse.io](https://uiverse.io/) 上 vinodjangid07 的刪除按鈕 / the delete button by vinodjangid07 on Uiverse.io | 設計系統的刪除按鈕動畫（`src/lib/design/theranotes.css` 的 `.tn-delete`，顏色改用 TheraNotes 的 tokens）/ the design system's delete button animation (`.tn-delete` in `src/lib/design/theranotes.css`, recoloured with TheraNotes tokens) | MIT |
 
 ## 隨安裝檔散布的函式庫 / Libraries shipped with the installers
@@ -47,7 +46,7 @@ The icons in the interface are SVG paths embedded in the Svelte components. They
 
 All other Rust and npm dependencies are listed in `src-tauri/Cargo.lock` and `package-lock.json` and remain under their own licenses (MIT, Apache-2.0, BSD and similar, all compatible with GPL-3.0).
 
-### MIT License (Heroicons, Feather)
+### MIT License (Heroicons)
 
 ```
 Permission is hereby granted, free of charge, to any person obtaining a copy
