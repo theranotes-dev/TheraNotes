@@ -215,7 +215,11 @@
   let rows = $derived(shown.map((item) => ({ item, when: whenText(item) })));
 </script>
 
-<section class="cp-col list" aria-label={t('clientList.label')}>
+<section
+  class="cp-col list"
+  aria-label={t('clientList.label')}
+  data-tour={cases || failed ? 'client-list' : undefined}
+>
   <div class="cp-row head">
     <h1 class="cp-t2">{t('nav.cases')}</h1>
     <span class="cp-sp"></span>

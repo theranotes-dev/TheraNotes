@@ -18,18 +18,23 @@
   import ShortcutRows from '#lib/settings/ShortcutRows.svelte';
   import { holdsZoomKey, matchShortcut, SHORTCUT_GROUPS } from '#lib/shortcuts.ts';
   import { isAuthenticated } from '#lib/stores/authStore.ts';
+  import { startTour } from '#lib/tour/tour.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
   import { openSearch } from './search.svelte.ts';
 
   let helpOpen = $state(false);
 
+  /** 正在寫紀錄或填寫個案資料，不離開目前的頁面 */
+  function writing(): boolean {
+    const route = page.route.id ?? '';
+    return route.startsWith('/cases/') && route !== '/cases/[id=integer]';
+  }
+
   /** 新增紀錄：開著某位個案時直接開始寫；沒有選擇個案時先到個案清單挑選 */
   function addRecord() {
-    const route = page.route.id ?? '';
-    if (route === '/cases/[id=integer]') return newRecord(Number(page.params.id));
-    // 正在寫紀錄或填寫個案資料時不離開
-    if (route.startsWith('/cases/')) return;
+    if (writing()) return;
+    if (page.route.id === '/cases/[id=integer]') return newRecord(Number(page.params.id));
     return focusCaseSearch();
   }
 
@@ -100,7 +105,19 @@
     {/each}
   </div>
   {#snippet actions()}
-    <Button onclick={() => (helpOpen = false)}>{t('common.close')}</Button>
+    <!-- 導覽會換頁，登入後且沒有正在填寫的表單時才提供 -->
+    {#if $isAuthenticated && !writing()}
+      <Button
+        onclick={() => {
+          helpOpen = false;
+          startTour();
+        }}
+      >
+        {t('today.noCases.tour')}
+      </Button>
+    {/if}
+    <!-- 看完按 Enter 就關閉，不會誤觸導覽 -->
+    <Button autofocus onclick={() => (helpOpen = false)}>{t('common.close')}</Button>
   {/snippet}
 </Dialog>
 

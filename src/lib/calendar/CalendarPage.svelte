@@ -624,7 +624,7 @@
     <div class="waiting"><Loader label={t('calendar.loading')} /></div>
   {:else}
     <div class="body">
-      <div class="cp-col grid-wrap">
+      <div class="cp-col grid-wrap" data-tour="calendar">
         <div class="days">
           <span></span>
           {#each model.dates as date (date)}

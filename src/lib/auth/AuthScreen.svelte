@@ -14,6 +14,7 @@
   import { t } from '#lib/i18n/index.svelte.ts';
   import { withoutClosing } from '#lib/shell/closeGuard.ts';
   import { isAuthenticated } from '#lib/stores/authStore.ts';
+  import { noteUpgraded } from '#lib/tour/tour.svelte.ts';
   import Loader from '#lib/ui/Loader.svelte';
   import { authFlow } from './authFlow.svelte.ts';
   import AuthLayout from './AuthLayout.svelte';
@@ -186,6 +187,8 @@
       return;
     }
 
+    // 由 1.x 的 .db 升級而來時，導覽換一種說法
+    if (confirmUpgrade && location.path.toLowerCase().endsWith('.db')) noteUpgraded();
     const afterSetup = view === 'setup';
     await refreshLocation();
     const code = await issueCodeIfMissing(password);

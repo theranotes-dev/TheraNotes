@@ -101,36 +101,3 @@ export interface Appointment {
   created_at: string;
   updated_at: string;
 }
-
-// --- 使用導覽系統相關介面 ---
-
-/**
- * 導覽步驟位置
- */
-export type TourPlacement = 'top' | 'bottom' | 'left' | 'right' | 'center';
-
-/**
- * 導覽步驟
- */
-export interface TourStep {
-  /** 步驟標題 */
-  title: string;
-  /** 步驟描述 */
-  description: string;
-  /** 要高亮的元素選擇器 */
-  selector: string;
-  /** 提示卡片相對於高亮元素的位置 */
-  placement: TourPlacement;
-  /** 可選：進入此步驟時執行的動作 */
-  action?: TourAction;
-  /** 可選：為高亮元素添加的類別 */
-  highlightClass?: string;
-}
-
-/** 導覽步驟可執行的動作 */
-export interface TourAction {
-  /** 動作類型 */
-  type: 'open-settings' | 'switch-settings-tab' | 'custom';
-  /** 動作參數 */
-  payload?: any;
-}

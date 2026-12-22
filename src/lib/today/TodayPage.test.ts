@@ -1,5 +1,4 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.fn();
@@ -9,7 +8,7 @@ vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) 
 
 import { takeRecordRequest } from '#lib/navigation.ts';
 import type { GeneralPreferences } from '#lib/preferences.svelte.ts';
-import { tourStore } from '#lib/stores/tourStore.ts';
+import { tour } from '#lib/tour/tour.svelte.ts';
 import { dismissAllToasts, toasts } from '#lib/ui/toast.svelte.ts';
 import type { Case } from '#lib/types.ts';
 import TodayPage from '../../routes/+page.svelte';
@@ -230,8 +229,8 @@ describe('今日頁', () => {
     await fireEvent.click(within(main).getByRole('button', { name: '新增個案' }));
     expect(goto).toHaveBeenLastCalledWith(expect.stringMatching(/\/cases\/new$/));
     await fireEvent.click(screen.getByRole('button', { name: '觀看導覽' }));
-    expect(get(tourStore).isOpen).toBe(true);
-    tourStore.skipTour();
+    expect(tour.open).toBe(true);
+    tour.open = false;
 
     expect(
       await screen.findByText('尚未備份。可於設定調整自動備份的頻率與位置。')

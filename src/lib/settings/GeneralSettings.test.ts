@@ -153,11 +153,11 @@ describe('設定：一般', () => {
   });
 
   it('開始導覽', async () => {
-    const { tourStore } = await import('#lib/stores/tourStore.ts');
-    const start = vi.spyOn(tourStore, 'startTour');
+    const { tour } = await import('#lib/tour/tour.svelte.ts');
     await renderReady();
     await fireEvent.click(screen.getByRole('button', { name: '開始導覽' }));
-    expect(start).toHaveBeenCalled();
+    expect(tour.open).toBe(true);
+    tour.open = false;
   });
 });
 

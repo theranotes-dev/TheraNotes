@@ -47,7 +47,7 @@
         </a>
       {/each}
     </nav>
-    <div class="panel settings-panel settings-panel-{section}">
+    <div class="panel">
       {#if section === 'general'}
         <GeneralSettings />
       {:else if section === 'appearance'}
