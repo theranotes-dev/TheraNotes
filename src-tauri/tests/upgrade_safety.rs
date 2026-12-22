@@ -55,7 +55,8 @@ fn v8_tndb(dir: &Path) -> (PathBuf, String) {
     let password = fixture_password();
     let db = dir.join("TheraNotes.db");
     std::fs::copy(fixture("encrypted_v8.db"), &db).unwrap();
-    let path = convert::upgrade_legacy(&db, &password).unwrap();
+    let path = db.with_extension("tndb");
+    convert::convert_legacy(&db, &path, &password).unwrap();
     std::fs::remove_file(&db).unwrap();
     (path, password)
 }
@@ -208,4 +209,193 @@ fn a_database_from_a_newer_version_is_refused_untouched() {
     assert_eq!(get_db_version(&conn).unwrap(), CURRENT_SCHEMA_VERSION + 1);
     assert_eq!(content_hash(&conn), before);
     assert_eq!(files_in(dir.path()), ["TheraNotes.tndb"]);
+}
+
+/// 在暫存資料夾準備一份 v1.6.x 的 .db
+fn v1_db(dir: &Path) -> (PathBuf, String) {
+    let original = dir.join("TheraNotes.db");
+    std::fs::copy(fixture("encrypted_v8.db"), &original).unwrap();
+    (original, fixture_password())
+}
+
+/// 以舊版的方式開啟 .db，把所有個案的備註改成 `remarks`
+fn write_in_old_version(original: &Path, password: &str, remarks: &str) {
+    let old = Connection::open(original).unwrap();
+    old.pragma_update(None, "key", password).unwrap();
+    old.execute("UPDATE cases SET remarks = ?1", [remarks])
+        .unwrap();
+}
+
+fn cases_without(conn: &Connection, remarks: &str) -> i64 {
+    conn.query_row(
+        "SELECT COUNT(*) FROM cases WHERE remarks IS NOT ?1",
+        [remarks],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_db_from_1_x_is_upgraded_completely_before_it_gets_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let (original, password) = v1_db(dir.path());
+    let original_bytes = std::fs::read(&original).unwrap();
+    let old = Connection::open(&original).unwrap();
+    old.pragma_update(None, "key", &password).unwrap();
+    let before = content_hash(&old);
+    drop(old);
+
+    // 改名之前：升級已全部完成，但開啟程式時使用的仍是原本的 .db
+    let staged = upgrade::staging_path(&original);
+    upgrade::build_staged(&original, &staged, &password, None).unwrap();
+    assert_eq!(
+        files_in(dir.path()),
+        ["TheraNotes.db", "TheraNotes.upgrading.tndb"]
+    );
+    assert_eq!(convert::locate(dir.path()), original);
+    let conn = tndb::open_existing(&staged, &password).unwrap();
+    assert_eq!(get_db_version(&conn).unwrap(), CURRENT_SCHEMA_VERSION);
+    drop(conn);
+
+    let path = upgrade::upgrade_legacy(&original, &password, None).unwrap();
+    assert_eq!(path, dir.path().join("TheraNotes.tndb"));
+    assert_eq!(files_in(dir.path()), ["TheraNotes.db", "TheraNotes.tndb"]);
+    assert_eq!(std::fs::read(&original).unwrap(), original_bytes);
+    assert_eq!(convert::locate(dir.path()), path);
+    let conn = tndb::open(&path, &password).unwrap();
+    assert_eq!(get_db_version(&conn).unwrap(), CURRENT_SCHEMA_VERSION);
+    assert_eq!(content_hash(&conn), before);
+}
+
+#[test]
+fn a_failed_upgrade_from_db_leaves_only_the_original_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (original, password) = v1_db(dir.path());
+    let original_bytes = std::fs::read(&original).unwrap();
+
+    let failure =
+        upgrade::upgrade_legacy(&original, &password, Some(CURRENT_SCHEMA_VERSION)).unwrap_err();
+    assert_eq!(failure.code(), upgrade::UPGRADE_FAILED);
+    assert_eq!(failure.kept(), Some(original.as_path()));
+    assert!(failure.detail().is_some());
+    assert_eq!(files_in(dir.path()), ["TheraNotes.db"]);
+    assert_eq!(std::fs::read(&original).unwrap(), original_bytes);
+
+    // 回到舊版改了資料，再升級時要包含這些變動
+    write_in_old_version(&original, &password, "失敗後於舊版新增");
+    let path = upgrade::upgrade_legacy(&original, &password, None).unwrap();
+    let conn = tndb::open(&path, &password).unwrap();
+    assert_eq!(cases_without(&conn, "失敗後於舊版新增"), 0);
+}
+
+#[test]
+fn files_left_by_an_interrupted_upgrade_are_never_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let (original, password) = v1_db(dir.path());
+    // 升級到一半被強制關閉：留下轉換過、還沒升級的檔案與日誌檔
+    let staged = upgrade::staging_path(&original);
+    convert::convert_legacy(&original, &staged, &password).unwrap();
+    for sidecar in convert::sidecars(&staged) {
+        std::fs::write(sidecar, b"leftover from an interrupted upgrade").unwrap();
+    }
+    assert_eq!(convert::locate(dir.path()), original);
+
+    write_in_old_version(&original, &password, "中斷後於舊版新增");
+    let path = upgrade::upgrade_legacy(&original, &password, None).unwrap();
+    assert_eq!(files_in(dir.path()), ["TheraNotes.db", "TheraNotes.tndb"]);
+    let conn = tndb::open(&path, &password).unwrap();
+    assert_eq!(get_db_version(&conn).unwrap(), CURRENT_SCHEMA_VERSION);
+    assert_eq!(cases_without(&conn, "中斷後於舊版新增"), 0);
+}
+
+#[test]
+fn a_journal_without_its_database_is_removed_before_the_new_file_takes_the_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let (original, password) = v1_db(dir.path());
+    // 以前的 .tndb 已被刪除，只留下日誌檔
+    let sidecars = convert::sidecars(&original.with_extension("tndb"));
+    for sidecar in &sidecars {
+        std::fs::write(sidecar, b"leftover").unwrap();
+    }
+    let path = upgrade::upgrade_legacy(&original, &password, None).unwrap();
+    assert!(sidecars.iter().all(|sidecar| !sidecar.exists()));
+    let conn = tndb::open_existing(&path, &password).unwrap();
+    assert_eq!(get_db_version(&conn).unwrap(), CURRENT_SCHEMA_VERSION);
+}
+
+#[test]
+fn unfinished_files_are_recognised_and_missing_files_are_not_created() {
+    let dir = tempfile::tempdir().unwrap();
+    let (original, password) = v1_db(dir.path());
+    assert!(upgrade::is_staging_file(&upgrade::staging_path(&original)));
+    assert!(!upgrade::is_staging_file(&original));
+    assert!(!upgrade::is_staging_file(&original.with_extension("tndb")));
+
+    let missing = dir.path().join("missing.tndb");
+    assert!(tndb::open_existing(&missing, &password).is_err());
+    assert!(!missing.exists());
+}
+
+#[test]
+fn a_leftover_that_cannot_be_removed_stops_the_upgrade() {
+    let dir = tempfile::tempdir().unwrap();
+    let (original, password) = v1_db(dir.path());
+    // 以資料夾模擬移除不了的檔案
+    std::fs::create_dir(upgrade::staging_path(&original)).unwrap();
+
+    let failure = upgrade::upgrade_legacy(&original, &password, None).unwrap_err();
+    assert_eq!(failure.code(), upgrade::UPGRADE_FAILED);
+    assert_eq!(failure.kept(), Some(original.as_path()));
+    assert_eq!(convert::locate(dir.path()), original);
+}
+
+#[test]
+fn an_upgraded_database_is_not_overwritten_by_the_old_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (original, password) = v1_db(dir.path());
+    let path = upgrade::upgrade_legacy(&original, &password, None).unwrap();
+    let conn = tndb::open(&path, &password).unwrap();
+    conn.execute("UPDATE cases SET remarks = '升級後的變動'", [])
+        .unwrap();
+    drop(conn);
+
+    // 舊檔還在；再次升級不可以拿舊檔蓋掉已經在用的新檔
+    assert_eq!(
+        upgrade::upgrade_legacy(&original, &password, None).unwrap(),
+        path
+    );
+    let conn = tndb::open(&path, &password).unwrap();
+    assert_eq!(cases_without(&conn, "升級後的變動"), 0);
+}
+
+#[test]
+fn a_wrong_password_stops_before_anything_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let (original, password) = v1_db(dir.path());
+    let wrong: String = password.chars().rev().collect();
+    let failure = upgrade::upgrade_legacy(&original, &wrong, None).unwrap_err();
+    assert_eq!(failure.code(), upgrade::WRONG_PASSWORD);
+    assert_eq!(files_in(dir.path()), ["TheraNotes.db"]);
+}
+
+#[test]
+fn failures_have_a_code_for_the_interface() {
+    use std::io::{Error, ErrorKind};
+    use theranotes_lib::migrations::MigrationError;
+
+    let full = UpgradeFailure::Backup(Error::from(ErrorKind::StorageFull));
+    assert_eq!(full.code(), upgrade::UPGRADE_DISK_FULL);
+    assert_eq!(full.kept(), None);
+    let denied = UpgradeFailure::Backup(Error::from(ErrorKind::PermissionDenied));
+    assert_eq!(denied.code(), upgrade::UPGRADE_FAILED);
+    let migration_full = UpgradeFailure::Migration {
+        error: MigrationError::DatabaseError(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
+            None,
+        )),
+        backup: None,
+    };
+    assert_eq!(migration_full.code(), upgrade::UPGRADE_DISK_FULL);
+    assert_eq!(UpgradeFailure::NewerThanApp.code(), upgrade::NEWER_THAN_APP);
+    assert_eq!(UpgradeFailure::NewerThanApp.detail(), None);
 }

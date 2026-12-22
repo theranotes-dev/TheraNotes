@@ -61,7 +61,13 @@
   let clearing = $state(false);
   let exporting = $state(false);
   let exportFailed = $state('');
-  type LegacyFolder = { path: string; count: number; syncDeletion: boolean };
+  type LegacyFolder = {
+    path: string;
+    count: number;
+    /** 檔案還在，但沒有移入資料庫的附件數 */
+    notMoved: number;
+    syncDeletion: boolean;
+  };
   let legacy = $state<LegacyFolder | null>(null);
 
   onMount(() => {
@@ -348,7 +354,12 @@
       <div class="cp-row wrap set-row">
         <div class="cp-col text">
           <span class="cp-mono path">{legacy.path}</span>
-          <span class="cp-cap">{plural('settings.backup.legacy.help', legacy.count)}</span>
+          <!-- 還有檔案沒移入時，資料夾裡的那幾個檔案仍是唯一的一份，不說整個資料夾都不再需要 -->
+          <span class="cp-cap">
+            {legacy.notMoved > 0
+              ? plural('legacyCleanup.notMoved', legacy.notMoved)
+              : plural('settings.backup.legacy.help', legacy.count)}
+          </span>
         </div>
         <Button onclick={() => (clearing = true)}>{t('settings.backup.legacy.clear')}</Button>
       </div>
@@ -376,6 +387,7 @@
     bind:open={clearing}
     path={legacy.path}
     count={legacy.count}
+    failed={legacy.notMoved}
     ondone={loadLegacy}
   />
 {/if}

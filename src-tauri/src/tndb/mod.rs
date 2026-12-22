@@ -23,12 +23,21 @@ use std::path::Path;
 
 /// 開啟 `.tndb`（不存在則建立）並套用密碼。密碼錯誤或檔案不是 `.tndb` 時回傳錯誤。
 pub fn open(path: &Path, password: &str) -> rusqlite::Result<Connection> {
-    vfs::register();
-    let conn = Connection::open_with_flags_and_vfs(
+    open_with_flags(
         path,
+        password,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
-        vfs::VFS_NAME,
-    )?;
+    )
+}
+
+/// 同 [`open`]，但檔案不存在時回傳錯誤，不建立新的。
+pub fn open_existing(path: &Path, password: &str) -> rusqlite::Result<Connection> {
+    open_with_flags(path, password, OpenFlags::SQLITE_OPEN_READ_WRITE)
+}
+
+fn open_with_flags(path: &Path, password: &str, flags: OpenFlags) -> rusqlite::Result<Connection> {
+    vfs::register();
+    let conn = Connection::open_with_flags_and_vfs(path, flags, vfs::VFS_NAME)?;
     conn.pragma_update(None, "key", password)?;
     // 實際讀一次才知道密碼對不對
     conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))?;

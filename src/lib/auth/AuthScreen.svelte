@@ -11,8 +11,8 @@
   import { invoke } from '@tauri-apps/api/core';
   import { onMount } from 'svelte';
   import RestoreDialog from '#lib/settings/RestoreDialog.svelte';
-  import UpgradeConfirmDialog from '#lib/components/UpgradeConfirmDialog.svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
+  import { withoutClosing } from '#lib/shell/closeGuard.ts';
   import { isAuthenticated } from '#lib/stores/authStore.ts';
   import Loader from '#lib/ui/Loader.svelte';
   import AuthLayout from './AuthLayout.svelte';
@@ -22,6 +22,7 @@
   import RecoverPasswordStep from './RecoverPasswordStep.svelte';
   import SaveRecoveryCode from './SaveRecoveryCode.svelte';
   import SetupWizard from './SetupWizard.svelte';
+  import UpgradeDialog from './UpgradeDialog.svelte';
   import {
     DB_FILE_NOT_FOUND,
     RECOVERY_CODE_INCORRECT,
@@ -30,6 +31,12 @@
     today,
     type RecoveryCodeInfo
   } from './recoveryCode.ts';
+  import {
+    DB_NEWER_THAN_APP,
+    isUpgradeFailure,
+    toUnlockFailure,
+    type UnlockFailure
+  } from './unlockFailure.ts';
 
   type DatabaseLocation = { path: string; exists: boolean; recoveryAvailable: boolean };
   type View =
@@ -43,9 +50,13 @@
   let busy = $state(false);
   let error = $state('');
 
-  // 等待使用者確認升級的那一次登入
-  let upgrade = $state<{ password: string; create: boolean } | null>(null);
-  let upgrading = $state(false);
+  // 需要升級的那一次登入：先詢問，確認後升級，沒有完成時可再試一次
+  let upgrade = $state<{
+    password: string;
+    create: boolean;
+    working: boolean;
+    failure: UnlockFailure | null;
+  } | null>(null);
 
   // 以還原碼重設密碼時，通過驗證的還原碼
   let recoveryCode = $state('');
@@ -107,35 +118,47 @@
     busy = true;
     error = '';
     try {
-      await invoke('unlock_database', {
-        password,
-        createIfNotExists: create,
-        confirmUpgrade
-      });
+      const work = () =>
+        invoke('unlock_database', { password, createIfNotExists: create, confirmUpgrade });
+      // 升級途中不接受關閉視窗
+      await (confirmUpgrade ? withoutClosing(work) : work());
     } catch (e) {
       busy = false;
-      const message = String(e);
-      if (message.includes(UPGRADE_CONFIRMATION_REQUIRED) && !confirmUpgrade) {
+      const failure = toUnlockFailure(e);
+      if (failure.code === UPGRADE_CONFIRMATION_REQUIRED && !confirmUpgrade) {
         // 密碼正確，但資料庫需要升級：先詢問
-        upgrade = { password, create };
-      } else if (message.includes(DB_FILE_NOT_FOUND)) {
+        upgrade = { password, create, working: false, failure: null };
+        return;
+      }
+      if (isUpgradeFailure(failure)) {
+        // 資料維持升級前的樣子，留在對話框說明
+        signInFailed = true;
+        console.error('升級資料庫失敗:', failure.detail);
+        upgrade = { password, create, working: false, failure };
+        return;
+      }
+      upgrade = null;
+      if (failure.code === DB_FILE_NOT_FOUND) {
         await showLogin();
-      } else if (message.includes(WRONG_PASSWORD)) {
+      } else if (failure.code === WRONG_PASSWORD) {
         signInFailed = true;
         error = t('auth.login.wrongPassword');
+      } else if (failure.code === DB_NEWER_THAN_APP) {
+        signInFailed = true;
+        error = t('auth.login.newerThanApp');
       } else {
         signInFailed = true;
-        console.error('解鎖資料庫失敗:', e);
-        error = t(failureKey, { detail: message });
+        console.error('解鎖資料庫失敗:', failure.detail);
+        error = t(failureKey, { detail: failure.detail ?? failure.code });
       }
       return;
     }
 
-    upgrade = null;
     const afterSetup = view === 'setup';
     await refreshLocation();
     const code = await issueCodeIfMissing(password);
     busy = false;
+    upgrade = null;
     if (code) {
       codeScreen = {
         info: { code, path: location.path, date: today(), kind: 'created' },
@@ -163,11 +186,9 @@
   }
 
   async function confirmUpgrade() {
-    if (!upgrade) return;
-    upgrading = true;
+    if (!upgrade || upgrade.working) return;
+    upgrade.working = true;
     await unlock(upgrade.password, { create: upgrade.create, confirmUpgrade: true });
-    upgrading = false;
-    upgrade = null;
   }
 
   async function verifyCode(code: string) {
@@ -287,11 +308,13 @@
   />
 {/if}
 
+<!-- 對話框移除的當下 upgrade 已是 null，所以用 ?. 讀取 -->
 {#if upgrade}
-  <UpgradeConfirmDialog
-    isUpgrading={upgrading}
-    onConfirm={confirmUpgrade}
-    onCancel={() => {
+  <UpgradeDialog
+    working={upgrade?.working ?? false}
+    failure={upgrade?.failure ?? null}
+    onconfirm={confirmUpgrade}
+    oncancel={() => {
       upgrade = null;
       busy = false;
     }}

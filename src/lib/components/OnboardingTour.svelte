@@ -187,7 +187,8 @@
 
   // 鍵盤導航
   function handleKeydown(event: KeyboardEvent) {
-    if (!isOpen) return;
+    // 上面有對話框時（例如升級後詢問舊附件），按鍵是給對話框的
+    if (!isOpen || document.querySelector('dialog[open]')) return;
 
     switch (event.key) {
       case 'ArrowRight':

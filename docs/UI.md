@@ -68,7 +68,17 @@ _English summary at the end._
 - 還原碼本體（複製、下載文字檔、列印、勾選已保存）是 `RecoveryCodePanel.svelte`，設定頁的修改密碼與重新產生還原碼對話框（`src/lib/settings/`）也用它。
 - 還原碼只在發放當下顯示一次，前端不保存。複製後由後端在 60 秒後清除剪貼簿（仍是還原碼時才清）；下載文字檔的預設位置由後端決定，會避開資料庫所在的資料夾。
 - 還沒有還原碼的資料庫（例如由 1.6.x 升級的）在登入後會先發放一組，保存後才進入程式。
-- 後端以代碼回報可預期的錯誤（`WRONG_PASSWORD`、`RECOVERY_CODE_INCORRECT`、`DB_FILE_NOT_FOUND`、`UPGRADE_CONFIRMATION_REQUIRED`），文字由前端依語言顯示。
+- 後端以代碼回報可預期的錯誤（`WRONG_PASSWORD`、`RECOVERY_CODE_INCORRECT`、`DB_FILE_NOT_FOUND`、`UPGRADE_CONFIRMATION_REQUIRED`），文字由前端依語言顯示。解鎖失敗時回傳 `{ code, kept, detail }`（`unlockFailure.ts`）。
+
+### 從舊版升級
+
+1. 密碼正確、資料庫需要升級時，`UpgradeDialog.svelte` 先詢問，確認後才升級。升級在背景執行，期間不能關閉視窗。
+2. 沒有完成時（`UPGRADE_FAILED`、`UPGRADE_DISK_FULL`）留在同一個對話框說明，並可再試一次。資料一律維持升級前的樣子：
+   - 1.x 的 `.db`：轉換與升級都在 `TheraNotes.upgrading.tndb` 進行，全部完成才改名成 `TheraNotes.tndb`。中途失敗、斷電或被強制關閉時，下次開啟的仍是原本的 `.db`，也仍可用舊版開啟。
+   - `.tndb`：結構在同一個交易裡退回，升級前的備份留在旁邊。
+3. 進入程式後，`src/lib/shell/LegacyAttachmentMove.svelte` 把 1.x 的附件移入資料庫（畫布 A52）。不到 0.3 秒就做完時不顯示進度。
+4. 移入後以 `LegacyCleanupDialog.svelte` 詢問舊檔案的去留（A51）。選「先保留」後不再詢問，程式與原檔不再有關聯；之後仍可在設定頁清除。
+5. 有檔案沒有移入（找不到或無法讀取）時一併說明。每次登入都會再試一次，但數量沒有變多就不再說。
 
 ## 樣式
 

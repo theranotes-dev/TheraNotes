@@ -4,11 +4,15 @@
 //! - 已經是 `.tndb` 的資料庫要升級結構時，先在同一個資料夾複製一份
 //!   `<檔名>.before-upgrade-v<舊版本>.tndb`，複製後逐位元組比對，確定無誤才開始。
 //! - 遷移本身在單一交易內進行（見 `migrations`），任何一步失敗都整體退回。
+//! - `.db` 的轉換與遷移都在另一個檔名（`TheraNotes.upgrading.tndb`）進行，全部完成才改名成
+//!   `TheraNotes.tndb`（見 [`upgrade_legacy`]）。無論在哪一步失敗、斷電或被強制關閉，下次開啟時
+//!   看到的都還是原本的 `.db`，使用者可以繼續用舊版，之後再升級時也會從最新的內容開始。
 use crate::migrations::{self, MigrationError, CURRENT_SCHEMA_VERSION};
-use crate::tndb::convert;
+use crate::restore;
+use crate::tndb::{convert, maintenance};
 use rusqlite::Connection;
-use std::fmt;
 use std::path::{Path, PathBuf};
+use std::{fmt, fs, io};
 
 /// 這個資料庫是否已有資料且結構比程式舊。回傳目前的版本；不需要升級時回傳 `None`。
 ///
@@ -42,12 +46,76 @@ pub enum UpgradeFailure {
     /// 資料庫是由較新版本的程式建立的。
     NewerThanApp,
     /// 無法建立升級前的備份，所以沒有開始升級。
-    Backup(std::io::Error),
+    Backup(io::Error),
     /// 升級途中失敗，已整體退回。`backup` 是升級前備份的位置（有做的話）。
     Migration {
         error: MigrationError,
         backup: Option<PathBuf>,
     },
+    /// v1.6.x 的 `.db` 沒有轉換成功。`original` 沒有更動。
+    Conversion {
+        error: convert::UpgradeError,
+        original: PathBuf,
+    },
+}
+
+/// 密碼不正確
+pub const WRONG_PASSWORD: &str = "WRONG_PASSWORD";
+/// 資料庫是由較新版本的程式建立的
+pub const NEWER_THAN_APP: &str = "DB_NEWER_THAN_APP";
+/// 磁碟空間不足，沒有升級
+pub const UPGRADE_DISK_FULL: &str = "UPGRADE_DISK_FULL";
+/// 其他原因沒有升級
+pub const UPGRADE_FAILED: &str = "UPGRADE_FAILED";
+
+/// 升級時讀寫檔案失敗的代碼
+fn io_failure_code(error: &io::Error) -> &'static str {
+    match error.kind() {
+        io::ErrorKind::StorageFull => UPGRADE_DISK_FULL,
+        _ => UPGRADE_FAILED,
+    }
+}
+
+impl UpgradeFailure {
+    /// 給前端對應文字用的代碼
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::NewerThanApp => NEWER_THAN_APP,
+            Self::Backup(error) => io_failure_code(error),
+            Self::Migration {
+                error: MigrationError::DatabaseError(rusqlite::Error::SqliteFailure(failure, _)),
+                ..
+            } if failure.code == rusqlite::ErrorCode::DiskFull => UPGRADE_DISK_FULL,
+            Self::Conversion {
+                error: convert::UpgradeError::WrongPasswordOrCorrupt,
+                ..
+            } => WRONG_PASSWORD,
+            Self::Conversion {
+                error: convert::UpgradeError::Io(error),
+                ..
+            } => io_failure_code(error),
+            Self::Migration { .. } | Self::Conversion { .. } => UPGRADE_FAILED,
+        }
+    }
+
+    /// 升級前的資料保留在哪裡（有另外保留的話）
+    pub fn kept(&self) -> Option<&Path> {
+        match self {
+            Self::Migration { backup, .. } => backup.as_deref(),
+            Self::Conversion { original, .. } => Some(original),
+            Self::NewerThanApp | Self::Backup(_) => None,
+        }
+    }
+
+    /// 系統回報的原因，供回報問題時使用
+    pub fn detail(&self) -> Option<String> {
+        match self {
+            Self::NewerThanApp => None,
+            Self::Backup(error) => Some(error.to_string()),
+            Self::Migration { error, .. } => Some(error.to_string()),
+            Self::Conversion { error, .. } => error.detail(),
+        }
+    }
 }
 
 impl fmt::Display for UpgradeFailure {
@@ -73,6 +141,7 @@ impl fmt::Display for UpgradeFailure {
                 }
                 write!(f, "（詳細資訊：{error}）")
             }
+            Self::Conversion { error, .. } => write!(f, "{error}"),
         }
     }
 }
@@ -112,4 +181,121 @@ pub fn migrate_with_backup(
         Ok(()) => Ok(backup),
         Err(error) => Err(UpgradeFailure::Migration { error, backup }),
     }
+}
+
+/// `.db` 升級期間使用的檔名。開啟程式時不會使用這個檔案（見 `convert::locate`），留著也沒有影響。
+pub fn staging_path(original: &Path) -> PathBuf {
+    original.with_extension("upgrading.tndb")
+}
+
+/// 是否為 [`staging_path`] 的檔案。下次升級時會被移除，所以不能讓使用者選來當資料庫。
+pub fn is_staging_file(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| {
+        name.to_string_lossy()
+            .to_lowercase()
+            .ends_with(".upgrading.tndb")
+    })
+}
+
+/// 移除上一次沒有完成的升級留下的檔案
+fn discard_staged(staged: &Path) -> io::Result<()> {
+    remove_files(
+        [staged.to_path_buf()]
+            .into_iter()
+            .chain(convert::sidecars(staged)),
+    )
+}
+
+/// 刪除檔案，不存在的略過
+fn remove_files(paths: impl IntoIterator<Item = PathBuf>) -> io::Result<()> {
+    for path in paths {
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// 把 v1.6.x 的 `.db` 升級成同資料夾、同檔名的 `.tndb`，包含升級到最新的結構，回傳新檔的路徑。
+///
+/// 轉換與升級都在 [`staging_path`] 進行，改名成 `.tndb` 是最後一步。`.tndb` 一旦存在，之後就只會
+/// 使用它；若讓沒升級完的檔案先佔用這個檔名，使用者回到舊版寫進 `.db` 的紀錄就會被略過。
+///
+/// `original` 從頭到尾沒有更動。旁邊已經有 `.tndb` 時視為升級過，直接回傳它。
+/// `fail_after` 只供測試模擬失敗，正式流程傳 `None`。
+pub fn upgrade_legacy(
+    original: &Path,
+    password: &str,
+    fail_after: Option<u32>,
+) -> Result<PathBuf, UpgradeFailure> {
+    let target = original.with_extension("tndb");
+    if target.exists() {
+        return Ok(target);
+    }
+    let staged = staging_path(original);
+    let result = build_staged(original, &staged, password, fail_after).and_then(|()| {
+        put_in_place(&staged, &target).map_err(|e| UpgradeFailure::Conversion {
+            error: convert::UpgradeError::Io(e),
+            original: original.to_path_buf(),
+        })
+    });
+    if let Err(failure) = result {
+        // 移除不了也沒有關係，下次升級前會再移除一次
+        if let Err(e) = discard_staged(&staged) {
+            eprintln!("無法移除未完成升級的檔案：{e}");
+        }
+        return Err(failure);
+    }
+    convert::sync_parent_dir(&target);
+    Ok(target)
+}
+
+/// 升級完成的檔案改名成 `target`
+fn put_in_place(staged: &Path, target: &Path) -> io::Result<()> {
+    // 升級的期間可能有別的 .tndb 出現（例如資料夾與另一台電腦同步），不能蓋掉它
+    if target.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("{} 已存在", target.display()),
+        ));
+    }
+    // 沒有對應資料庫的日誌檔是以前留下的，SQLite 會把它的內容寫進新的檔案
+    remove_files(convert::sidecars(target))?;
+    restore::replace(staged, target)
+}
+
+/// 把 `original` 轉換並升級到 `staged`，完成時檔案已關閉、內容已寫入磁碟。
+pub fn build_staged(
+    original: &Path,
+    staged: &Path,
+    password: &str,
+    fail_after: Option<u32>,
+) -> Result<(), UpgradeFailure> {
+    let conversion = |error| UpgradeFailure::Conversion {
+        error,
+        original: original.to_path_buf(),
+    };
+    // 舊的日誌檔若留著，SQLite 會把它的內容寫進新的檔案，所以一定要先移除
+    discard_staged(staged).map_err(|e| conversion(convert::UpgradeError::Io(e)))?;
+    convert::convert_legacy(original, staged, password).map_err(conversion)?;
+
+    let conn = crate::tndb::open_existing(staged, password)
+        .map_err(|e| conversion(convert::UpgradeError::Verify(e)))?;
+    // 切換為漸進式回收要重寫整個檔案，趁還沒開始使用時做。失敗不影響使用，之後登入時會再試
+    if let Err(e) = maintenance::ensure_incremental(&conn) {
+        eprintln!("設定漸進式回收失敗（不影響使用）: {e}");
+    }
+    migrate_with_backup(&conn, staged, false, fail_after).map_err(|failure| match failure {
+        UpgradeFailure::Migration { error, .. } => UpgradeFailure::Migration {
+            error,
+            backup: Some(original.to_path_buf()),
+        },
+        other => other,
+    })?;
+    // 要完全關閉、寫入都已完成才能改名
+    conn.close()
+        .map_err(|(_, e)| conversion(convert::UpgradeError::Database(e)))?;
+    convert::ensure_no_pending_writes(staged).map_err(|e| conversion(convert::UpgradeError::Io(e)))
 }

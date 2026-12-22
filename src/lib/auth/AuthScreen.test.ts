@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,6 +11,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
   save: vi.fn()
 }));
 
+import { isClosingHeld } from '#lib/shell/closeGuard.ts';
 import { isAuthenticated } from '#lib/stores/authStore.ts';
 import AuthScreen from './AuthScreen.svelte';
 
@@ -22,13 +23,17 @@ type Backend = {
   password: string;
   code: string;
   needsUpgrade: boolean;
+  /** 解鎖時依序丟出的錯誤（密碼正確、已確認升級之後） */
+  unlockFailures: { code: string; kept?: string | null; detail?: string | null }[];
 };
 
 let backend: Backend;
+const unlockError = (code: string) => ({ code, kept: null, detail: null });
 const NEW_CODE = 'NEWC-ODE2-3456-789A-BCDE-FGHJ';
 
 beforeEach(() => {
   isAuthenticated.set(false);
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
   backend = {
     firstRun: false,
     exists: true,
@@ -36,7 +41,8 @@ beforeEach(() => {
     hasCode: true,
     password: 'correct',
     code: 'K7QM-4XTR-9HWD-2BNF-6YJC-P3VA',
-    needsUpgrade: false
+    needsUpgrade: false,
+    unlockFailures: []
   };
   invoke.mockReset();
   invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {
@@ -50,9 +56,15 @@ beforeEach(() => {
           recoveryAvailable: backend.recoveryAvailable
         };
       case 'unlock_database':
-        if (!backend.exists && !args.createIfNotExists) throw 'DB_FILE_NOT_FOUND';
-        if (backend.exists && args.password !== backend.password) throw 'WRONG_PASSWORD';
-        if (backend.needsUpgrade && !args.confirmUpgrade) throw 'UPGRADE_CONFIRMATION_REQUIRED';
+        if (!backend.exists && !args.createIfNotExists) throw unlockError('DB_FILE_NOT_FOUND');
+        if (backend.exists && args.password !== backend.password)
+          throw unlockError('WRONG_PASSWORD');
+        if (backend.needsUpgrade && !args.confirmUpgrade)
+          throw unlockError('UPGRADE_CONFIRMATION_REQUIRED');
+        if (backend.unlockFailures.length) {
+          const failure = backend.unlockFailures.shift()!;
+          throw { kept: null, detail: null, ...failure };
+        }
         return null;
       case 'has_recovery_code':
         return backend.hasCode;
@@ -145,6 +157,90 @@ describe('登入', () => {
       'unlock_database',
       expect.objectContaining({ confirmUpgrade: true })
     );
+  });
+
+  async function startUpgrade() {
+    backend.needsUpgrade = true;
+    render(AuthScreen);
+    await typeInto('資料庫密碼', 'correct');
+    await fireEvent.click(screen.getByRole('button', { name: '解鎖資料庫' }));
+    await fireEvent.click(await screen.findByRole('button', { name: '升級並登入' }));
+  }
+
+  it('升級期間顯示進行中，不能關閉對話框也不能關閉視窗', async () => {
+    let finish = () => {};
+    const original = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {
+      if (command === 'unlock_database' && args.confirmUpgrade) {
+        await new Promise<void>((resolve) => (finish = resolve));
+      }
+      return original(command, args);
+    });
+    await startUpgrade();
+
+    const dialog = await screen.findByRole('dialog', { name: '正在升級資料庫' });
+    expect(dialog).toHaveTextContent('完成前請勿關閉 TheraNotes');
+    expect(within(dialog).queryByRole('button')).not.toBeInTheDocument();
+    expect(isClosingHeld()).toBe(true);
+
+    finish();
+    await waitFor(() => expect(get(isAuthenticated)).toBe(true));
+    expect(isClosingHeld()).toBe(false);
+  });
+
+  it('升級沒有完成時說明資料沒有變動與原本的資料庫位置，再試一次成功後登入', async () => {
+    backend.unlockFailures = [
+      { code: 'UPGRADE_FAILED', kept: '/data/TheraNotes.db', detail: '版本錯誤: x' }
+    ];
+    await startUpgrade();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('升級未完成');
+    expect(alert).toHaveTextContent('資料維持原狀，內容沒有變動。');
+    const dialog = screen.getByRole('dialog', { name: '升級資料庫' });
+    expect(dialog).toHaveTextContent('原本的資料庫 /data/TheraNotes.db');
+    expect(dialog).toHaveTextContent('仍可以舊版 TheraNotes 開啟');
+    expect(dialog).toHaveTextContent('版本錯誤: x');
+    expect(get(isAuthenticated)).toBe(false);
+
+    const again = screen.getByRole('button', { name: '再試一次' });
+    expect(again).toHaveFocus();
+    await fireEvent.click(again);
+    await waitFor(() => expect(get(isAuthenticated)).toBe(true));
+  });
+
+  it('磁碟空間不足時說明要清出空間；升級前的備份不說成可用舊版開啟', async () => {
+    backend.unlockFailures = [
+      { code: 'UPGRADE_DISK_FULL', kept: '/data/TheraNotes.before-upgrade-v20.tndb' }
+    ];
+    await startUpgrade();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('請清出空間後再試一次');
+    const dialog = screen.getByRole('dialog', { name: '升級資料庫' });
+    expect(dialog).toHaveTextContent('升級前的備份 /data/TheraNotes.before-upgrade-v20.tndb');
+    expect(dialog).not.toHaveTextContent('仍可以舊版');
+
+    // 取消後回到登入頁，可由備份還原
+    await fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '由備份還原' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '解鎖資料庫' })).toBeEnabled();
+  });
+
+  it('較新版本建立的資料庫說明要更新程式', async () => {
+    backend.unlockFailures = [{ code: 'DB_NEWER_THAN_APP' }];
+    render(AuthScreen);
+    await typeInto('資料庫密碼', 'correct');
+    await fireEvent.click(screen.getByRole('button', { name: '解鎖資料庫' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('請將 TheraNotes 更新至最新版本');
+  });
+
+  it('其他原因顯示系統回報的訊息', async () => {
+    backend.unlockFailures = [{ code: 'UNLOCK_FAILED', detail: 'disk I/O error' }];
+    render(AuthScreen);
+    await typeInto('資料庫密碼', 'correct');
+    await fireEvent.click(screen.getByRole('button', { name: '解鎖資料庫' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('無法開啟資料庫：disk I/O error');
   });
 });
 
