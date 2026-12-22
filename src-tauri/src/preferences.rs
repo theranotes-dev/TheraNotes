@@ -7,6 +7,11 @@
 //! 設定頁「一般」（`GeneralPreferences`）：
 //! - 開啟程式後先顯示哪一頁。
 //! - 今日頁的待補紀錄是否有「隱藏」按鈕，按下後隱藏幾小時或永久隱藏。
+//!
+//! 設定頁「外觀與語言」（`FormatPreferences`）：日期格式等。
+//!
+//! 設定頁「側欄」（`SidebarPreferences`）：區塊的順序與顯示、最近開啟的筆數、
+//! 個案名稱的顯示方式、是否顯示數字。
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -275,5 +280,155 @@ pub fn save_format(
     preferences: FormatPreferences,
 ) -> rusqlite::Result<FormatPreferences> {
     write_text(conn, DATE_FORMAT_KEY, preferences.date_format.as_str())?;
+    Ok(preferences)
+}
+
+// --- 設定頁「側欄」 ---
+
+pub const SIDEBAR_ORDER_KEY: &str = "sidebar.order";
+pub const SIDEBAR_HIDDEN_KEY: &str = "sidebar.hidden";
+pub const SIDEBAR_RECENT_COUNT_KEY: &str = "sidebar.recent_count";
+pub const SIDEBAR_NAMES_KEY: &str = "sidebar.names";
+pub const SIDEBAR_COUNTS_KEY: &str = "sidebar.show_counts";
+
+pub const DEFAULT_RECENT_COUNT: u32 = 5;
+pub const MIN_RECENT_COUNT: u32 = 1;
+/// 與 sidebar.rs 記下的最近開啟筆數相同
+pub const MAX_RECENT_COUNT: u32 = 8;
+/// 區塊清單最多存幾項（釘選、最近開啟與每個群組各一項）
+pub const SIDEBAR_BLOCKS_MAX: usize = 200;
+
+/// 側欄裡個案的名稱怎麼顯示
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SidebarNames {
+    /// 姓名（1.x 與 alpha 的寫法）
+    #[default]
+    Name,
+    /// 個案代號，旁人看不到姓名
+    Code,
+    /// 姓名與代號
+    Both,
+}
+
+impl SidebarNames {
+    fn as_str(self) -> &'static str {
+        match self {
+            SidebarNames::Name => "name",
+            SidebarNames::Code => "code",
+            SidebarNames::Both => "both",
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        match text.trim() {
+            "name" => Some(SidebarNames::Name),
+            "code" => Some(SidebarNames::Code),
+            "both" => Some(SidebarNames::Both),
+            _ => None,
+        }
+    }
+}
+
+/// 設定頁「側欄」。區塊以文字表示："pinned"（釘選）、"recent"（最近開啟）、"group:群組 id"。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarPreferences {
+    /// 區塊的上下順序；空的表示用預設順序（釘選、各群組、最近開啟）
+    pub order: Vec<String>,
+    /// 關閉、不顯示於側欄的區塊
+    pub hidden: Vec<String>,
+    /// 最近開啟顯示幾位
+    pub recent_count: u32,
+    pub names: SidebarNames,
+    /// 「今日」與「個案」旁是否顯示數字
+    pub show_counts: bool,
+}
+
+impl Default for SidebarPreferences {
+    fn default() -> Self {
+        Self {
+            order: Vec::new(),
+            hidden: Vec::new(),
+            recent_count: DEFAULT_RECENT_COUNT,
+            names: SidebarNames::default(),
+            show_counts: true,
+        }
+    }
+}
+
+fn is_sidebar_block(token: &str) -> bool {
+    match token {
+        "pinned" | "recent" => true,
+        _ => token
+            .strip_prefix("group:")
+            .and_then(|id| id.parse::<i64>().ok())
+            .is_some_and(|id| id > 0),
+    }
+}
+
+/// 只留下認得的區塊，去掉重複，最多 SIDEBAR_BLOCKS_MAX 項
+fn clean_blocks(tokens: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    tokens
+        .into_iter()
+        .filter(|token| is_sidebar_block(token) && seen.insert(token.clone()))
+        .take(SIDEBAR_BLOCKS_MAX)
+        .collect()
+}
+
+fn read_blocks(conn: &Connection, key: &str) -> Vec<String> {
+    read_text(conn, key)
+        .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+        .map(clean_blocks)
+        .unwrap_or_default()
+}
+
+fn write_blocks(conn: &Connection, key: &str, tokens: &[String]) -> rusqlite::Result<()> {
+    let text = serde_json::to_string(tokens).unwrap_or_else(|_| "[]".to_string());
+    write_text(conn, key, &text)
+}
+
+impl SidebarPreferences {
+    /// 整理成可以存的值：認不得的區塊拿掉，筆數收回範圍內
+    pub fn cleaned(self) -> Self {
+        Self {
+            order: clean_blocks(self.order),
+            hidden: clean_blocks(self.hidden),
+            recent_count: self.recent_count.clamp(MIN_RECENT_COUNT, MAX_RECENT_COUNT),
+            ..self
+        }
+    }
+}
+
+/// 讀取側欄的設定。沒有設定過或內容無法辨識的項目用預設值。
+pub fn load_sidebar(conn: &Connection) -> SidebarPreferences {
+    let defaults = SidebarPreferences::default();
+    SidebarPreferences {
+        order: read_blocks(conn, SIDEBAR_ORDER_KEY),
+        hidden: read_blocks(conn, SIDEBAR_HIDDEN_KEY),
+        recent_count: read_number(conn, SIDEBAR_RECENT_COUNT_KEY)
+            .map(|count| count.clamp(MIN_RECENT_COUNT, MAX_RECENT_COUNT))
+            .unwrap_or(defaults.recent_count),
+        names: read_text(conn, SIDEBAR_NAMES_KEY)
+            .and_then(|text| SidebarNames::parse(&text))
+            .unwrap_or(defaults.names),
+        show_counts: read_bool(conn, SIDEBAR_COUNTS_KEY).unwrap_or(defaults.show_counts),
+    }
+}
+
+/// 儲存側欄的設定並回傳實際存入的值
+pub fn save_sidebar(
+    conn: &Connection,
+    preferences: SidebarPreferences,
+) -> rusqlite::Result<SidebarPreferences> {
+    let preferences = preferences.cleaned();
+    let tx = conn.unchecked_transaction()?;
+    write_blocks(&tx, SIDEBAR_ORDER_KEY, &preferences.order)?;
+    write_blocks(&tx, SIDEBAR_HIDDEN_KEY, &preferences.hidden)?;
+    write_number(&tx, SIDEBAR_RECENT_COUNT_KEY, preferences.recent_count)?;
+    write_text(&tx, SIDEBAR_NAMES_KEY, preferences.names.as_str())?;
+    write_bool(&tx, SIDEBAR_COUNTS_KEY, preferences.show_counts)?;
+    tx.commit()?;
     Ok(preferences)
 }

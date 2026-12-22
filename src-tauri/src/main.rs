@@ -1365,6 +1365,27 @@ fn save_general_preferences(
     theranotes_lib::preferences::save_general(conn, preferences).map_err(|e| e.to_string())
 }
 
+/// 設定頁「側欄」：區塊的順序與顯示、最近開啟筆數、名稱顯示方式、數字
+#[tauri::command]
+fn get_sidebar_preferences(
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::preferences::SidebarPreferences, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    Ok(theranotes_lib::preferences::load_sidebar(conn))
+}
+
+/// 儲存後回傳實際存入的值（認不得的區塊會拿掉）
+#[tauri::command]
+fn save_sidebar_preferences(
+    preferences: theranotes_lib::preferences::SidebarPreferences,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::preferences::SidebarPreferences, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::preferences::save_sidebar(conn, preferences).map_err(|e| e.to_string())
+}
+
 /// 設定頁「外觀與語言」：日期格式
 #[tauri::command]
 fn get_format_preferences(
@@ -4273,6 +4294,8 @@ fn main() {
             save_general_preferences,
             get_format_preferences,
             save_format_preferences,
+            get_sidebar_preferences,
+            save_sidebar_preferences,
             set_interface_zoom,
             add_appointment,
             list_appointments_by_date_range,

@@ -1,12 +1,13 @@
 <!--
   側欄（畫布 A0、A1）。釘選、自訂群組與最近開啟在 SidebarGroups；語言切換與鎖定按鈕之後再加。
-  個案旁的數字是全部個案的數量。
+  個案旁的數字是全部個案的數量，設定頁「側欄」可關掉。
 -->
 <script lang="ts">
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import { activeNavItem, type NavItem } from '#lib/navigation.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
+  import { sidebarSettings } from './sidebarData.svelte.ts';
   import SidebarGroups from './SidebarGroups.svelte';
 
   type Props = {
@@ -38,7 +39,9 @@
       <circle cx="9" cy="8" r="3.5" />
       <path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6" />
     </svg>{t('nav.cases')}
-    {#if caseCount !== null}<span class="tn-badge">{caseCount}</span>{/if}
+    {#if caseCount !== null && sidebarSettings.showCounts}
+      <span class="tn-badge">{caseCount}</span>
+    {/if}
   </a>
   <a class="tn-nav" href={resolve('/calendar')} aria-current={current('calendar')}>
     <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
