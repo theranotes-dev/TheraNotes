@@ -10,7 +10,7 @@
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { resolve } from '$app/paths';
   import { errorText } from '#lib/errors.ts';
-  import { formatWeekday, toDate } from '#lib/i18n/format.ts';
+  import { formatMonth, formatWeekday, toDate } from '#lib/i18n/format.ts';
   import { plural, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import {
     editCase,
@@ -219,7 +219,7 @@
       return t('today.when.weekday', { weekday: formatWeekday(date), time: occurrence.time });
     }
     return t('today.when.date', {
-      month: date.getMonth() + 1,
+      month: formatMonth(date),
       day: date.getDate(),
       time: occurrence.time
     });
@@ -234,10 +234,10 @@
     if (schedule && location) parts.push(t('case.line.withLocation', { schedule, location }));
     else if (schedule || location) parts.push(schedule || location || '');
     parts.push(
-      sessions.length > 0 ? t('case.line.count', { count: sessions.length }) : t('case.line.none')
+      sessions.length > 0 ? plural('case.line.count', sessions.length) : t('case.line.none')
     );
     if (next) parts.push(t('case.line.next', { when: when(next) }));
-    return parts.join('　·　');
+    return parts.join(t('common.separator'));
   });
 
   // 設定的表單欄位關閉「附件」時沒有附件分頁

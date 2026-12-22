@@ -73,7 +73,7 @@ export function detailLine(item: Attachment): string {
     date ? formatYmd(date) : item.size === null ? '' : t('files.notImported')
   ]
     .filter(Boolean)
-    .join('　·　');
+    .join(t('common.separator'));
 }
 
 /** 附件屬於哪裡：「個案資料」或那次紀錄的標題 */
@@ -96,7 +96,7 @@ export function ownerLine(caseName: string, item: Attachment, sessions: Session[
     caseName,
     ownerLabel(item, sessions),
     item.size === null ? t('files.missing') : formatBytes(item.size)
-  ].join('　·　');
+  ].join(t('common.separator'));
 }
 
 /** 參照指向資料庫裡的附件；否則是 1.x 留下、尚未移入的檔案路徑 */

@@ -13,7 +13,7 @@
   import DateField from '#lib/ui/DateField.svelte';
   import { firstInvalidDate } from '#lib/ui/dateGrid.ts';
   import { createDraft, type Draft } from '#lib/drafts.ts';
-  import { formatWeekday, formatYmd } from '#lib/i18n/format.ts';
+  import { formatList, formatWeekday, formatWeekdayBrief, formatYmd } from '#lib/i18n/format.ts';
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import { goToCases, notifyCasesChanged, openCase } from '#lib/navigation.ts';
   import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
@@ -86,11 +86,13 @@
   );
 
   // 2024-01-01 是星期一，用來取得一到日的寫法；按鈕依每週起始日排列
-  const WEEKDAYS = weekdaysInOrder().map((day) => ({
-    day,
-    short: formatWeekday(new Date(2024, 0, day), 'narrow'),
-    long: formatWeekday(new Date(2024, 0, day), 'long')
-  }));
+  let weekdays = $derived(
+    weekdaysInOrder().map((day) => ({
+      day,
+      short: formatWeekdayBrief(new Date(2024, 0, day)),
+      long: formatWeekday(new Date(2024, 0, day), 'long')
+    }))
+  );
 
   function labelOf(field: string): string {
     const own: Record<string, MessageKey> = {
@@ -262,7 +264,10 @@
           try {
             form.text[slot] = await addAttachment(file, savedId);
           } catch (error) {
-            throw `${labelOf(slot)}：${attachmentErrorText(error)}`;
+            throw t('common.field', {
+              name: labelOf(slot),
+              value: attachmentErrorText(error)
+            });
           }
           pending[slot] = null;
         }
@@ -290,7 +295,7 @@
       if (failedUploads.length > 0) {
         showProblem(
           t('caseForm.uploadFailed'),
-          t('caseForm.uploadFailed.next', { list: failedUploads.join('、') })
+          t('caseForm.uploadFailed.next', { list: formatList(failedUploads) })
         );
       }
       void openCase(savedId);
@@ -336,7 +341,7 @@
   }
 
   function slotText(): string {
-    const day = WEEKDAYS.find((entry) => entry.day === form.recurr_day_of_week);
+    const day = weekdays.find((entry) => entry.day === form.recurr_day_of_week);
     return `${day?.long ?? ''} ${(form.text.recurr_start_time ?? '').slice(0, 5)}`.trim();
   }
 </script>
@@ -444,7 +449,7 @@
                     <div class="tn-field fit">
                       <span class="label" id="{fieldId}-label">{labelOf(field)}</span>
                       <div class="seg" role="group" aria-labelledby="{fieldId}-label">
-                        {#each WEEKDAYS as entry (entry.day)}
+                        {#each weekdays as entry (entry.day)}
                           <button
                             type="button"
                             aria-pressed={form.recurr_day_of_week === entry.day}
@@ -578,7 +583,7 @@
                 <div>
                   {t(original ? 'caseForm.conflict.edit' : 'caseForm.conflict.new', {
                     slot: slotText(),
-                    names: conflicts.map(conflictName).join('、')
+                    names: formatList(conflicts.map(conflictName))
                   })}
                 </div>
               </div>

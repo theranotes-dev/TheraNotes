@@ -326,7 +326,7 @@
             <span class="cp-col text">
               <span class="cp-row heading">
                 <span>
-                  {hit.caseName}{t('search.separator')}{#if hit.part === 'title'}{@render marked(
+                  {hit.caseName}{t('common.separator')}{#if hit.part === 'title'}{@render marked(
                       title
                     )}{:else}{title}{/if}
                 </span>

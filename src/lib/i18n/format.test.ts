@@ -6,9 +6,13 @@ import {
   formatBytes,
   formatDate,
   formatDateTime,
+  formatDayHeading,
+  formatList,
+  formatMonth,
   formatNumber,
   formatTime,
   formatWeekday,
+  formatWeekdayBrief,
   formatYmd,
   parseDateText,
   toDate
@@ -52,6 +56,20 @@ describe('日期與時間', () => {
     expect(formatDate('2026-12-21')).toBe('Dec 21, 2026');
     expect(formatTime(afternoon)).toBe('14:05');
     expect(formatWeekday('2026-12-21', 'long')).toBe('Monday');
+  });
+
+  it('月份、星期與並列項目依語言換寫法', () => {
+    expect(formatDayHeading('2026-12-21')).toBe('12 月 21 日　週一');
+    expect(formatMonth('2026-12-21')).toBe('12');
+    expect(formatWeekdayBrief('2026-12-22')).toBe('二');
+    expect(formatList(['甲', '乙'])).toBe('甲、乙');
+    setLocale('en');
+    expect(formatDayHeading('2026-12-21')).toBe('Mon, Dec 21');
+    expect(formatMonth('2026-12-21')).toBe('Dec');
+    expect(formatMonth('2026-12-21', 'long')).toBe('December');
+    // 單一字母分不出週二（Tue）與週四（Thu）
+    expect(formatWeekdayBrief('2026-12-22')).toBe('Tue');
+    expect(formatList(['A', 'B'])).toBe('A, B');
   });
 });
 

@@ -21,6 +21,7 @@
     getLocale,
     LOCALE_NAMES,
     LOCALES,
+    plural,
     setLocale,
     t,
     type MessageKey
@@ -95,7 +96,7 @@
 
   {#if toCheck > 0}
     <Alert
-      title={t('settings.appearance.weekStart.check', { count: toCheck })}
+      title={plural('settings.appearance.weekStart.check', toCheck)}
       onclose={() => (toCheck = 0)}
     >
       {t('settings.appearance.weekStart.checkBody')}

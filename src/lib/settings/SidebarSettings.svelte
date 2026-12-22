@@ -6,7 +6,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { errorText } from '#lib/errors.ts';
-  import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
+  import { plural, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import {
     moveTo,
     RECENT_COUNTS,
@@ -38,10 +38,10 @@
 
   function blockCaption(block: SidebarBlock): string {
     if (block.kind === 'pinned') {
-      return t('settings.sidebar.caseCount', { count: sidebar.pinned.length });
+      return plural('settings.sidebar.caseCount', sidebar.pinned.length);
     }
     if (block.kind === 'recent') return t('settings.sidebar.recentAuto');
-    return t('settings.sidebar.groupCaption', { count: block.group.members.length });
+    return plural('settings.sidebar.groupCaption', block.group.members.length);
   }
 
   async function save(changes: Partial<SidebarSettings>): Promise<boolean> {

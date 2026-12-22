@@ -1053,7 +1053,7 @@ mod tests {
             ("Status", "Active"),
             ("Risk level", "Low"),
             ("Gender", "Female"),
-            ("Fixed slot", "Every Sat 14:00"),
+            ("Regular time", "Every Sat 14:00"),
             ("Consents to audio recording", "Yes"),
         ] {
             assert!(fields.contains(&(name, value.to_string())), "{name}");

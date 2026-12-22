@@ -8,8 +8,15 @@
   import { resolve } from '$app/paths';
   import { valueText } from '#lib/case/values.ts';
   import { errorText } from '#lib/errors.ts';
-  import { t } from '#lib/i18n/index.svelte.ts';
-  import { formatDayHeading, formatTime, formatWeekday, toDate } from '#lib/i18n/format.ts';
+  import { plural, t } from '#lib/i18n/index.svelte.ts';
+  import {
+    formatDayHeading,
+    formatMonth,
+    formatTime,
+    formatWeekday,
+    formatWeekdayBrief,
+    toDate
+  } from '#lib/i18n/format.ts';
   import {
     goToCalendar,
     goToSettings,
@@ -176,7 +183,7 @@
 
   function monthDay(value: string): string {
     const date = toDate(value);
-    return date ? t('today.date', { month: date.getMonth() + 1, day: date.getDate() }) : value;
+    return date ? t('today.date', { month: formatMonth(date), day: date.getDate() }) : value;
   }
 
   /** 「今天 11:00」「昨天 18:40」「週四 19:00」（本週或接下來幾天）或「12 月 10 日 19:00」 */
@@ -195,15 +202,15 @@
     if (days >= -sinceWeekStart && days < 7) {
       return t('today.when.weekday', { weekday: formatWeekday(date), time });
     }
-    return t('today.when.date', { month: date.getMonth() + 1, day: date.getDate(), time });
+    return t('today.when.date', { month: formatMonth(date), day: date.getDate(), time });
   }
 
   function weekSummary(week: NonNullable<typeof model>['week']): string {
     const { total, leaves, moved } = week;
-    if (leaves && moved) return t('today.week.summary.both', { total, leaves, moved });
-    if (leaves) return t('today.week.summary.leaves', { total, leaves });
-    if (moved) return t('today.week.summary.moved', { total, moved });
-    return t('today.week.summary', { total });
+    if (leaves && moved) return plural('today.week.summary.both', total, { total, leaves, moved });
+    if (leaves) return plural('today.week.summary.leaves', total, { total, leaves });
+    if (moved) return plural('today.week.summary.moved', total, { total, moved });
+    return plural('today.week.summary', total, { total });
   }
 
   async function unhide(caseId: number, sessionDate: string) {
@@ -229,9 +236,14 @@
         hiddenUntil: until && toLocalStamp(until)
       });
       const sessionDate = model.date;
-      showToast(hideForever ? t('today.hiddenForever') : t('today.hidden', { hours: hideHours }), {
-        action: { label: t('common.undo'), run: () => unhide(slot.caseId, sessionDate) }
-      });
+      showToast(
+        hideForever
+          ? t('today.hiddenForever')
+          : plural('today.hidden', hideHours, { hours: hideHours }),
+        {
+          action: { label: t('common.undo'), run: () => unhide(slot.caseId, sessionDate) }
+        }
+      );
       await load();
     } catch (error) {
       console.error('隱藏待補紀錄失敗:', error);
@@ -286,7 +298,7 @@
         <span class="sp"></span>
         {#if model && model.slots.length > 0}
           <span class="cap">
-            {t('today.summary', { count: model.slots.length, done: model.doneCount })}
+            {plural('today.summary', model.slots.length, { done: model.doneCount })}
           </span>
         {/if}
       </div>
@@ -456,7 +468,9 @@
                       variant="ghost"
                       title={generalPreferences.hideForever
                         ? t('today.slot.hide.titleForever')
-                        : t('today.slot.hide.title', { hours: generalPreferences.hideHours })}
+                        : plural('today.slot.hide.title', generalPreferences.hideHours, {
+                            hours: generalPreferences.hideHours
+                          })}
                       onclick={() => hide(slot)}
                     >
                       {t('today.slot.hide')}
@@ -535,7 +549,7 @@
             <div class="days cap" aria-hidden="true">
               {#each weekDays as day, i (i)}
                 <span class:today={i === model.week.todayIndex}>
-                  {formatWeekday(day, 'narrow')}
+                  {formatWeekdayBrief(day)}
                 </span>
               {/each}
             </div>
