@@ -5,6 +5,8 @@ import {
   emptyForm,
   fromCase,
   genderOptions,
+  nextSlotDates,
+  nextTurn,
   parseDraft,
   serialize,
   slotConflicts,
@@ -148,6 +150,73 @@ describe('草稿', () => {
     const base = emptyForm('2026-12-21');
     expect(parseDraft('不是 JSON', base)).toBeNull();
     expect(parseDraft('{"clientId":"1"}', base)).toBeNull();
+  });
+});
+
+describe('隔週', () => {
+  // 2026-12-22 是週二
+  const now = new Date(2026, 11, 22, 10);
+
+  it('可選的起點是今天起最近兩次的那個星期幾，今天也算', () => {
+    expect(nextSlotDates(2, now)).toEqual(['2026-12-22', '2026-12-29']);
+    expect(nextSlotDates(7, now)).toEqual(['2026-12-27', '2027-01-03']);
+  });
+
+  it('還沒選過時是最近的那一天；存入頻率與起算日', () => {
+    const form = emptyForm('2026-12-22');
+    form.recurr_day_of_week = 4;
+    expect(toAddArgs(form, now)).toMatchObject({ recurrIntervalWeeks: 1, recurrAnchorDate: null });
+    form.recurr_interval_weeks = 2;
+    expect(toAddArgs(form, now)).toMatchObject({
+      recurrIntervalWeeks: 2,
+      recurrAnchorDate: '2026-12-24'
+    });
+    form.recurr_anchor_date = '2026-12-31';
+    expect(toAddArgs(form, now)).toMatchObject({ recurrAnchorDate: '2026-12-31' });
+  });
+
+  it('開啟舊的隔週個案時，依起算日推算下一次；改了星期幾仍是同一週', () => {
+    const item = makeCase({ recurr_interval_weeks: 2, recurr_anchor_date: '2026-12-05' });
+    const form = fromCase(item);
+    expect(nextTurn(form, now)).toBe('2027-01-02');
+    form.recurr_day_of_week = 4;
+    expect(nextTurn(form, now)).toBe('2026-12-31');
+    expect(toCase(form, item, now)).toMatchObject({
+      recurr_interval_weeks: 2,
+      recurr_anchor_date: '2026-12-31'
+    });
+  });
+
+  it('取消星期幾後不留下隔週；改回每週時清掉起算日', () => {
+    const item = makeCase({ recurr_interval_weeks: 2, recurr_anchor_date: '2026-12-05' });
+    const form = fromCase(item);
+    form.recurr_day_of_week = null;
+    expect(toCase(form, item, now)).toMatchObject({
+      recurr_interval_weeks: 1,
+      recurr_anchor_date: null
+    });
+    const weekly = { ...fromCase(item), recurr_interval_weeks: 1 };
+    expect(toCase(weekly, item, now).recurr_anchor_date).toBeNull();
+  });
+
+  it('較早的草稿沒有這兩項時，沿用原本的值', () => {
+    const base = fromCase(makeCase({ recurr_interval_weeks: 2, recurr_anchor_date: '2026-12-05' }));
+    const saved = JSON.parse(serialize(base));
+    delete saved.recurr_interval_weeks;
+    delete saved.recurr_anchor_date;
+    expect(parseDraft(JSON.stringify(saved), base)).toEqual(base);
+  });
+
+  it('兩位都是隔週而且錯開時不算重疊', () => {
+    const other = makeCase({ id: 2, recurr_interval_weeks: 2, recurr_anchor_date: '2026-12-26' });
+    const form = emptyForm('2026-12-22');
+    form.recurr_day_of_week = 6;
+    form.text.recurr_start_time = '10:00';
+    expect(slotConflicts(form, [other], 50, undefined, now)).toHaveLength(1);
+    form.recurr_interval_weeks = 2;
+    expect(slotConflicts(form, [other], 50, undefined, now)).toHaveLength(1);
+    form.recurr_anchor_date = '2027-01-02';
+    expect(slotConflicts(form, [other], 50, undefined, now)).toEqual([]);
   });
 });
 

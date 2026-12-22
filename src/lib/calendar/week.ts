@@ -8,6 +8,7 @@ import type { Appointment, Case } from '#lib/types.ts';
 import {
   addDays,
   DEFAULT_DURATION,
+  fixedSlotDate,
   hasFixedSlot,
   isActiveCase,
   minutesOfDay,
@@ -15,8 +16,7 @@ import {
   parseYmd,
   planWeek,
   toYmd,
-  weekAdjustments,
-  weekdayDate
+  weekAdjustments
 } from '#lib/today/schedule.ts';
 
 /** 時間格線預設從 08:00 到 24:00（最後一列是 23:00）。有更早或更晚的行程時會往外延伸 */
@@ -244,7 +244,9 @@ export function buildWeek(input: {
   for (const occurrence of plan.occurrences) {
     const item = byId.get(occurrence.caseId);
     if (!item) continue;
-    const slot = hasFixedSlot(item);
+    // 隔週沒輪到的那一週，另外排定的晤談與時間不固定的個案相同
+    const slotDate = fixedSlotDate(item, firstDay);
+    const slot = slotDate !== null;
     const adjusted = adjustmentOf.has(item.id);
     const kind: SessionKind = !slot ? 'flexible' : occurrence.moved ? 'moved' : 'fixed';
     blocks.push({
@@ -261,9 +263,9 @@ export function buildWeek(input: {
       adjusted,
       next: false
     });
-    if (slot && adjusted) {
+    if (slotDate !== null && adjusted) {
       const original = {
-        date: toYmd(weekdayDate(item.recurr_day_of_week ?? 1, firstDay)),
+        date: slotDate,
         time: normalizeTime(item.recurr_start_time ?? '')
       };
       const to = { date: occurrence.date, time: occurrence.time, duration: occurrence.duration };
@@ -282,6 +284,7 @@ export function buildWeek(input: {
     const adjustment = adjustmentOf.get(item.id);
     if (!isActiveCase(item) || adjustment?.status !== 'cancelled') continue;
     if (minutesOfDay(adjustment.appointment_time) === null) continue;
+    if (hasFixedSlot(item) && fixedSlotDate(item, firstDay) === null) continue;
     const slot = {
       date: adjustment.appointment_date,
       time: normalizeTime(adjustment.appointment_time)

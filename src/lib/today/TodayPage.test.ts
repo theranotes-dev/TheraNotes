@@ -165,7 +165,7 @@ describe('今日頁', () => {
     expect(screen.getByText('已備份，今天 08:02')).toBeInTheDocument();
     expect(invoke).toHaveBeenCalledWith('today_data', {
       from: '2026-11-30',
-      to: '2027-01-03',
+      to: '2027-01-17',
       today: '2026-12-19'
     });
   });
@@ -288,7 +288,7 @@ describe('今日頁', () => {
     expect(await screen.findByText('1 筆')).toBeInTheDocument();
     expect(invoke).toHaveBeenCalledWith('today_data', {
       from: '2026-12-14',
-      to: '2027-01-03',
+      to: '2027-01-17',
       today: '2026-12-19'
     });
   });

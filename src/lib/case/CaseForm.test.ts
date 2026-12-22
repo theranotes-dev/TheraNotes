@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.fn();
@@ -122,6 +122,31 @@ describe('新增個案', () => {
     expect(
       await screen.findByText('星期六 14:30 已有固定時段（測試甲）。仍可建立。')
     ).toBeInTheDocument();
+  });
+
+  it('選了星期幾才出現頻率；隔週時選下次晤談的日期', async () => {
+    render(CaseForm);
+    await screen.findByLabelText(/個案代號/);
+    expect(screen.queryByRole('group', { name: '頻率' })).not.toBeInTheDocument();
+    await fireEvent.input(screen.getByLabelText(/^姓名\s*\*$/), { target: { value: '測試乙' } });
+    await fireEvent.click(screen.getByRole('button', { name: '星期六' }));
+    expect(screen.getByRole('button', { name: '每週' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('group', { name: '下次晤談' })).not.toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('button', { name: '隔週' }));
+    const dates = within(screen.getByRole('group', { name: '下次晤談' })).getAllByRole('button');
+    expect(dates).toHaveLength(2);
+    expect(dates[0]).toHaveAttribute('aria-pressed', 'true');
+    await fireEvent.click(dates[1]);
+    expect(dates[1]).toHaveAttribute('aria-pressed', 'true');
+    expect(dates[0]).toHaveAttribute('aria-pressed', 'false');
+
+    await fireEvent.click(screen.getByRole('button', { name: '建立個案' }));
+    await waitFor(() => expect(calls('add_case')).toHaveLength(1));
+    expect(calls('add_case')[0][1]).toMatchObject({
+      recurrIntervalWeeks: 2,
+      recurrAnchorDate: dates[1].textContent?.trim()
+    });
   });
 
   it('只顯示啟用的欄位', async () => {

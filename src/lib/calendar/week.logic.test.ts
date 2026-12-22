@@ -88,6 +88,52 @@ function sessions(model: ReturnType<typeof buildWeek>): SessionBlock[] {
 
 const tuesday = makeCase(1, { recurr_day_of_week: 2, recurr_start_time: '13:00' });
 
+describe('隔週的固定時段', () => {
+  const fortnightly = makeCase(3, {
+    recurr_day_of_week: 2,
+    recurr_start_time: '13:00',
+    recurr_interval_weeks: 2,
+    recurr_anchor_date: '2026-12-15'
+  });
+  const week = (firstDay: Date, appointments: Appointment[] = []) =>
+    buildWeek({
+      cases: [fortnightly],
+      appointments,
+      events: [],
+      firstDay,
+      now: SATURDAY_NOON
+    });
+  const thisMonday = new Date(2026, 11, 14);
+  const nextMonday = new Date(2026, 11, 21);
+
+  it('只出現在輪到的那一週，也不列入時間不固定的個案', () => {
+    expect(week(thisMonday).days.flat()).toMatchObject([{ caseId: 3, date: '2026-12-15' }]);
+    expect(week(nextMonday).days.flat()).toEqual([]);
+    expect(week(nextMonday).flexible).toEqual([]);
+  });
+
+  it('沒輪到的那一週：留下的請假不顯示，另外排定的可以取消', () => {
+    const leave = makeAppointment({
+      case_id: 3,
+      appointment_date: '2026-12-22',
+      status: 'cancelled',
+      is_from_recurring: true
+    });
+    expect(week(nextMonday, [leave]).days.flat()).toEqual([]);
+    const extra = makeAppointment({
+      case_id: 3,
+      appointment_date: '2026-12-24',
+      appointment_time: '15:00',
+      status: 'scheduled',
+      is_from_recurring: true,
+      notes: '調整時間：從週2 13:00 調整至週4 15:00'
+    });
+    const model = week(nextMonday, [extra]);
+    expect(model.days.flat()).toMatchObject([{ date: '2026-12-24', hasSlot: false }]);
+    expect(model.adjustments).toEqual([]);
+  });
+});
+
 describe('每週從週日開始', () => {
   // 2026-12-13 是週日，那一週到 12-19（週六）
   const SUNDAY = new Date(2026, 11, 13);
