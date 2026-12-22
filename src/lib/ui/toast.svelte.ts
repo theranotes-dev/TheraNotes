@@ -50,20 +50,23 @@ export function dismissToast(id: number) {
   if (index !== -1) toasts.splice(index, 1);
 }
 
-/** 失敗訊息：標題說結果，內文說下一步 */
-export type Problem = { id: number; title: string; body?: string };
+/** 失敗訊息：標題說結果，內文說下一步。key 用來辨認同一種失敗，不隨語言改變 */
+export type Problem = { id: number; key: string; title: string; body?: string };
 
 export const problems = $state<Problem[]>([]);
 
-/** 顯示失敗訊息，留到使用者關閉。標題相同的只留最新的一則。 */
-export function showProblem(title: string, body?: string) {
-  dismissProblem(title);
-  problems.push({ id: nextId++, title, body });
+/**
+ * 顯示失敗訊息，留到使用者關閉。同一種只留最新的一則。
+ * 之後要由程式收起的，傳入 key（用標題的字串鍵），切換語言後才找得到。
+ */
+export function showProblem(title: string, body?: string, key: string = title) {
+  dismissProblem(key);
+  problems.push({ id: nextId++, key, title, body });
 }
 
-/** 收起標題相同的失敗訊息：使用者按關閉，或再做一次同樣的操作時 */
-export function dismissProblem(title: string) {
-  const index = problems.findIndex((problem) => problem.title === title);
+/** 收起同一種失敗訊息：使用者按關閉，或再做一次同樣的操作時 */
+export function dismissProblem(key: string) {
+  const index = problems.findIndex((problem) => problem.key === key);
   if (index !== -1) problems.splice(index, 1);
 }
 

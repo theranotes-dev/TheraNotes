@@ -13,7 +13,7 @@
   import './case.css';
   import Notice from '#lib/auth/Notice.svelte';
   import { formatYmd } from '#lib/i18n/format.ts';
-  import { plural, t } from '#lib/i18n/index.svelte.ts';
+  import { getLocale, plural, t } from '#lib/i18n/index.svelte.ts';
   import { withoutClosing } from '#lib/shell/closeGuard.ts';
   import type { Case, Session } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
@@ -119,7 +119,9 @@
       include_case_info: includeCase,
       include_private_notes: includePrivate,
       // 隱藏的欄位也有資料，刪除個案後就找不回來
-      include_hidden_fields: beforeDelete
+      include_hidden_fields: beforeDelete,
+      // 檔案裡固定的文字用目前的介面語言，寫的內容不翻譯
+      locale: getLocale()
     };
     const chosenFormat = format;
     try {

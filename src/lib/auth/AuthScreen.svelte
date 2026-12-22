@@ -10,6 +10,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { onDestroy, onMount } from 'svelte';
+  import { errorText } from '#lib/errors.ts';
   import RestoreDialog from '#lib/settings/RestoreDialog.svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { withoutClosing } from '#lib/shell/closeGuard.ts';
@@ -56,7 +57,9 @@
   let firstRun = $state(false);
 
   let busy = $state(false);
-  let error = $state('');
+  /** 目前的錯誤說明；存成函式，切換語言時文字跟著換 */
+  let problem = $state.raw<(() => string) | null>(null);
+  let error = $derived(problem?.() ?? '');
 
   // 需要升級的那一次登入：先詢問，確認後升級，沒有完成時可再試一次
   let upgrade = $state<{
@@ -114,7 +117,7 @@
 
   /** 回到登入頁；資料庫檔案不在時改顯示「找不到資料庫」 */
   async function showLogin() {
-    error = '';
+    problem = null;
     busy = false;
     recoveryCode = '';
     await refreshLocation();
@@ -124,13 +127,13 @@
   async function openFallback() {
     if (!location.fallback || busy) return;
     busy = true;
-    error = '';
+    problem = null;
     try {
       await invoke('set_existing_db_path', { dbFilePath: location.fallback.path });
       await showLogin();
     } catch (e) {
       console.error('變更資料庫位置失敗:', e);
-      error = t('openFile.failed.next');
+      problem = () => t('openFile.failed.next');
       busy = false;
     }
   }
@@ -149,7 +152,7 @@
   ) {
     const { create = false, confirmUpgrade = false, failureKey = 'auth.login.failed' } = options;
     busy = true;
-    error = '';
+    problem = null;
     try {
       const work = () =>
         invoke('unlock_database', { password, createIfNotExists: create, confirmUpgrade });
@@ -175,14 +178,14 @@
         await showLogin();
       } else if (failure.code === WRONG_PASSWORD) {
         signInFailed = true;
-        error = t('auth.login.wrongPassword');
+        problem = () => t('auth.login.wrongPassword');
       } else if (failure.code === DB_NEWER_THAN_APP) {
         signInFailed = true;
-        error = t('auth.login.newerThanApp');
+        problem = () => t('auth.login.newerThanApp');
       } else {
         signInFailed = true;
         console.error('解鎖資料庫失敗:', failure.detail);
-        error = t(failureKey, { detail: failure.detail ?? failure.code });
+        problem = () => t(failureKey, { detail: errorText(failure.detail ?? failure.code) });
       }
       return;
     }
@@ -228,7 +231,7 @@
 
   async function verifyCode(code: string) {
     busy = true;
-    error = '';
+    problem = null;
     try {
       await invoke('verify_recovery_code', { code });
       recoveryCode = code;
@@ -238,10 +241,10 @@
       if (message.includes(DB_FILE_NOT_FOUND)) {
         await showLogin();
       } else if (message.includes(RECOVERY_CODE_INCORRECT)) {
-        error = t('recover.code.wrong');
+        problem = () => t('recover.code.wrong');
       } else {
         console.error('驗證還原碼失敗:', e);
-        error = t('recover.code.failed', { detail: message });
+        problem = () => t('recover.code.failed', { detail: errorText(e) });
       }
     } finally {
       busy = false;
@@ -250,7 +253,7 @@
 
   async function resetPassword(newPassword: string) {
     busy = true;
-    error = '';
+    problem = null;
     try {
       const code = await invoke<string>('reset_password_with_recovery_code', {
         code: recoveryCode,
@@ -274,10 +277,10 @@
       if (message.includes(RECOVERY_CODE_INCORRECT)) {
         // 驗證後檔案被換掉之類的少見情況：回到步驟 1 重新輸入
         view = 'recoverCode';
-        error = t('recover.code.wrong');
+        problem = () => t('recover.code.wrong');
       } else {
         console.error('重設密碼失敗:', e);
-        error = t('recover.password.failed', { detail: message });
+        problem = () => t('recover.password.failed', { detail: errorText(e) });
       }
     } finally {
       busy = false;
@@ -285,7 +288,7 @@
   }
 
   function go(next: View) {
-    error = '';
+    problem = null;
     busy = false;
     view = next;
   }

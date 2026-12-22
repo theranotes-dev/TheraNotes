@@ -178,11 +178,15 @@
   }
 
   async function saveOrder(ids: number[]) {
-    dismissProblem(t('sidebar.group.orderFailed'));
+    dismissProblem('sidebar.group.orderFailed');
     try {
       await reorderGroups(ids);
     } catch (error) {
-      showProblem(t('sidebar.group.orderFailed'), t('sidebar.group.orderFailed.next'));
+      showProblem(
+        t('sidebar.group.orderFailed'),
+        t('sidebar.group.orderFailed.next'),
+        'sidebar.group.orderFailed'
+      );
       console.error('調整群組順序失敗:', error);
     }
   }

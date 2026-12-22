@@ -7,8 +7,10 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), ask: vi.fn() }));
 const goto = vi.fn();
 vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) }));
 
+import { open } from '@tauri-apps/plugin-dialog';
 import type { Case } from '#lib/types.ts';
-import { toasts } from '#lib/ui/toast.svelte.ts';
+import { setLocale } from '#lib/i18n/index.svelte.ts';
+import { problems, toasts } from '#lib/ui/toast.svelte.ts';
 import CaseForm from './CaseForm.svelte';
 
 let cases: Case[];
@@ -42,6 +44,7 @@ beforeEach(() => {
   visibility = {};
   drafts = new Map();
   toasts.length = 0;
+  problems.length = 0;
   invoke.mockReset();
   goto.mockReset();
   invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {
@@ -69,6 +72,23 @@ beforeEach(() => {
     }
   });
 });
+
+/** 後端拒絕加入附件 */
+function rejectAttachments(code: string) {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const respond = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+    if (command === 'add_attachment_file') throw code;
+    return respond(command, args);
+  });
+}
+
+async function chooseGenogram() {
+  vi.mocked(open).mockResolvedValue('/tmp/genogram.png' as never);
+  const field = await screen.findByRole('group', { name: '家庭圖' });
+  await fireEvent.click(within(field).getByRole('button', { name: '選擇檔案' }));
+  await screen.findByText('genogram.png');
+}
 
 describe('新增個案', () => {
   it('帶入建議的個案代號與預設值，性別預設未填', async () => {
@@ -112,6 +132,27 @@ describe('新增個案', () => {
     await waitFor(() => expect(String(goto.mock.calls.at(-1)?.[0])).toMatch(/\/cases\/7$/));
     expect(drafts.size).toBe(0);
     expect(toasts.at(-1)?.message).toBe('已建立個案');
+  });
+
+  it('個案已建立但附件加入不了時，說明的括號依介面語言', async () => {
+    rejectAttachments('ATTACHMENT_TYPE');
+    setLocale('en');
+    try {
+      render(CaseForm);
+      await fireEvent.input(await screen.findByLabelText(/^Name\s*\*$/), {
+        target: { value: 'Test B' }
+      });
+      const field = screen.getByRole('group', { name: 'Genogram' });
+      vi.mocked(open).mockResolvedValue('/tmp/genogram.png' as never);
+      await fireEvent.click(within(field).getByRole('button', { name: 'Choose file' }));
+      await screen.findByText('genogram.png');
+      await fireEvent.click(screen.getByRole('button', { name: 'Create client' }));
+      await waitFor(() => expect(problems).toHaveLength(1));
+      expect(problems[0].body).toMatch(/^Genogram \(This file type/);
+      expect(problems[0].body).not.toMatch(/[（）]/);
+    } finally {
+      setLocale('zh-TW');
+    }
   });
 
   it('固定時段與其他個案重疊時提醒，仍可建立', async () => {
@@ -206,6 +247,22 @@ describe('編輯個案', () => {
     });
     await waitFor(() => expect(String(goto.mock.calls.at(-1)?.[0])).toMatch(/\/cases\/1$/));
     expect(toasts.at(-1)?.message).toBe('已儲存變更');
+  });
+
+  it('附件加入不了時說明是哪一個欄位與原因，留在表單，不送出其他變更', async () => {
+    rejectAttachments('ATTACHMENT_TOO_LARGE');
+    render(CaseForm, { caseId: 1 });
+    await screen.findByLabelText(/^姓名\s*\*$/);
+    await chooseGenogram();
+    await fireEvent.click(screen.getByRole('button', { name: '儲存變更' }));
+
+    const alert = await screen.findByText(/^家庭圖：/);
+    expect(alert).toHaveTextContent('上限');
+    expect(screen.queryByText(/發生未預期的問題/)).not.toBeInTheDocument();
+    expect(calls('update_case')).toHaveLength(0);
+    expect(goto).not.toHaveBeenCalled();
+    // 可以再儲存一次
+    expect(screen.getByRole('button', { name: '儲存變更' })).toBeEnabled();
   });
 
   it('自己的個案代號不算重複', async () => {

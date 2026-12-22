@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
+  import { errorText } from '#lib/errors.ts';
   import { plural, t } from '#lib/i18n/index.svelte.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -56,7 +57,7 @@
     } catch (error) {
       // 不印出內容：可能含有檔名，而檔名可能含有個案姓名
       console.error('清除舊版附件失敗');
-      failure = String(error);
+      failure = errorText(error);
     } finally {
       busy = false;
     }

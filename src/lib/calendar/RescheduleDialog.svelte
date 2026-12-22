@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import { t } from '#lib/i18n/index.svelte.ts';
-  import { formatWeekday } from '#lib/i18n/format.ts';
+  import { formatList, formatWeekday, formatWeekdayBrief } from '#lib/i18n/format.ts';
   import {
     hasFixedSlot,
     minutesOfDay,
@@ -50,11 +50,13 @@
   }: Props = $props();
 
   // 2024-01-01 是星期一，用來取得一到日的寫法；按鈕依每週起始日排列
-  const WEEKDAYS = weekdaysInOrder().map((day) => ({
-    day,
-    short: formatWeekday(new Date(2024, 0, day), 'narrow'),
-    long: formatWeekday(new Date(2024, 0, day), 'long')
-  }));
+  let weekdays = $derived(
+    weekdaysInOrder().map((day) => ({
+      day,
+      short: formatWeekdayBrief(new Date(2024, 0, day)),
+      long: formatWeekday(new Date(2024, 0, day), 'long')
+    }))
+  );
 
   let weekday = $state(1);
   let time = $state('');
@@ -100,7 +102,7 @@
     const names = hits.map((hit) => (hit.type === 'event' ? hit.event.title : hit.name));
     return t('reschedule.overlap', {
       slot: slotText(date, normalizeTime(time)),
-      names: [...new Set(names)].join('、')
+      names: formatList([...new Set(names)])
     });
   });
 
@@ -138,7 +140,7 @@
       <div class="cp-col field">
         <span class="label" id="weekday-{uid}">{t('reschedule.weekday')}</span>
         <div class="cp-seg" role="group" aria-labelledby="weekday-{uid}">
-          {#each WEEKDAYS as entry (entry.day)}
+          {#each weekdays as entry (entry.day)}
             <button
               type="button"
               aria-pressed={weekday === entry.day}

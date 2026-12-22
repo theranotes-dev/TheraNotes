@@ -66,6 +66,7 @@ describe('匯出諮商紀錄', () => {
       include_case_info: true,
       include_private_notes: false,
       include_hidden_fields: false,
+      locale: 'zh-TW',
       output_path: '/tmp/紀錄.docx'
     });
     expect(onclose).toHaveBeenCalled();

@@ -5,6 +5,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
+  import { errorText } from '#lib/errors.ts';
   import { formatDateTime } from '#lib/i18n/format.ts';
   import { holdScreen } from '#lib/auth/authFlow.svelte.ts';
   import { plural, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
@@ -82,7 +83,9 @@
   });
 
   function fileError(code: string): string {
-    return FILE_ERRORS.includes(code) ? t(`restoreDialog.error.${code}` as MessageKey) : code;
+    return FILE_ERRORS.includes(code)
+      ? t(`restoreDialog.error.${code}` as MessageKey)
+      : errorText(code);
   }
 
   // 每次查看都編號，只採用最後一次的結果

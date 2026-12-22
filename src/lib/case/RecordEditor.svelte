@@ -11,6 +11,7 @@
   import { open as pickFiles } from '@tauri-apps/plugin-dialog';
   import { resolve } from '$app/paths';
   import { createDraft, type Draft } from '#lib/drafts.ts';
+  import { errorText } from '#lib/errors.ts';
   import { formatTime } from '#lib/i18n/format.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { notifyCasesChanged, openCase, takeRecordRequest } from '#lib/navigation.ts';
@@ -29,6 +30,7 @@
   import RecordList from './RecordList.svelte';
   import RecordTags from './RecordTags.svelte';
   import { uploadsOf } from './uploads.svelte.ts';
+  import { valueText } from './values.ts';
 
   let { caseId, sessionId = null }: { caseId: number; sessionId?: number | null } = $props();
 
@@ -105,7 +107,7 @@
     if (!saved) return;
     draftSavedAt = new Date();
     if (saveFailed?.about === 'draft') saveFailed = null;
-    dismissProblem(t('record.draftFailed'));
+    dismissProblem('record.draftFailed');
     // 內容已存成這位個案自己的草稿，共用的那一份才可以刪除
     void sharedDraft?.discard();
     sharedDraft = null;
@@ -116,7 +118,7 @@
     unsavedDraft = false;
     draftSavedAt = null;
     draftFailed = false;
-    dismissProblem(t('record.draftFailed'));
+    dismissProblem('record.draftFailed');
     const shared = sharedDraft;
     sharedDraft = null;
     await Promise.all([draft?.discard(), shared?.discard()]);
@@ -230,7 +232,7 @@
       if (!editingSession) await startTyping(start);
     } catch (error) {
       console.error('讀取紀錄失敗:', error);
-      failed = String(error);
+      failed = errorText(error);
     }
   }
 
@@ -267,7 +269,8 @@
   onDestroy(() => {
     if (left) return;
     void draft?.finish().then((saved) => {
-      if (!saved) showProblem(t('record.draftFailed'), t('record.draftFailed.left'));
+      if (!saved)
+        showProblem(t('record.draftFailed'), t('record.draftFailed.left'), 'record.draftFailed');
     });
   });
 
@@ -423,7 +426,7 @@
           class:tn-tag-danger={risk === '高'}
           class:tn-tag-warning={risk === '中'}
         >
-          {t('today.risk', { level: risk })}
+          {t('today.risk', { level: valueText('risk_level', risk) })}
         </span>
       {/if}
       <span class="cp-sp"></span>

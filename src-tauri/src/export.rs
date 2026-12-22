@@ -2,6 +2,7 @@
 //!
 //! 先由資料庫整理出要寫進檔案的文字（[`Content`]），三種格式都用同一份，內容才會一致。
 //! 心理師札記預設不讀取：沒有選擇時根本不會進到 [`Content`]，任何格式都不可能帶出去。
+//! 欄位名稱、選項與固定的文字依介面的語言；使用者自己寫的內容不翻譯。
 
 use std::path::Path;
 
@@ -11,6 +12,7 @@ use serde_json::{Map, Value};
 
 use crate::attachments::{self, AttachmentError};
 use crate::preferences::DateFormat;
+use crate::strings::Locale;
 use crate::{docx, pdf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -33,12 +35,16 @@ pub struct Request {
     /// 設定裡關閉、但有內容的欄位，以及紀錄標籤也匯出。刪除個案前的留存用：這些資料刪除後就找不回來
     #[serde(default)]
     pub include_hidden_fields: bool,
+    /// 介面的語言
+    #[serde(default)]
+    pub locale: Locale,
     pub output_path: String,
 }
 
 /// 要寫進檔案的內容，日期已換成設定的格式
 #[derive(Debug, PartialEq)]
 pub struct Content {
+    pub locale: Locale,
     /// 不匯出個案基本資料時沒有
     pub case: Option<CaseInfo>,
     /// 由舊到新
@@ -119,50 +125,58 @@ impl ExportError {
     }
 }
 
-/// 個案基本資料的欄位：資料表的欄位名稱與匯出時的名稱（與個案表單相同）。
+/// 個案基本資料的欄位：資料表的欄位名稱與名稱的字串鍵。個案頁有區塊標題，有些欄位用較短的名稱
+/// （例如「緊急聯絡人」底下的「姓名」），這裡沒有標題，所以另外寫全名。
 /// 代號與姓名一律匯出，其他的依設定頁的「表單欄位」。
 const CASE_FIELDS: &[(&str, &str)] = &[
-    ("client_id", "個案代號"),
-    ("name", "姓名"),
-    ("gender", "性別"),
-    ("birth_date", "出生日期"),
-    ("identifier_no", "身分證字號／學號"),
-    ("department", "系級"),
-    ("phone", "電話"),
-    ("email", "Email"),
-    ("address", "地址"),
-    ("case_status", "個案狀態"),
-    ("risk_level", "危機程度"),
-    ("report_status", "通報狀況"),
-    ("case_manager", "個管"),
-    ("case_open_date", "開案日期"),
-    ("case_close_date", "結案日期"),
-    ("case_close_reason", "結案原因"),
-    ("case_source", "個案來源"),
-    ("recurr_day_of_week", "固定時段"),
-    ("counseling_location", "晤談地點"),
-    ("is_recorded", "同意諮商錄音"),
-    ("emergency_contact_name", "緊急聯絡人姓名"),
-    ("emergency_contact_relation", "緊急聯絡人關係"),
-    ("emergency_contact_phone", "緊急聯絡人電話"),
-    ("occupation", "職業"),
-    ("education_level", "教育程度"),
-    ("family_situation", "家庭現況"),
-    ("family_genogram", "家庭圖"),
-    ("service_plan", "使用方案"),
-    ("case_conceptualization", "個案概念化"),
-    ("psychiatric_diagnosis", "精神科診斷"),
-    ("medication", "用藥資訊"),
-    ("medical_history", "病史"),
-    ("related_person_name", "相關人員姓名"),
-    ("related_person_role", "相關人員角色"),
-    ("professional_contact", "專業人員聯絡資訊"),
-    ("case_tags", "個案標籤"),
-    ("remarks", "備註"),
-    ("attachments", "附件"),
+    ("client_id", "caseForm.client_id"),
+    ("name", "caseForm.name"),
+    ("gender", "caseField.gender"),
+    ("birth_date", "caseField.birth_date"),
+    ("identifier_no", "caseForm.identifier_no"),
+    ("department", "caseField.department"),
+    ("phone", "caseField.phone"),
+    ("email", "caseField.email"),
+    ("address", "caseField.address"),
+    ("case_status", "caseField.case_status"),
+    ("risk_level", "caseField.risk_level"),
+    ("report_status", "caseField.report_status"),
+    ("case_manager", "caseField.case_manager"),
+    ("case_open_date", "caseField.case_open_date"),
+    ("case_close_date", "caseField.case_close_date"),
+    ("case_close_reason", "caseField.case_close_reason"),
+    ("case_source", "caseField.case_source"),
+    ("recurr_day_of_week", "caseField.schedule"),
+    ("counseling_location", "caseField.counseling_location"),
+    ("is_recorded", "caseForm.recorded"),
+    (
+        "emergency_contact_name",
+        "exportFile.emergency_contact_name",
+    ),
+    (
+        "emergency_contact_relation",
+        "exportFile.emergency_contact_relation",
+    ),
+    (
+        "emergency_contact_phone",
+        "exportFile.emergency_contact_phone",
+    ),
+    ("occupation", "caseField.occupation"),
+    ("education_level", "caseField.education_level"),
+    ("family_situation", "caseField.family_situation"),
+    ("family_genogram", "caseField.family_genogram"),
+    ("service_plan", "caseField.service_plan"),
+    ("case_conceptualization", "caseField.case_conceptualization"),
+    ("psychiatric_diagnosis", "caseField.psychiatric_diagnosis"),
+    ("medication", "caseField.medication"),
+    ("medical_history", "caseField.medical_history"),
+    ("related_person_name", "exportFile.related_person_name"),
+    ("related_person_role", "exportFile.related_person_role"),
+    ("professional_contact", "exportFile.professional_contact"),
+    ("case_tags", "caseField.case_tags"),
+    ("remarks", "caseField.remarks"),
+    ("attachments", "settings.form.attachments"),
 ];
-
-const WEEKDAYS: [&str; 7] = ["週一", "週二", "週三", "週四", "週五", "週六", "週日"];
 
 /// 讀出要匯出的內容。
 ///
@@ -185,6 +199,7 @@ pub fn collect(
         None
     };
     Ok(Content {
+        locale: request.locale,
         case,
         sessions,
         exported_at: format!(
@@ -222,7 +237,7 @@ fn read_sessions(
         let title = text(1)?;
         sessions.push(Entry {
             title: if title.trim().is_empty() {
-                "未命名".to_string()
+                request.locale.text("case.records.untitled").to_string()
             } else {
                 title
             },
@@ -252,7 +267,8 @@ fn read_case(
     dates: DateFormat,
 ) -> Result<CaseInfo, ExportError> {
     let case_id = request.case_id;
-    let attachment_names = attachments::names_for_case(conn, case_id)?.join("、");
+    let locale = request.locale;
+    let attachment_names = attachments::names_for_case(conn, case_id)?.join(locale.comma());
     let mut stmt = conn.prepare("SELECT * FROM cases WHERE id = ?1")?;
     let mut rows = stmt.query([case_id])?;
     let row = rows.next()?.ok_or(ExportError::NothingToExport)?;
@@ -267,15 +283,24 @@ fn read_case(
     };
 
     let mut fields = Vec::new();
-    for (column, label) in CASE_FIELDS {
+    for (column, name) in CASE_FIELDS {
         let hidden = shown_fields.get(&format!("show_{column}")) == Some(&Value::Bool(false));
         if hidden && !request.include_hidden_fields {
             continue;
         }
         let value = match *column {
             "birth_date" | "case_open_date" | "case_close_date" => dates.format(&text(column)?),
-            "is_recorded" => if text(column)? == "1" { "是" } else { "否" }.to_string(),
+            "is_recorded" => {
+                let yes = text(column)? == "1";
+                let key = if yes {
+                    "case.value.yes"
+                } else {
+                    "case.value.no"
+                };
+                locale.text(key).to_string()
+            }
             "recurr_day_of_week" => schedule(
+                locale,
                 text("is_flexible_time")? == "1",
                 &text("recurr_day_of_week")?,
                 &text("recurr_start_time")?,
@@ -290,10 +315,10 @@ fn read_case(
                 }
             }
             "attachments" => attachment_names.clone(),
-            _ => text(column)?,
+            _ => locale.option(column, &text(column)?).to_string(),
         };
         if !value.is_empty() {
-            fields.push((*label, value));
+            fields.push((locale.text(name), value));
         }
     }
     Ok(CaseInfo {
@@ -303,15 +328,20 @@ fn read_case(
 }
 
 /// 固定時段的文字，與個案頁相同；還沒設定時是空字串
-fn schedule(flexible: bool, day: &str, time: &str, fortnightly: bool) -> String {
+fn schedule(locale: Locale, flexible: bool, day: &str, time: &str, fortnightly: bool) -> String {
     if flexible {
-        return "時間不固定".to_string();
+        return locale.text("case.line.flexible").to_string();
     }
     match day.parse::<usize>() {
         Ok(day @ 1..=7) if !time.is_empty() => {
             let time: String = time.chars().take(5).collect();
-            let every = if fortnightly { "隔" } else { "每" };
-            format!("{every}{} {time}", WEEKDAYS[day - 1])
+            let weekday = locale.text(&format!("exportFile.weekday.{day}"));
+            let key = if fortnightly {
+                "case.line.fortnightly"
+            } else {
+                "case.line.fixed"
+            };
+            locale.fill(key, &[("weekday", weekday), ("time", &time)])
         }
         _ => String::new(),
     }
@@ -333,25 +363,30 @@ pub fn write(content: &Content, format: Format, target: &Path) -> Result<(), Exp
 
 /// 標題下面那一行：代號、筆數與匯出時間
 fn summary(content: &Content) -> String {
-    let rest = format!(
-        "共 {} 次晤談　　匯出於 {}",
-        content.sessions.len(),
-        content.exported_at
-    );
-    match &content.case {
-        Some(case) => format!("個案代號 {}　　{rest}", case.client_id),
-        None => rest,
+    let locale = content.locale;
+    let mut parts = vec![
+        locale.plural("exportFile.sessions", content.sessions.len()),
+        locale.fill("exportFile.exportedAt", &[("date", &content.exported_at)]),
+    ];
+    if content.case.is_some() {
+        parts.insert(0, header_right(content));
     }
+    // 三段資訊之間空得比日期與時間之間開
+    let gap = match locale {
+        Locale::ZhTw => locale.gap().repeat(2),
+        Locale::En => locale.gap().to_string(),
+    };
+    parts.join(&gap)
 }
 
 /// 晤談的日期與時間
-fn when(entry: &Entry) -> String {
+fn when(entry: &Entry, locale: Locale) -> String {
     [&entry.date, &entry.time, &entry.tags]
         .into_iter()
         .filter(|part| !part.is_empty())
         .map(String::as_str)
         .collect::<Vec<_>>()
-        .join("　")
+        .join(locale.gap())
 }
 
 /// 個案資料表裡獨占一列的欄位：內容較長或有換行
@@ -360,53 +395,62 @@ fn is_wide(value: &str) -> bool {
 }
 
 fn header_right(content: &Content) -> String {
-    content
-        .case
-        .as_ref()
-        .map(|case| format!("個案代號 {}", case.client_id))
-        .unwrap_or_default()
+    let code = |case: &CaseInfo| {
+        content
+            .locale
+            .fill("exportFile.clientCode", &[("code", &case.client_id)])
+    };
+    content.case.as_ref().map(code).unwrap_or_default()
 }
 
-const HEADER_LEFT: &str = "TheraNotes　諮商紀錄";
-
 fn footer_left(content: &Content) -> String {
-    format!("由 TheraNotes 匯出　{}", content.exported_at)
+    content
+        .locale
+        .fill("exportFile.footer", &[("date", &content.exported_at)])
 }
 
 // --- 純文字 ---
 
 fn to_text(content: &Content) -> String {
     const LINE: &str = "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━";
+    let locale = content.locale;
+    let text = |key: &str| locale.text(key);
+    let field = |name: &str, value: &str| {
+        let line = locale.fill("exportFile.field", &[("name", name), ("value", value)]);
+        line + "\n"
+    };
+    let section = |title: &str| locale.fill("exportFile.section", &[("title", title)]);
     // 開頭的 BOM 讓 Windows 的記事本認得 UTF-8
     let mut out = format!(
-        "\u{FEFF}{LINE}\n  TheraNotes 諮商紀錄匯出\n{LINE}\n匯出日期：{}\n\n",
-        content.exported_at
+        "\u{FEFF}{LINE}\n  {}\n{LINE}\n{}\n\n",
+        text("exportFile.textTitle"),
+        locale.fill("exportFile.exportDate", &[("date", &content.exported_at)]),
     );
     if let Some(case) = &content.case {
-        out.push_str("【個案資訊】\n");
+        out.push_str(&format!("{}\n", section(text("exportFile.client"))));
         for (label, value) in &case.fields {
-            out.push_str(&format!("{label}：{value}\n"));
+            out.push_str(&field(label, value));
         }
         out.push('\n');
     }
     for entry in &content.sessions {
-        out.push_str(&format!(
-            "{LINE}\n{}\n{LINE}\n日期：{}\n",
-            entry.title, entry.date
-        ));
-        if !entry.time.is_empty() {
-            out.push_str(&format!("時間：{}\n", entry.time));
-        }
-        if !entry.tags.is_empty() {
-            out.push_str(&format!("標籤：{}\n", entry.tags));
+        out.push_str(&format!("{LINE}\n{}\n{LINE}\n", entry.title));
+        for (key, value) in [
+            ("exportFile.date", &entry.date),
+            ("exportFile.time", &entry.time),
+            ("record.tags", &entry.tags),
+        ] {
+            if !value.is_empty() {
+                out.push_str(&field(text(key), value));
+            }
         }
         out.push('\n');
-        for (label, text) in [
-            ("諮商紀錄", &entry.notes),
-            ("心理師札記", &entry.private_notes),
+        for (key, notes) in [
+            ("record.notes", &entry.notes),
+            ("record.psychologist", &entry.private_notes),
         ] {
-            if !text.is_empty() {
-                out.push_str(&format!("【{label}】\n{text}\n\n"));
+            if !notes.is_empty() {
+                out.push_str(&format!("{}\n{notes}\n\n", section(text(key))));
             }
         }
     }
@@ -427,11 +471,20 @@ fn pdf_data(content: &Content) -> pdf::ExportData {
             pdf::split_lines(text)
         }
     };
+    let locale = content.locale;
+    let text = |key: &str| locale.text(key).to_string();
     pdf::ExportData {
+        labels: pdf::Labels {
+            title: text("exportFile.title"),
+            client: text("exportFile.client"),
+            notes: text("record.notes"),
+            psychologist_notes: text("record.psychologist"),
+        },
         summary: summary(content),
-        header_left: HEADER_LEFT.to_string(),
+        header_left: text("exportFile.header"),
         header_right: header_right(content),
         footer_left: footer_left(content),
+        footer_page: text("exportFile.page"),
         fields: content
             .case
             .iter()
@@ -447,7 +500,7 @@ fn pdf_data(content: &Content) -> pdf::ExportData {
             .iter()
             .map(|entry| pdf::SessionBlock {
                 title: entry.title.clone(),
-                when: when(entry),
+                when: when(entry, locale),
                 notes: lines(&entry.notes),
                 psychologist_notes: lines(&entry.private_notes),
             })
@@ -522,6 +575,7 @@ fn to_docx(content: &Content) -> Result<Vec<u8>, ExportError> {
 fn docx_document(content: &Content) -> docx::Document {
     use docx::{Block, Border, Paragraph, Run};
 
+    let locale = content.locale;
     let mut doc: Vec<Block> = Vec::new();
 
     // 標題區：標誌與名稱、文件標題、匯出資訊，底下一條品牌色的線
@@ -532,7 +586,7 @@ fn docx_document(content: &Content) -> docx::Document {
             .into(),
     );
     doc.push(
-        Paragraph::new(Run::new("諮商紀錄").size(44).bold())
+        Paragraph::new(Run::new(locale.text("exportFile.title")).size(44).bold())
             .outline_level(1)
             .line(240)
             .space(0, 100)
@@ -550,7 +604,7 @@ fn docx_document(content: &Content) -> docx::Document {
     );
 
     if let Some(case) = &content.case {
-        doc.push(docx_section_label("個案資訊").into());
+        doc.push(docx_section_label(locale.text("exportFile.client")).into());
         doc.push(Block::Table(docx_field_table(&case.fields)));
         doc.push(Paragraph::default().into());
     }
@@ -571,14 +625,14 @@ fn docx_document(content: &Content) -> docx::Document {
                 .into(),
         );
         doc.push(
-            Paragraph::new(Run::new(when(entry)).size(18).color(DOCX_MUTED))
+            Paragraph::new(Run::new(when(entry, locale)).size(18).color(DOCX_MUTED))
                 .border_left(bar)
                 .space(0, 200)
                 .keep_next()
                 .into(),
         );
         if !entry.notes.is_empty() {
-            doc.push(docx_section_label("諮商紀錄").into());
+            doc.push(docx_section_label(locale.text("record.notes")).into());
             // 紀錄中的每一行會各自成為一個段落
             doc.push(
                 Paragraph::text(entry.notes.as_str())
@@ -588,7 +642,7 @@ fn docx_document(content: &Content) -> docx::Document {
             );
         }
         if !entry.private_notes.is_empty() {
-            doc.push(docx_section_label("心理師札記").into());
+            doc.push(docx_section_label(locale.text("record.psychologist")).into());
             // 札記放在淺色底的區塊裡，與正式紀錄區隔
             doc.push(
                 Paragraph::text(entry.private_notes.as_str())
@@ -603,10 +657,10 @@ fn docx_document(content: &Content) -> docx::Document {
 
     docx::Document {
         blocks: doc,
-        header_left: HEADER_LEFT.to_string(),
+        header_left: locale.text("exportFile.header").to_string(),
         header_right: header_right(content),
         footer_left: footer_left(content),
-        footer_page: "第 {page} 頁，共 {pages} 頁".to_string(),
+        footer_page: locale.text("exportFile.page").to_string(),
         logo_png: Some(include_bytes!("../icons/128x128@2x.png")),
     }
 }
@@ -653,6 +707,7 @@ mod tests {
             include_case_info: true,
             include_private_notes: false,
             include_hidden_fields: false,
+            locale: Locale::ZhTw,
             output_path: String::new(),
         }
     }
@@ -686,7 +741,8 @@ mod tests {
         for text in [
             to_text(&without),
             docx_text(&without),
-            serde_json::to_string(&pdf_data(&without)).unwrap(),
+            // 標題文字一律交給版面，有札記才會印出來
+            serde_json::to_string(&pdf_data(&without).sessions).unwrap(),
         ] {
             assert!(!text.contains("範例札記"));
             assert!(!text.contains("心理師札記"));
@@ -841,11 +897,24 @@ mod tests {
 
     #[test]
     fn schedules_read_like_the_client_page() {
-        assert_eq!(schedule(false, "7", "09:30:00", false), "每週日 09:30");
-        assert_eq!(schedule(false, "7", "09:30:00", true), "隔週日 09:30");
-        assert_eq!(schedule(true, "7", "09:30", true), "時間不固定");
-        assert_eq!(schedule(false, "", "", false), "");
-        assert_eq!(schedule(false, "0", "09:30", false), "");
+        assert_eq!(
+            schedule(Locale::ZhTw, false, "7", "09:30:00", false),
+            "每週日 09:30"
+        );
+        assert_eq!(
+            schedule(Locale::ZhTw, false, "7", "09:30:00", true),
+            "隔週日 09:30"
+        );
+        assert_eq!(
+            schedule(Locale::En, false, "7", "09:30:00", false),
+            "Every Sun 09:30"
+        );
+        assert_eq!(
+            schedule(Locale::ZhTw, true, "7", "09:30", true),
+            "時間不固定"
+        );
+        assert_eq!(schedule(Locale::ZhTw, false, "", "", false), "");
+        assert_eq!(schedule(Locale::ZhTw, false, "0", "09:30", false), "");
     }
 
     #[test]
@@ -968,38 +1037,123 @@ mod tests {
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
-    /// 匯出的欄位名稱與表單欄位的全名一致，改了其中一邊時提醒另一邊。
-    /// 個案頁有區塊標題，用的是較短的名稱（例如「緊急聯絡人」底下的「姓名」），所以不拿來比。
+    /// 固定的文字、欄位名稱與選項換成英文，使用者寫的內容照原樣
     #[test]
-    fn field_names_match_the_client_form() {
-        let fields = include_str!("../../src/lib/fieldConfig.ts");
-        let strings: Map<String, Value> =
-            serde_json::from_str(include_str!("../../src/lib/i18n/locales/zh-TW.json")).unwrap();
-        for (column, label) in CASE_FIELDS {
-            match *column {
-                // 固定時段由兩個欄位合成；附件不是表單欄位
-                "recurr_day_of_week" | "attachments" => {}
-                // 不能關閉的欄位不在 fieldConfig.ts；身分證字號在那裡的斜線寫法不同
-                "client_id" | "name" | "identifier_no" => {
-                    assert_eq!(&strings[&format!("caseForm.{column}")], label, "{column}");
+    fn english_exports_translate_everything_but_the_written_content() {
+        let request = Request {
+            include_private_notes: true,
+            include_hidden_fields: true,
+            locale: Locale::En,
+            ..request(&[1, 2, 3])
+        };
+        let found = content(&request, serde_json::json!({}), DateFormat::Iso);
+        let fields = &found.case.as_ref().unwrap().fields;
+        for (name, value) in [
+            ("Client code", "A-0001"),
+            ("Status", "Active"),
+            ("Risk level", "Low"),
+            ("Gender", "Female"),
+            ("Regular time", "Every Sat 14:00"),
+            ("Consents to audio recording", "Yes"),
+        ] {
+            assert!(fields.contains(&(name, value.to_string())), "{name}");
+        }
+        assert_eq!(found.sessions[1].title, "Untitled");
+        assert_eq!(
+            summary(&found),
+            "Client code A-0001 · 3 sessions · Exported 2026-02-01 09:05"
+        );
+
+        // 拿掉使用者寫的內容後，不該還有中文
+        let written = [
+            "測試個案",
+            "（範例）睡前藥物",
+            "第一晤談室",
+            "（範例）個案近期因課業壓力出現睡眠困擾。",
+            "初步以壓力調適為方向。",
+            "含特殊字元的備註",
+            "引號",
+            "第一次晤談",
+            "第二次晤談",
+            "（範例）檢視睡眠日誌。",
+            "（範例）個案準時到達。",
+            "記錄就寢時間",
+            "（範例札記）談到家人時停頓較多。",
+            "（範例札記）無標題的一筆。",
+            "#睡眠 #家庭",
+        ];
+        let document = docx_document(&found);
+        let frame = [
+            document.header_left,
+            document.header_right,
+            document.footer_left,
+            document.footer_page,
+        ]
+        .join(" ");
+        for mut text in [
+            to_text(&found),
+            docx_text(&found),
+            serde_json::to_string(&pdf_data(&found)).unwrap(),
+            frame,
+        ] {
+            for content in written {
+                text = text.replace(content, "");
+            }
+            let left: String = text
+                .chars()
+                .filter(|c| ('\u{3000}'..='\u{9fff}').contains(c))
+                .collect();
+            assert_eq!(left, "");
+        }
+    }
+
+    #[test]
+    fn the_language_defaults_to_chinese() {
+        let request: Request = serde_json::from_value(serde_json::json!({
+            "case_id": 1, "session_ids": [2], "format": "txt",
+            "include_case_info": false, "output_path": "/tmp/a.txt"
+        }))
+        .unwrap();
+        assert_eq!(request.locale, Locale::ZhTw);
+    }
+
+    /// 表單新增欄位時，提醒匯出也要加上；欄位名稱兩種語言都要有
+    #[test]
+    fn every_form_field_is_exported() {
+        for (column, key) in CASE_FIELDS {
+            for locale in [Locale::ZhTw, Locale::En] {
+                assert!(!locale.text(key).is_empty(), "{column}");
+            }
+        }
+        // 個案表單的欄位寫在 FORM_SECTIONS 的 rows: [['a', 'b'], ['c']]
+        let form = include_str!("../../src/lib/case/caseForm.ts");
+        let start = form.find("FORM_SECTIONS").unwrap();
+        let sections = &form[start..start + form[start..].find("\n];").unwrap()];
+        let mut found = 0;
+        for rows in sections.split("rows: [").skip(1) {
+            let mut depth = 1;
+            let end = rows
+                .find(|c| {
+                    depth += match c {
+                        '[' => 1,
+                        ']' => -1,
+                        _ => 0,
+                    };
+                    depth == 0
+                })
+                .unwrap();
+            for name in rows[..end].split('\'').skip(1).step_by(2) {
+                found += 1;
+                // 開始時間與時間不固定併入固定時段
+                if ["recurr_start_time", "is_flexible_time"].contains(&name) {
+                    continue;
                 }
-                _ => assert!(fields.contains(&format!("label: '{label}'")), "{label}"),
+                assert!(
+                    CASE_FIELDS.iter().any(|(column, _)| *column == name),
+                    "{name}"
+                );
             }
         }
-        // 表單新增欄位時，提醒匯出也要加上。請假次數是由行事曆算出來的，不是個案資料；
-        // 開始時間與時間不固定併入固定時段
-        for line in fields.lines() {
-            let Some(name) = line.trim().strip_prefix("name: '") else {
-                continue;
-            };
-            let name = name.trim_end_matches("',");
-            if ["leave_count", "recurr_start_time", "is_flexible_time"].contains(&name) {
-                continue;
-            }
-            assert!(
-                CASE_FIELDS.iter().any(|(column, _)| *column == name),
-                "{name}"
-            );
-        }
+        assert!(found > 35, "只讀到 {found} 個欄位");
     }
 }

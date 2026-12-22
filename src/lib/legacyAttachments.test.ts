@@ -63,7 +63,7 @@ describe('moveLegacyAttachments', () => {
   });
 
   it('同一次執行只移入一次，失敗時下次再試', async () => {
-    invoke.mockRejectedValueOnce('資料庫未連接或未解鎖');
+    invoke.mockRejectedValueOnce('NOT_SIGNED_IN');
     const onProgress = vi.fn();
     expect(await moveLegacyAttachments(onProgress)).toBeNull();
     expect(onProgress).toHaveBeenLastCalledWith(null);

@@ -1,6 +1,5 @@
 // 新增與編輯個案表單（畫布 A7、A41）的規則：分類與欄位的排列、預設值、送出前的整理。
 // 這裡只做計算，不讀寫資料庫，方便測試。
-import { FIELD_CONFIGS, snakeToCamel } from '#lib/fieldConfig.ts';
 import type { MessageKey } from '#lib/i18n/index.svelte.ts';
 import {
   addDays,
@@ -138,11 +137,6 @@ export function genderOptions(current: string): string[] {
   return [...GENDER_OPTIONS.slice(0, -1), current, ''];
 }
 
-/** 下拉與分段選項：沿用現有的選項值 */
-export function optionsOf(field: string): string[] {
-  return FIELD_CONFIGS.find((item) => item.name === field)?.options ?? [];
-}
-
 /** 表單裡當成文字處理的欄位 */
 const TEXT_FIELDS = FORM_SECTIONS.flatMap((section) => section.rows.flat()).filter(
   (field) =>
@@ -250,6 +244,10 @@ function repeatOf(
 ): Pick<Case, 'recurr_interval_weeks' | 'recurr_anchor_date'> {
   const next = values.recurr_interval_weeks === 2 ? nextTurn(values, now) : null;
   return { recurr_interval_weeks: next ? 2 : 1, recurr_anchor_date: next };
+}
+
+function snakeToCamel(name: string): string {
+  return name.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
 }
 
 /** add_case 指令的參數（欄位名稱轉成駝峰式） */

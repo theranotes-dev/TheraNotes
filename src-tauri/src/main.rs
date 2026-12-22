@@ -523,6 +523,10 @@ const RECOVERY_CODE_INCORRECT: &str = "RECOVERY_CODE_INCORRECT";
 const UPGRADE_CONFIRMATION_REQUIRED: &str = "UPGRADE_CONFIRMATION_REQUIRED";
 /// 找不到資料庫檔案。
 const DB_FILE_NOT_FOUND: &str = "DB_FILE_NOT_FOUND";
+/// 還沒登入，或連線已因還原、改用其他資料庫而關閉
+const NOT_SIGNED_IN: &str = "NOT_SIGNED_IN";
+/// 所選資料夾無法使用：建立不了，或那個位置是一個檔案
+const FOLDER_UNUSABLE: &str = "FOLDER_UNUSABLE";
 /// 其他無法開啟資料庫的原因，說明在 detail。
 const UNLOCK_FAILED: &str = "UNLOCK_FAILED";
 
@@ -833,7 +837,7 @@ fn spawn_recovery_check(
 #[tauri::command]
 fn list_cases(db_conn: State<DbConnection>) -> Result<Vec<Case>, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     // [修改] 明確列出所有要查詢的欄位，這是一個好習慣
     let mut stmt = conn
@@ -924,7 +928,7 @@ fn list_cases(db_conn: State<DbConnection>) -> Result<Vec<Case>, String> {
 #[tauri::command]
 fn get_case_details(id: i64, db_conn: State<DbConnection>) -> Result<Case, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     let mut stmt = conn
         .prepare(
@@ -1033,7 +1037,7 @@ fn every_week() -> i64 {
 #[tauri::command]
 fn update_case(case_data: Case, db_conn: State<DbConnection>) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     conn.execute(
         "UPDATE cases SET
@@ -1139,7 +1143,7 @@ fn add_case(
     db_conn: State<DbConnection>,
 ) -> Result<i64, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     conn.execute(
         "INSERT INTO cases (
@@ -1186,7 +1190,7 @@ fn add_case(
 fn delete_case(id: i64, app_handle: AppHandle, db_conn: State<DbConnection>) -> Result<(), String> {
     let db_dir = current_db_dir(&app_handle)?;
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     // 附件先刪：舊版留在磁碟上的檔案刪不掉時就停在這裡，個案的其他資料都還在
     theranotes_lib::attachments::delete_for_case(conn, &db_dir, id).map_err(attachment_error)?;
@@ -1212,7 +1216,7 @@ fn delete_case(id: i64, app_handle: AppHandle, db_conn: State<DbConnection>) -> 
         .map_err(|e| e.to_string())?;
 
     if rows_affected == 0 {
-        return Err("找不到指定的個案".to_string());
+        return Err("CASE_NOT_FOUND".to_string());
     }
 
     println!("成功刪除個案 ID: {}", id);
@@ -1233,7 +1237,7 @@ fn add_session(
     db_conn: State<DbConnection>,
 ) -> Result<i64, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     conn.execute(
         "INSERT INTO sessions (case_id, session_date, session_time, title, notes, psychologist_notes,
@@ -1257,7 +1261,7 @@ fn add_session(
 #[tauri::command]
 fn list_sessions(case_id: i64, db_conn: State<DbConnection>) -> Result<Vec<Session>, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     let mut stmt = conn.prepare(
         "SELECT id, case_id, session_date, session_time, title, notes, psychologist_notes, session_tags, created_at
@@ -1291,7 +1295,7 @@ fn list_sessions(case_id: i64, db_conn: State<DbConnection>) -> Result<Vec<Sessi
 #[tauri::command]
 fn get_session_details(id: i64, db_conn: State<DbConnection>) -> Result<Session, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     let session = conn.query_row(
         "SELECT id, case_id, session_date, session_time, title, notes, psychologist_notes, session_tags, created_at
@@ -1318,7 +1322,7 @@ fn get_session_details(id: i64, db_conn: State<DbConnection>) -> Result<Session,
 #[tauri::command]
 fn update_session(session_data: Session, db_conn: State<DbConnection>) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     conn.execute(
         "UPDATE sessions SET session_date = ?1, session_time = ?2, title = ?3, notes = ?4, psychologist_notes = ?5,
@@ -1342,7 +1346,7 @@ fn update_session(session_data: Session, db_conn: State<DbConnection>) -> Result
 #[tauri::command]
 fn delete_session(id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     theranotes_lib::drafts::discard_for_session(conn, id).map_err(|e| e.to_string())?;
     theranotes_lib::attachments::detach_session(conn, id).map_err(|e| e.to_string())?;
@@ -1352,7 +1356,7 @@ fn delete_session(id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
 
     if rows_affected == 0 {
-        return Err("找不到指定的諮商紀錄".to_string());
+        return Err("RECORD_NOT_FOUND".to_string());
     }
 
     println!("成功刪除諮商紀錄 ID: {}", id);
@@ -1370,7 +1374,7 @@ fn load_draft(
     db_conn: State<DbConnection>,
 ) -> Result<Option<String>, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     let target = theranotes_lib::drafts::Target::new(&kind, case_id, session_id);
     theranotes_lib::drafts::load(conn, target).map_err(|e| e.to_string())
 }
@@ -1384,7 +1388,7 @@ fn save_draft(
     db_conn: State<DbConnection>,
 ) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     let target = theranotes_lib::drafts::Target::new(&kind, case_id, session_id);
     theranotes_lib::drafts::save(conn, target, &content).map_err(|e| e.to_string())
 }
@@ -1397,7 +1401,7 @@ fn discard_draft(
     db_conn: State<DbConnection>,
 ) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     let target = theranotes_lib::drafts::Target::new(&kind, case_id, session_id);
     theranotes_lib::drafts::discard(conn, target).map_err(|e| e.to_string())
 }
@@ -1410,7 +1414,7 @@ fn import_legacy_drafts(
     db_conn: State<DbConnection>,
 ) -> Result<usize, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::drafts::import_legacy(conn, &entries).map_err(|e| e.to_string())
 }
 
@@ -1425,7 +1429,7 @@ fn today_data(
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::today::TodayData, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::today::load(conn, &from, &to, &today).map_err(|e| e.to_string())
 }
 
@@ -1436,7 +1440,7 @@ fn search_records(
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::search::Found, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::search::records(conn, &query).map_err(|e| e.to_string())
 }
 
@@ -1444,7 +1448,7 @@ fn search_records(
 #[tauri::command(async)]
 fn list_record_tags(db_conn: State<DbConnection>) -> Result<Vec<String>, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::search::record_tags(conn).map_err(|e| e.to_string())
 }
 
@@ -1457,7 +1461,7 @@ fn dismiss_pending_record(
     db_conn: State<DbConnection>,
 ) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::today::dismiss(conn, case_id, &session_date, hidden_until.as_deref())
         .map_err(|e| e.to_string())
 }
@@ -1470,7 +1474,7 @@ fn restore_pending_record(
     db_conn: State<DbConnection>,
 ) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::today::restore(conn, case_id, &session_date).map_err(|e| e.to_string())
 }
 
@@ -1480,7 +1484,7 @@ fn get_schedule_preferences(
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::preferences::SchedulePreferences, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     Ok(theranotes_lib::preferences::load(conn))
 }
 
@@ -1492,7 +1496,7 @@ fn save_schedule_preferences(
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::preferences::SchedulePreferences, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::preferences::save(
         conn,
         theranotes_lib::preferences::SchedulePreferences {
@@ -1509,7 +1513,7 @@ fn get_general_preferences(
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::preferences::GeneralPreferences, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     Ok(theranotes_lib::preferences::load_general(conn))
 }
 
@@ -1520,7 +1524,7 @@ fn save_general_preferences(
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::preferences::GeneralPreferences, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::preferences::save_general(conn, preferences).map_err(|e| e.to_string())
 }
 
@@ -1530,7 +1534,7 @@ fn get_sidebar_preferences(
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::preferences::SidebarPreferences, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     Ok(theranotes_lib::preferences::load_sidebar(conn))
 }
 
@@ -1541,7 +1545,7 @@ fn save_sidebar_preferences(
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::preferences::SidebarPreferences, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::preferences::save_sidebar(conn, preferences).map_err(|e| e.to_string())
 }
 
@@ -1551,7 +1555,7 @@ fn get_format_preferences(
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::preferences::FormatPreferences, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     Ok(theranotes_lib::preferences::load_format(conn))
 }
 
@@ -1561,7 +1565,7 @@ fn save_format_preferences(
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::preferences::FormatPreferences, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::preferences::save_format(conn, preferences).map_err(|e| e.to_string())
 }
 
@@ -1608,14 +1612,14 @@ fn sidebar_data(
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::sidebar::SidebarData, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::sidebar::load(conn).map_err(|e| e.code())
 }
 
 #[tauri::command]
 fn set_case_pinned(case_id: i64, pinned: bool, db_conn: State<DbConnection>) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::sidebar::set_pinned(conn, case_id, pinned).map_err(|e| e.code())
 }
 
@@ -1623,7 +1627,7 @@ fn set_case_pinned(case_id: i64, pinned: bool, db_conn: State<DbConnection>) -> 
 #[tauri::command]
 fn create_case_group(name: String, db_conn: State<DbConnection>) -> Result<i64, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::sidebar::create_group(conn, &name).map_err(|e| e.code())
 }
 
@@ -1634,7 +1638,7 @@ fn rename_case_group(
     db_conn: State<DbConnection>,
 ) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::sidebar::rename_group(conn, group_id, &name).map_err(|e| e.code())
 }
 
@@ -1642,7 +1646,7 @@ fn rename_case_group(
 #[tauri::command]
 fn delete_case_group(group_id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::sidebar::delete_group(conn, group_id).map_err(|e| e.code())
 }
 
@@ -1653,14 +1657,14 @@ fn set_case_group_collapsed(
     db_conn: State<DbConnection>,
 ) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::sidebar::set_group_collapsed(conn, group_id, collapsed).map_err(|e| e.code())
 }
 
 #[tauri::command]
 fn reorder_case_groups(group_ids: Vec<i64>, db_conn: State<DbConnection>) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::sidebar::reorder_groups(conn, &group_ids).map_err(|e| e.code())
 }
 
@@ -1671,7 +1675,7 @@ fn case_placement(
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::sidebar::CasePlacement, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::sidebar::placement_of(conn, case_id).map_err(|e| e.code())
 }
 
@@ -1682,7 +1686,7 @@ fn case_sidebar_spot(
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::sidebar::CaseSpot, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::sidebar::spot_of(conn, case_id).map_err(|e| e.code())
 }
 
@@ -1694,7 +1698,7 @@ fn restore_case_sidebar_spot(
     db_conn: State<DbConnection>,
 ) -> Result<(), String> {
     let mut conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_mut().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_mut().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::sidebar::restore_spot(conn, case_id, &spot).map_err(|e| e.code())
 }
 
@@ -1705,21 +1709,21 @@ fn set_case_groups(
     db_conn: State<DbConnection>,
 ) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::sidebar::set_case_groups(conn, case_id, &group_ids).map_err(|e| e.code())
 }
 
 #[tauri::command]
 fn record_recent_case(case_id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::sidebar::record_recent(conn, case_id).map_err(|e| e.code())
 }
 
 #[tauri::command]
 fn clear_recent_cases(db_conn: State<DbConnection>) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::sidebar::clear_recent(conn).map_err(|e| e.code())
 }
 
@@ -1737,7 +1741,7 @@ fn add_appointment(
     db_conn: State<DbConnection>,
 ) -> Result<i64, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     conn.execute(
         "INSERT INTO appointments (case_id, appointment_date, appointment_time, duration, status, is_from_recurring, notes)
@@ -1765,7 +1769,7 @@ fn list_appointments_by_date_range(
     db_conn: State<DbConnection>,
 ) -> Result<Vec<Appointment>, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     let mut stmt = conn
         .prepare(
@@ -1808,7 +1812,7 @@ fn get_case_appointments(
     db_conn: State<DbConnection>,
 ) -> Result<Vec<Appointment>, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     let mut stmt = conn
         .prepare(
@@ -1851,7 +1855,7 @@ fn update_appointment(
     db_conn: State<DbConnection>,
 ) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     conn.execute(
         "UPDATE appointments SET
@@ -1876,7 +1880,7 @@ fn update_appointment(
 #[tauri::command]
 fn delete_appointment(id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     let rows_affected = conn
         .execute(
@@ -1886,7 +1890,7 @@ fn delete_appointment(id: i64, db_conn: State<DbConnection>) -> Result<(), Strin
         .map_err(|e| e.to_string())?;
 
     if rows_affected == 0 {
-        return Err("找不到指定的預約".to_string());
+        return Err("APPOINTMENT_NOT_FOUND".to_string());
     }
 
     println!("成功刪除預約 ID: {}", id);
@@ -1905,7 +1909,7 @@ fn replace_week_appointments(
     db_conn: State<DbConnection>,
 ) -> Result<Vec<theranotes_lib::calendar::AppointmentInput>, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::calendar::replace_week(conn, case_id, &from, &to, &rows).map_err(|e| e.code())
 }
 
@@ -1916,7 +1920,7 @@ fn list_events(
     db_conn: State<DbConnection>,
 ) -> Result<Vec<theranotes_lib::calendar::CalendarEvent>, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::calendar::list_events(conn, &from, &to).map_err(|e| e.code())
 }
 
@@ -1926,7 +1930,7 @@ fn add_event(
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::calendar::CalendarEvent, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::calendar::add_event(conn, &event).map_err(|e| e.code())
 }
 
@@ -1937,7 +1941,7 @@ fn update_event(
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::calendar::CalendarEvent, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::calendar::update_event(conn, id, &event).map_err(|e| e.code())
 }
 
@@ -1947,7 +1951,7 @@ fn delete_event(
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::calendar::CalendarEvent, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::calendar::delete_event(conn, id).map_err(|e| e.code())
 }
 
@@ -1980,7 +1984,7 @@ async fn export_sessions(request: export::Request, app_handle: AppHandle) -> Res
 #[tauri::command]
 fn get_session_count(case_id: i64, db_conn: State<DbConnection>) -> Result<i64, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     let count: i64 = conn
         .query_row(
@@ -1996,7 +2000,7 @@ fn get_session_count(case_id: i64, db_conn: State<DbConnection>) -> Result<i64, 
 #[tauri::command]
 fn get_total_session_count(db_conn: State<DbConnection>) -> Result<i64, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))
@@ -2008,7 +2012,7 @@ fn get_total_session_count(db_conn: State<DbConnection>) -> Result<i64, String> 
 #[tauri::command]
 fn get_case_count(db_conn: State<DbConnection>) -> Result<i64, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
 
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM cases", [], |row| row.get(0))
@@ -2184,10 +2188,12 @@ fn set_custom_db_dir(
 
     // 驗證是否為有效的資料夾，如果不存在則建立
     if !new_dir_buf.exists() {
-        fs::create_dir_all(&new_dir_buf)
-            .map_err(|e| format!("無法建立目錄 {}: {}", new_dir_buf.display(), e))?;
+        fs::create_dir_all(&new_dir_buf).map_err(|e| {
+            eprintln!("無法建立資料夾 {}: {}", new_dir_buf.display(), e);
+            FOLDER_UNUSABLE
+        })?;
     } else if !new_dir_buf.is_dir() {
-        return Err(format!("{} 不是一個有效的資料夾", new_dir_buf.display()));
+        return Err(FOLDER_UNUSABLE.to_string());
     }
 
     // 複製期間不能有其他指令讀寫資料庫，也不能備份
@@ -2201,13 +2207,16 @@ fn set_custom_db_dir(
     if move_existing && old_path.exists() {
         // 介面會先說明那裡已有資料庫；走到這裡表示是剛剛才出現的，不擅自改用
         if new_db_path.exists() {
-            return Err("新的資料夾已有資料庫".to_string());
+            return Err("FOLDER_HAS_DATABASE".to_string());
         }
         // 沿用原本的檔名，尚未升級的 .db 會在下次登入時升級
         new_db_path = theranotes_lib::relocate::copy_to(&old_path, &new_dir_buf).map_err(|e| {
             match e.kind() {
                 std::io::ErrorKind::StorageFull => BACKUP_DISK_FULL.to_string(),
-                _ => format!("複製資料庫檔案失敗: {}", e),
+                _ => {
+                    eprintln!("複製資料庫檔案失敗: {}", e);
+                    "DATABASE_COPY_FAILED".to_string()
+                }
             }
         })?;
         copied = true;
@@ -2240,14 +2249,9 @@ fn set_existing_db_path(
 ) -> Result<(), String> {
     let db_file_buf = PathBuf::from(&db_file_path);
 
-    // 驗證檔案是否存在
-    if !db_file_buf.exists() {
-        return Err(format!("找不到檔案: {}", db_file_buf.display()));
-    }
-
-    // 驗證是否為檔案(非資料夾)
+    // 檔案不存在，或選到的是資料夾
     if !db_file_buf.is_file() {
-        return Err(format!("{} 不是一個有效的檔案", db_file_buf.display()));
+        return Err(DB_FILE_NOT_FOUND.to_string());
     }
 
     // 驗證副檔名：2.0 的 .tndb，或 v1.6.x 的 .db（登入時會升級）
@@ -2256,14 +2260,14 @@ fn set_existing_db_path(
         .and_then(|s| s.to_str())
         .is_some_and(|s| s.eq_ignore_ascii_case("db"));
     if !dbfile::has_tndb_extension(&db_file_buf) && !is_legacy_db {
-        return Err("請選擇 .tndb 或 .db 檔案".to_string());
+        return Err("NOT_A_DATABASE_FILE".to_string());
     }
     if theranotes_lib::upgrade::is_staging_file(&db_file_buf) {
-        return Err("此檔案是未完成升級的暫存檔，請改選原本的資料庫".to_string());
+        return Err("UNFINISHED_UPGRADE".to_string());
     }
 
     // 取得檔案所在的資料夾路徑
-    let parent_dir = db_file_buf.parent().ok_or("無法取得檔案所在資料夾")?;
+    let parent_dir = db_file_buf.parent().ok_or(FOLDER_UNUSABLE)?;
 
     let _work = begin_whole_file_work();
     let mut connection = db_conn.0.lock().unwrap();
@@ -2467,7 +2471,7 @@ fn create_backup(app_handle: &AppHandle, backup_dir: &Path) -> Result<PathBuf, S
     let backups_dir = backup_dir.join(theranotes_lib::backups::SUBDIR);
     let current_db_path = app_handle.state::<DbPath>().0.lock().unwrap().clone();
     if !current_db_path.exists() {
-        return Err("找不到可備份的檔案".to_string());
+        return Err(DB_FILE_NOT_FOUND.to_string());
     }
     let mut reported = 0;
     let mut progress = |done: u64, total: u64| {
@@ -2517,7 +2521,7 @@ fn export_database_as_db(
     let _work = begin_whole_file_work();
     let current_db_path = db_path.0.lock().unwrap().clone();
     if !current_db_path.exists() || !dbfile::has_tndb_extension(&current_db_path) {
-        return Err("找不到可匯出的資料庫".to_string());
+        return Err(DB_FILE_NOT_FOUND.to_string());
     }
 
     let mut dest = PathBuf::from(&dest_path);
@@ -2525,7 +2529,7 @@ fn export_database_as_db(
         dest.set_extension("db");
     }
     if dbfile::has_tndb_extension(&dest) {
-        return Err("匯出的檔案請使用 .db 副檔名".to_string());
+        return Err("EXPORT_EXTENSION".to_string());
     }
 
     dbfile::open_tndb_to_db(&current_db_path, &dest, &|action| {
@@ -2941,7 +2945,7 @@ fn change_database_password(
 #[tauri::command]
 fn has_recovery_code(db_conn: State<DbConnection>) -> Result<bool, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     recovery::has_recovery_data(conn).map_err(|e| e.to_string())
 }
 
@@ -2955,7 +2959,7 @@ fn issue_recovery_code(
 ) -> Result<String, String> {
     let password = Zeroizing::new(password);
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     let code = recovery::issue(conn, &password).map_err(recovery_error)?;
     let _ = security::record_today(conn, security::RECOVERY_ISSUED_KEY);
     *recovery_health.0.lock().unwrap() = "healthy";
@@ -2974,7 +2978,7 @@ fn recovery_code_health(recovery_health: State<RecoveryHealth>) -> &'static str 
 fn verify_recovery_code(code: String, db_path: State<DbPath>) -> Result<(), String> {
     let current_path = db_path.0.lock().unwrap().clone();
     if !current_path.exists() {
-        return Err("DB_FILE_NOT_FOUND".to_string());
+        return Err(DB_FILE_NOT_FOUND.to_string());
     }
     let code = Zeroizing::new(code);
     recovery::verify_code(&current_path, &code).map_err(recovery_error)
@@ -2991,11 +2995,11 @@ fn reset_password_with_recovery_code(
     let code = Zeroizing::new(code);
     let new_password = Zeroizing::new(new_password);
     if new_password.chars().count() < 4 {
-        return Err("密碼至少需要 4 個字元".to_string());
+        return Err("PASSWORD_TOO_SHORT".to_string());
     }
     let current_path = db_path.0.lock().unwrap().clone();
     if !current_path.exists() {
-        return Err("DB_FILE_NOT_FOUND".to_string());
+        return Err(DB_FILE_NOT_FOUND.to_string());
     }
     // 關閉現有連線，避免舊金鑰的連線留著
     *db_conn.0.lock().unwrap() = None;
@@ -3029,7 +3033,7 @@ struct SecurityInfo {
 #[tauri::command]
 fn security_info(db_conn: State<DbConnection>) -> Result<SecurityInfo, String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     Ok(SecurityInfo {
         password_changed_at: security::recorded(conn, security::PASSWORD_CHANGED_KEY),
         recovery_issued_at: security::recorded(conn, security::RECOVERY_ISSUED_KEY),
@@ -3116,7 +3120,7 @@ fn save_recovery_code_file(path: String, contents: String) -> Result<(), String>
     let contents = Zeroizing::new(contents);
     let path = PathBuf::from(path);
     if !security::is_text_file_path(&path) {
-        return Err("還原碼只能存成 .txt 檔".to_string());
+        return Err("RECOVERY_CODE_EXTENSION".to_string());
     }
     fs::write(&path, contents.as_bytes()).map_err(|e| e.to_string())
 }
@@ -3485,7 +3489,7 @@ fn with_connection<T>(
 ) -> Result<T, String> {
     let state = app_handle.state::<DbConnection>();
     let conn_lock = state.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     action(conn)
 }
 
@@ -3584,7 +3588,7 @@ fn delete_legacy_attachment_originals(
 ) -> Result<usize, String> {
     let db_dir = current_db_dir(&app_handle)?;
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     let removed = attachments::delete_legacy_originals(conn, &db_dir).map_err(|e| e.to_string())?;
     // 刪過之後若又有原檔（例如還原舊備份），仍會再詢問
     attachments::meta_set(conn, attachments::KEEP_LEGACY_ORIGINALS_KEY, "0")
@@ -3613,7 +3617,7 @@ fn legacy_attachment_folder(
 ) -> Result<LegacyAttachmentFolder, String> {
     let db_dir = current_db_dir(&app_handle)?;
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     let originals = attachments::legacy_originals(conn, &db_dir).map_err(|e| e.to_string())?;
     let not_moved = attachments::pending_legacy(conn)
         .map_err(|e| e.to_string())?
@@ -3637,7 +3641,7 @@ fn legacy_attachment_folder(
 #[tauri::command]
 fn set_legacy_sync_deletion(enabled: bool, db_conn: State<DbConnection>) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     attachments::set_deletes_originals(conn, enabled).map_err(|e| e.to_string())
 }
 
@@ -3645,7 +3649,7 @@ fn set_legacy_sync_deletion(enabled: bool, db_conn: State<DbConnection>) -> Resu
 #[tauri::command]
 fn keep_legacy_attachment_originals(db_conn: State<DbConnection>) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     attachments::meta_set(conn, attachments::KEEP_LEGACY_ORIGINALS_KEY, "1")
         .map_err(|e| e.to_string())
 }

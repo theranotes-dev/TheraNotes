@@ -7,8 +7,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
+  import { errorText } from '#lib/errors.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
-  import { formatWeekday } from '#lib/i18n/format.ts';
+  import { formatMonth, formatWeekday, formatWeekdayBrief } from '#lib/i18n/format.ts';
   import { openCase, startRecord } from '#lib/navigation.ts';
   import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
   import { addDays, startOfWeek, toYmd } from '#lib/today/schedule.ts';
@@ -81,14 +82,14 @@
   let title = $derived(
     firstDay.getMonth() === lastDay.getMonth()
       ? t('calendar.range', {
-          month: firstDay.getMonth() + 1,
+          month: formatMonth(firstDay),
           day: firstDay.getDate(),
           endDay: lastDay.getDate()
         })
       : t('calendar.rangeAcross', {
-          month: firstDay.getMonth() + 1,
+          month: formatMonth(firstDay),
           day: firstDay.getDate(),
-          endMonth: lastDay.getMonth() + 1,
+          endMonth: formatMonth(lastDay),
           endDay: lastDay.getDate()
         })
   );
@@ -120,7 +121,7 @@
     } catch (error) {
       if (id !== request) return;
       console.error('讀取行事曆失敗:', error);
-      loadFailed = String(error);
+      loadFailed = errorText(error);
     }
     loaded = true;
   }
@@ -186,7 +187,7 @@
               await load();
             } catch (error) {
               console.error('復原失敗:', error);
-              actionFailed = String(error);
+              actionFailed = errorText(error);
             }
           }
         }
@@ -194,7 +195,7 @@
       return true;
     } catch (error) {
       console.error('更新行事曆失敗:', error);
-      actionFailed = String(error);
+      actionFailed = errorText(error);
       return false;
     }
   }
@@ -400,14 +401,14 @@
               await load();
             } catch (error) {
               console.error('復原行程失敗:', error);
-              actionFailed = String(error);
+              actionFailed = errorText(error);
             }
           }
         }
       });
     } catch (error) {
       console.error('刪除行程失敗:', error);
-      actionFailed = String(error);
+      actionFailed = errorText(error);
     }
   }
 
@@ -552,7 +553,7 @@
     <span>{t('nav.calendar')}</span>
     <span>/</span>
     <span>
-      {t('calendar.month', { year: crumbMonth.getFullYear(), month: crumbMonth.getMonth() + 1 })}
+      {t('calendar.month', { year: crumbMonth.getFullYear(), month: formatMonth(crumbMonth) })}
     </span>
     <span>/</span>
     <b>{t('calendar.week', { week: week.week })}</b>
@@ -633,7 +634,7 @@
           <span></span>
           {#each model.dates as date (date)}
             <div class={['dh', date === today && 'today']}>
-              {formatWeekday(date, 'narrow')}<b>{Number(date.slice(8))}</b>
+              {formatWeekdayBrief(date)}<b>{Number(date.slice(8))}</b>
             </div>
           {/each}
         </div>
@@ -677,7 +678,9 @@
                     }}
                   >
                     <b>{block.type === 'event' ? block.event.title : block.name}</b>
-                    {blockState(block) ? `${block.time} ${blockState(block)}` : block.time}
+                    <span class="when">
+                      {blockState(block) ? `${block.time} ${blockState(block)}` : block.time}
+                    </span>
                   </button>
                 {/each}
                 {#if dropTarget?.date === date && dropBox}
@@ -893,12 +896,15 @@
     overflow: hidden;
     cursor: pointer;
   }
-  .ev b {
+  .ev b,
+  .ev .when {
     display: block;
-    font-weight: 700;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .ev b {
+    font-weight: 700;
   }
   .ev:hover {
     filter: brightness(0.97);
@@ -1076,7 +1082,8 @@
       padding: 2px 5px;
       line-height: 1.25;
     }
-    .ev b {
+    .ev b,
+    .ev .when {
       white-space: normal;
       overflow-wrap: anywhere;
     }

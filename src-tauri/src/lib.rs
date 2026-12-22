@@ -14,6 +14,8 @@ pub mod attachments;
 mod docx;
 pub mod export;
 mod pdf;
+// 匯出檔的文字，與介面共用字串檔
+pub mod strings;
 // 表單草稿存入加密資料庫
 pub mod drafts;
 // 密碼與還原碼的日期紀錄、還原碼檔案的預設儲存位置

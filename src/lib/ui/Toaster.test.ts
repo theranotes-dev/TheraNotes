@@ -2,7 +2,14 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Toaster from './Toaster.svelte';
-import { dismissAllToasts, problems, showProblem, showToast, toasts } from './toast.svelte.ts';
+import {
+  dismissAllToasts,
+  dismissProblem,
+  problems,
+  showProblem,
+  showToast,
+  toasts
+} from './toast.svelte.ts';
 
 afterEach(() => {
   dismissAllToasts();
@@ -47,5 +54,13 @@ describe('Toaster', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('切換語言後，同一種失敗訊息仍會被取代或收起', () => {
+    showProblem('草稿無法儲存', undefined, 'record.draftFailed');
+    showProblem('The draft could not be saved', undefined, 'record.draftFailed');
+    expect(problems.map((problem) => problem.title)).toEqual(['The draft could not be saved']);
+    dismissProblem('record.draftFailed');
+    expect(problems).toHaveLength(0);
   });
 });

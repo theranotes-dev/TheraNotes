@@ -109,7 +109,11 @@
     // 可能就是因為資料庫損毀才要還原，所以再開啟一次就繼續
     if ($isAuthenticated && !(await flushDrafts()) && !draftWarned) {
       draftWarned = true;
-      showProblem(t('record.draftFailed'), t('openFile.backupDraftFailed.next'));
+      showProblem(
+        t('record.draftFailed'),
+        t('openFile.backupDraftFailed.next'),
+        'record.draftFailed'
+      );
       return;
     }
     draftWarned = false;

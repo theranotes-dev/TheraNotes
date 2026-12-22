@@ -112,6 +112,20 @@ describe('登入', () => {
     expect(get(isAuthenticated)).toBe(false);
   });
 
+  it('登入前就能切換語言，已顯示的說明也跟著換', async () => {
+    render(AuthScreen);
+    await typeInto('資料庫密碼', 'nope');
+    await fireEvent.click(screen.getByRole('button', { name: '解鎖資料庫' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('密碼不正確');
+
+    await fireEvent.click(screen.getByRole('radio', { name: 'EN' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('password');
+    expect(screen.getByRole('radiogroup', { name: 'Language' })).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('radio', { name: '繁中' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('密碼不正確');
+  });
+
   it('無法登入後才提供由備份還原', async () => {
     render(AuthScreen);
     await typeInto('資料庫密碼', 'nope');
@@ -197,7 +211,7 @@ describe('登入', () => {
 
   it('升級沒有完成時說明資料沒有變動與原本的資料庫位置，再試一次成功後登入', async () => {
     backend.unlockFailures = [
-      { code: 'UPGRADE_FAILED', kept: '/data/TheraNotes.db', detail: '版本錯誤: x' }
+      { code: 'UPGRADE_FAILED', kept: '/data/TheraNotes.db', detail: 'DATABASE_VERSION_UNKNOWN' }
     ];
     await startUpgrade();
 
@@ -207,7 +221,7 @@ describe('登入', () => {
     const dialog = screen.getByRole('dialog', { name: '升級資料庫' });
     expect(dialog).toHaveTextContent('原本的資料庫 /data/TheraNotes.db');
     expect(dialog).toHaveTextContent('仍可以舊版 TheraNotes 開啟');
-    expect(dialog).toHaveTextContent('版本錯誤: x');
+    expect(dialog).toHaveTextContent('詳細資訊：無法辨識此資料庫的版本。');
     expect(get(isAuthenticated)).toBe(false);
 
     const again = screen.getByRole('button', { name: '再試一次' });
@@ -242,12 +256,14 @@ describe('登入', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('請將 TheraNotes 更新至最新版本');
   });
 
-  it('其他原因顯示系統回報的訊息', async () => {
+  it('其他原因換成說明，不顯示系統的英文', async () => {
     backend.unlockFailures = [{ code: 'UNLOCK_FAILED', detail: 'disk I/O error' }];
     render(AuthScreen);
     await typeInto('資料庫密碼', 'correct');
     await fireEvent.click(screen.getByRole('button', { name: '解鎖資料庫' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('無法開啟資料庫：disk I/O error');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '無法開啟資料庫：無法讀寫資料庫。請確認資料庫所在的磁碟已連接，且具有存取權限。'
+    );
   });
 });
 
@@ -369,6 +385,25 @@ describe('首次設定', () => {
       'unlock_database',
       expect.objectContaining({ password: 'long-enough', createIfNotExists: true })
     );
+  });
+
+  it('資料夾不能用時說明原因，切換語言時跟著換', async () => {
+    backend.firstRun = true;
+    backend.exists = false;
+    const respond = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === 'set_custom_db_dir') throw 'FOLDER_UNUSABLE';
+      return respond(command, args);
+    });
+    render(AuthScreen);
+    await fireEvent.click(await screen.findByRole('button', { name: '繼續' }));
+    await screen.findByText('本機（建議）');
+    await fireEvent.click(screen.getByRole('button', { name: '繼續' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('無法使用此資料夾');
+
+    await fireEvent.click(screen.getByRole('radio', { name: 'EN' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('This folder cannot be used');
+    await fireEvent.click(screen.getByRole('radio', { name: '繁中' }));
   });
 
   it('所選資料夾已有資料庫時不建立新的，改到登入頁解鎖', async () => {

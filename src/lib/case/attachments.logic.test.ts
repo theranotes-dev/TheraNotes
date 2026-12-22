@@ -79,9 +79,9 @@ describe('附件的類型與說明', () => {
     expect(findByReference(items, 'attachment:6/c.png')).toBeNull();
   });
 
-  it('錯誤代碼換成說明，不認得的照原樣', () => {
+  it('錯誤代碼換成說明', () => {
     expect(attachmentErrorText('ATTACHMENT_TOO_LARGE')).toBe('超過 10 MB 的上限。');
-    expect(attachmentErrorText('資料庫未連接或未解鎖')).toBe('資料庫未連接或未解鎖');
+    expect(attachmentErrorText('NOT_SIGNED_IN')).toBe('資料庫已關閉，請重新登入。');
   });
 });
 

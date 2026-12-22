@@ -6,6 +6,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
+  import { errorText } from '#lib/errors.ts';
   import { formatBytes } from '#lib/i18n/format.ts';
   import { plural, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import Alert from '#lib/ui/Alert.svelte';
@@ -17,7 +18,6 @@
   import {
     BACKUP_FINISHED,
     BACKUP_FREQUENCIES,
-    backupErrorText,
     backupWhen,
     FOLDER_MISSING,
     KEEP_COUNT_RANGE,
@@ -89,7 +89,7 @@
       keepText = String(loaded.keep_count);
     } catch (error) {
       console.error('讀取備份設定失敗:', error);
-      loadFailed = String(error);
+      loadFailed = errorText(error);
       return;
     }
     await loadUsage();
@@ -124,7 +124,7 @@
       if (legacy) legacy.syncDeletion = enabled;
     } catch (error) {
       console.error('儲存舊版附件設定失敗:', error);
-      failed = String(error);
+      failed = errorText(error);
       input.checked = legacy?.syncDeletion ?? false;
     }
   }
@@ -154,7 +154,7 @@
         return true;
       } catch (error) {
         console.error('儲存備份設定失敗:', error);
-        failed = String(error);
+        failed = errorText(error);
         // 後面還有新的變更時不動畫面，由後面那次決定
         if (settings === next) {
           settings = stored;
@@ -220,7 +220,7 @@
       showToast(t('settings.backup.export.done'));
     } catch (error) {
       console.error('匯出失敗:', error);
-      exportFailed = backupErrorText(String(error));
+      exportFailed = errorText(error);
     } finally {
       exporting = false;
     }
@@ -302,7 +302,7 @@
             <span>{t('settings.backup.folder.missing')}</span>
           {:else}
             <span>{t('settings.backup.failure.help')}</span>
-            <span class="cp-cap">{backupErrorText(failure.detail)}</span>
+            <span class="cp-cap">{errorText(failure.detail)}</span>
           {/if}
         </Alert>
       {/if}

@@ -34,7 +34,7 @@
           const next = t('closing.draftFailed.next');
           if (!problems.some((problem) => problem.body === next)) {
             event.preventDefault();
-            showProblem(t('record.draftFailed'), next);
+            showProblem(t('record.draftFailed'), next, 'record.draftFailed');
             return;
           }
         }

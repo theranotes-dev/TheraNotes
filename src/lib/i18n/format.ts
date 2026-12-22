@@ -118,12 +118,29 @@ export function formatWeekday(
   return format(value, { weekday: style });
 }
 
+/** 位置窄的星期幾：中文寫一個字（一、二），英文寫三個字母，單一字母分不出週二與週四 */
+export function formatWeekdayBrief(value: DateInput): string {
+  return formatWeekday(value, getLocale() === 'zh-TW' ? 'narrow' : 'short');
+}
+
+/** 字串裡的月份：中文寫數字，由字串接上「月」；其他語言寫月名（short：Dec；long：December） */
+export function formatMonth(value: DateInput, style: 'short' | 'long' = 'short'): string {
+  const date = toDate(value);
+  if (!date) return '';
+  return getLocale() === 'zh-TW' ? String(date.getMonth() + 1) : format(date, { month: style });
+}
+
+/** 並列的項目：中文用頓號，英文用逗號 */
+export function formatList(items: readonly string[]): string {
+  return items.join(t('common.listSeparator'));
+}
+
 /** 頁面標題旁的日期，例如「12 月 19 日」加全形空白再加「週六」 */
 export function formatDayHeading(value: DateInput): string {
   const date = toDate(value);
   if (!date) return '';
   return t('format.dayHeading', {
-    month: date.getMonth() + 1,
+    month: formatMonth(date),
     day: date.getDate(),
     weekday: formatWeekday(date)
   });

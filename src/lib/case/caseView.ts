@@ -5,6 +5,7 @@ import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 import { addDays, isFortnightly, mondayOf } from '#lib/today/schedule.ts';
 import type { Case, Session } from '#lib/types.ts';
 import { parseHashTags } from '#lib/utils/tagUtils.ts';
+import { valueText } from './values.ts';
 
 export type CaseTab = 'records' | 'basic' | 'clinical' | 'files';
 export const CASE_TABS: CaseTab[] = ['records', 'basic', 'clinical', 'files'];
@@ -247,6 +248,6 @@ export function fieldText(item: Case, field: FieldName, now: Date = new Date()):
     case 'case_close_date':
       return formatYmd(String(item[field]).trim());
     default:
-      return String(item[field]).trim();
+      return valueText(field, String(item[field]).trim());
   }
 }

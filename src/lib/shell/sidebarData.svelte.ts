@@ -2,6 +2,7 @@
 // 資料存在加密的資料庫裡（後端 sidebar.rs）；這裡的狀態是側欄與個案頁共用的。
 import { invoke } from '@tauri-apps/api/core';
 
+import { errorText } from '#lib/errors.ts';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 import { showProblem } from '#lib/ui/toast.svelte.ts';
 import { arrangeBlocks, groupIdsIn, withGroupOrder } from './sidebarLayout.ts';
@@ -215,11 +216,10 @@ const GROUP_ERRORS: Record<string, MessageKey> = {
   GROUP_NAME_TAKEN: 'sidebar.group.error.taken'
 };
 
-/** 後端回傳的代碼對應成給使用者看的文字；不認得的就原樣顯示 */
+/** 後端回傳的代碼對應成給使用者看的文字 */
 export function groupErrorText(error: unknown): string {
-  const code = String(error);
-  const key = GROUP_ERRORS[code];
-  return key ? t(key, { max: GROUP_NAME_MAX }) : code;
+  const key = GROUP_ERRORS[String(error)];
+  return key ? t(key, { max: GROUP_NAME_MAX }) : errorText(error);
 }
 
 /**

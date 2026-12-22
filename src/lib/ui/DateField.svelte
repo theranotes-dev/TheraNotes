@@ -13,6 +13,7 @@
   import {
     datePattern,
     formatDate,
+    formatMonth,
     formatWeekday,
     formatYmd,
     parseDateText,
@@ -136,10 +137,11 @@
       return { short: formatWeekday(sample, 'narrow'), long: formatWeekday(sample, 'long') };
     })
   );
+  let monthName = $derived(formatMonth(new Date(view.year, view.month, 1), 'long'));
   let title = $derived(
     dateDisplay.format === 'roc' && view.year > 1911
-      ? t('dateField.monthRoc', { year: view.year - 1911, month: view.month + 1 })
-      : t('dateField.month', { year: view.year, month: view.month + 1 })
+      ? t('dateField.monthRoc', { year: view.year - 1911, month: monthName })
+      : t('dateField.month', { year: view.year, month: monthName })
   );
   let today = $derived(ymd(new Date()));
 

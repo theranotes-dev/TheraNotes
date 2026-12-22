@@ -7,6 +7,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
+  import { errorText } from '#lib/errors.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import Loader from '#lib/ui/Loader.svelte';
@@ -50,7 +51,8 @@
   let customDir = $state('');
   let existingFile = $state('');
   let applying = $state(false);
-  let locationError = $state('');
+  // 記下是哪一種說明，切換語言時跟著換
+  let locationProblem = $state<(() => string) | null>(null);
 
   // 步驟 3：密碼
   let password = $state('');
@@ -103,7 +105,7 @@
   async function applyLocation() {
     if (applying || !canContinue) return;
     applying = true;
-    locationError = '';
+    locationProblem = null;
     try {
       if (mode === 'existing') {
         await invoke('set_existing_db_path', { dbFilePath: existingFile });
@@ -120,7 +122,7 @@
       step = 3;
     } catch (e) {
       console.error('設定資料庫位置失敗:', e);
-      locationError = t('setup.location.failed', { detail: String(e) });
+      locationProblem = () => t('setup.location.failed', { detail: errorText(e) });
     } finally {
       applying = false;
     }
@@ -212,8 +214,8 @@
         {/if}
       </OptionCard>
     {/if}
-    {#if locationError}
-      <p class="auth-cap failure" role="alert">{locationError}</p>
+    {#if locationProblem}
+      <p class="auth-cap failure" role="alert">{locationProblem()}</p>
     {/if}
     <div class="auth-actions">
       <Button disabled={applying} onclick={() => (step = 1)}>{t('setup.back')}</Button>

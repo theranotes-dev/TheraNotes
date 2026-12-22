@@ -261,7 +261,7 @@ fn put_in_place(staged: &Path, target: &Path) -> io::Result<()> {
     if target.exists() {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
-            format!("{} 已存在", target.display()),
+            convert::DATABASE_ALREADY_EXISTS,
         ));
     }
     // 沒有對應資料庫的日誌檔是以前留下的，SQLite 會把它的內容寫進新的檔案

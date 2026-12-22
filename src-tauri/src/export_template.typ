@@ -5,7 +5,8 @@
 #let hairline = rgb("#E5E2DE")
 #let subtle = rgb("#F7F5F2")
 
-#set document(title: "諮商紀錄", author: "TheraNotes")
+#set document(title: data.labels.title, author: "TheraNotes")
+// 內文多半是中文，英文介面匯出時也用中文的斷行與標點規則
 #set text(font: "Noto Sans TC", lang: "zh", region: "TW", size: 10.5pt, fill: rgb("#2A2622"))
 #set par(leading: 0.8em, spacing: 0.8em, justify: true)
 #set page(
@@ -22,7 +23,9 @@
     grid(
       columns: (1fr, auto),
       data.footer_left,
-      [第 #counter(page).display() 頁，共 #counter(page).final().first() 頁],
+      data.footer_page
+        .replace("{page}", str(counter(page).get().first()))
+        .replace("{pages}", str(counter(page).final().first())),
     )
   },
 )
@@ -51,13 +54,13 @@
   text(size: 11pt, weight: "bold", fill: brand)[TheraNotes],
 )
 #v(0.2em)
-= 諮商紀錄
+#heading(level: 1, data.labels.title)
 #text(size: 9pt, fill: muted, data.summary)
 #v(-0.2em)
 #line(length: 100%, stroke: 0.8pt + brand)
 
 #if data.fields.len() > 0 {
-  section-label[個案資訊]
+  section-label(data.labels.client)
   let name(body) = text(size: 9pt, fill: muted, body)
   let value(items) = items.join(linebreak())
   // 表格內不左右對齊，避免欄位名稱被拉開
@@ -103,11 +106,11 @@
     },
   )
   if session.notes.len() > 0 {
-    section-label[諮商紀錄]
+    section-label(data.labels.notes)
     lines(session.notes)
   }
   if session.psychologist_notes.len() > 0 {
-    section-label[心理師札記]
+    section-label(data.labels.psychologist_notes)
     block(fill: subtle, inset: 8pt, width: 100%, lines(session.psychologist_notes))
   }
 }

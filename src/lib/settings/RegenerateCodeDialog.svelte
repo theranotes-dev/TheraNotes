@@ -5,6 +5,7 @@
   import PasswordField from '#lib/auth/PasswordField.svelte';
   import RecoveryCodePanel from '#lib/auth/RecoveryCodePanel.svelte';
   import { WRONG_PASSWORD, today, type RecoveryCodeInfo } from '#lib/auth/recoveryCode.ts';
+  import { errorText } from '#lib/errors.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { withoutClosing } from '#lib/shell/closeGuard.ts';
   import Button from '#lib/ui/Button.svelte';
@@ -65,7 +66,7 @@
         wrong = true;
       } else {
         console.error('產生還原碼失敗:', e);
-        failure = t('regenerateCode.failed', { detail: String(e) });
+        failure = t('regenerateCode.failed', { detail: errorText(e) });
       }
     }
   }

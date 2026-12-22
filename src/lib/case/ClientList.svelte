@@ -6,8 +6,9 @@
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { resolve } from '$app/paths';
-  import { t } from '#lib/i18n/index.svelte.ts';
-  import { formatWeekday, toDate } from '#lib/i18n/format.ts';
+  import { errorText } from '#lib/errors.ts';
+  import { plural, t } from '#lib/i18n/index.svelte.ts';
+  import { formatMonth, formatWeekday, toDate } from '#lib/i18n/format.ts';
   import { openCase, startNewCase } from '#lib/navigation.ts';
   import { openSearch } from '#lib/shell/search.svelte.ts';
   import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
@@ -36,6 +37,7 @@
     statusCounts,
     type SortBy
   } from './clientList.ts';
+  import { valueText } from './values.ts';
   import './case.css';
 
   type Props = {
@@ -135,7 +137,7 @@
       onloaded?.(caseList.length);
     } catch (error) {
       console.error('讀取個案清單失敗:', error);
-      failed = String(error);
+      failed = errorText(error);
     }
   }
 
@@ -208,9 +210,7 @@
       return t('clientList.when.nextWeek', { weekday: formatWeekday(date), time });
     }
     const day = toDate(date);
-    return day
-      ? t('today.when.date', { month: day.getMonth() + 1, day: day.getDate(), time })
-      : time;
+    return day ? t('today.when.date', { month: formatMonth(day), day: day.getDate(), time }) : time;
   }
   let rows = $derived(shown.map((item) => ({ item, when: whenText(item) })));
 </script>
@@ -288,7 +288,7 @@
         aria-pressed={!searching && statuses.includes(status)}
         onclick={() => toggleStatus(status)}
       >
-        {t('clientList.status', { status, count })}
+        {t('clientList.status', { status: valueText('case_status', status), count })}
       </button>
     {/each}
   </div>
@@ -308,7 +308,7 @@
         {/each}
       </select>
     {/if}
-    <span>{t('clientList.count', { count: shown.length })}</span>
+    <span>{plural('clientList.count', shown.length)}</span>
   </div>
 
   <div class="cp-col items">
@@ -347,7 +347,7 @@
           </span>
           <span class="cp-row tags">
             <span class="tn-tag" class:tn-tag-success={item.case_status === '晤談中'}>
-              {item.case_status}
+              {valueText('case_status', item.case_status)}
             </span>
             {#if pendingIds.has(item.id)}
               <span class="tn-tag tn-tag-warning">{t('today.pending.title')}</span>
@@ -358,7 +358,7 @@
                 class:tn-tag-warning={item.risk_level === '中'}
                 class:tn-tag-danger={item.risk_level === '高'}
               >
-                {t('today.risk', { level: item.risk_level })}
+                {t('today.risk', { level: valueText('risk_level', item.risk_level) })}
               </span>
             {/if}
           </span>

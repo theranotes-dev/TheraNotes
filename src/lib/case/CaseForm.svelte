@@ -9,10 +9,11 @@
   import { resolve } from '$app/paths';
   import { onDestroy, onMount, tick } from 'svelte';
   import { scrollBehavior } from '#lib/appearance/display.svelte.ts';
+  import { errorText } from '#lib/errors.ts';
   import DateField from '#lib/ui/DateField.svelte';
   import { firstInvalidDate } from '#lib/ui/dateGrid.ts';
   import { createDraft, type Draft } from '#lib/drafts.ts';
-  import { formatWeekday, formatYmd } from '#lib/i18n/format.ts';
+  import { formatList, formatWeekday, formatWeekdayBrief, formatYmd } from '#lib/i18n/format.ts';
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import { goToCases, notifyCasesChanged, openCase } from '#lib/navigation.ts';
   import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
@@ -33,7 +34,6 @@
     genderOptions,
     nextSlotDates,
     nextTurn,
-    optionsOf,
     parseDraft,
     serialize,
     slotConflicts,
@@ -43,6 +43,7 @@
     visibleSections,
     type CaseFormValues
   } from './caseForm.ts';
+  import { optionsOf, valueText } from './values.ts';
   import './case.css';
 
   /** 有 caseId 是編輯，沒有是新增 */
@@ -85,11 +86,13 @@
   );
 
   // 2024-01-01 是星期一，用來取得一到日的寫法；按鈕依每週起始日排列
-  const WEEKDAYS = weekdaysInOrder().map((day) => ({
-    day,
-    short: formatWeekday(new Date(2024, 0, day), 'narrow'),
-    long: formatWeekday(new Date(2024, 0, day), 'long')
-  }));
+  let weekdays = $derived(
+    weekdaysInOrder().map((day) => ({
+      day,
+      short: formatWeekdayBrief(new Date(2024, 0, day)),
+      long: formatWeekday(new Date(2024, 0, day), 'long')
+    }))
+  );
 
   function labelOf(field: string): string {
     const own: Record<string, MessageKey> = {
@@ -111,7 +114,7 @@
   }
 
   function optionLabel(field: string, value: string): string {
-    return field === 'gender' && value === '' ? t('caseForm.gender.none') : value;
+    return field === 'gender' && value === '' ? t('caseForm.gender.none') : valueText(field, value);
   }
 
   function segOptions(field: string): string[] {
@@ -129,7 +132,7 @@
     draftFailed = !saved;
     if (!saved) return;
     draftSaved = true;
-    dismissProblem(t('record.draftFailed'));
+    dismissProblem('record.draftFailed');
   }
 
   async function restoreDraft(start: CaseFormValues) {
@@ -189,7 +192,7 @@
       ready = true;
     } catch (error) {
       console.error('讀取個案資料失敗:', error);
-      failed = String(error);
+      failed = errorText(error);
     }
   }
 
@@ -205,7 +208,8 @@
   onDestroy(() => {
     if (left) return;
     void draft?.finish().then((saved) => {
-      if (!saved) showProblem(t('record.draftFailed'), t('record.draftFailed.left'));
+      if (!saved)
+        showProblem(t('record.draftFailed'), t('record.draftFailed.left'), 'record.draftFailed');
     });
   });
 
@@ -261,7 +265,12 @@
           try {
             form.text[slot] = await addAttachment(file, savedId);
           } catch (error) {
-            throw `${labelOf(slot)}：${attachmentErrorText(error)}`;
+            console.error('加入附件失敗:', error);
+            saveError = t('common.field', {
+              name: labelOf(slot),
+              value: attachmentErrorText(error)
+            });
+            return;
           }
           pending[slot] = null;
         }
@@ -277,25 +286,31 @@
           try {
             await addAttachment(file, savedId, slot);
           } catch (error) {
-            failedUploads.push(`${labelOf(slot)}（${attachmentErrorText(error)}）`);
+            console.error('加入附件失敗:', error);
+            failedUploads.push(
+              t('caseForm.uploadFailed.item', {
+                name: labelOf(slot),
+                reason: attachmentErrorText(error)
+              })
+            );
           }
         }
       }
       left = true;
       await draft?.discard();
-      dismissProblem(t('record.draftFailed'));
+      dismissProblem('record.draftFailed');
       notifyCasesChanged();
       showToast(t(original ? 'caseForm.updated' : 'caseForm.created'));
       if (failedUploads.length > 0) {
         showProblem(
           t('caseForm.uploadFailed'),
-          t('caseForm.uploadFailed.next', { list: failedUploads.join('、') })
+          t('caseForm.uploadFailed.next', { list: formatList(failedUploads) })
         );
       }
       void openCase(savedId);
     } catch (error) {
       console.error('儲存個案資料失敗:', error);
-      saveError = String(error);
+      saveError = errorText(error);
     } finally {
       saving = false;
     }
@@ -304,7 +319,7 @@
   async function cancel() {
     left = true;
     await draft?.discard();
-    dismissProblem(t('record.draftFailed'));
+    dismissProblem('record.draftFailed');
     if (caseId !== null) void openCase(caseId);
     else void goToCases();
   }
@@ -335,7 +350,7 @@
   }
 
   function slotText(): string {
-    const day = WEEKDAYS.find((entry) => entry.day === form.recurr_day_of_week);
+    const day = weekdays.find((entry) => entry.day === form.recurr_day_of_week);
     return `${day?.long ?? ''} ${(form.text.recurr_start_time ?? '').slice(0, 5)}`.trim();
   }
 </script>
@@ -443,7 +458,7 @@
                     <div class="tn-field fit">
                       <span class="label" id="{fieldId}-label">{labelOf(field)}</span>
                       <div class="seg" role="group" aria-labelledby="{fieldId}-label">
-                        {#each WEEKDAYS as entry (entry.day)}
+                        {#each weekdays as entry (entry.day)}
                           <button
                             type="button"
                             aria-pressed={form.recurr_day_of_week === entry.day}
@@ -486,7 +501,7 @@
                       <label class="label" for={fieldId}>{labelOf(field)}</label>
                       <select class="tn-input" id={fieldId} bind:value={form.text[field]}>
                         {#each selectOptions(field) as option (option)}
-                          <option value={option}>{option}</option>
+                          <option value={option}>{valueText(field, option)}</option>
                         {/each}
                       </select>
                     </div>
@@ -577,7 +592,7 @@
                 <div>
                   {t(original ? 'caseForm.conflict.edit' : 'caseForm.conflict.new', {
                     slot: slotText(),
-                    names: conflicts.map(conflictName).join('、')
+                    names: formatList(conflicts.map(conflictName))
                   })}
                 </div>
               </div>

@@ -53,7 +53,7 @@ describe('moveLegacyDrafts', () => {
 
   it('後端失敗時保留舊草稿，下次再試', async () => {
     localStorage.setItem('newCaseForm_autosave', '{"name":"甲"}');
-    invoke.mockRejectedValueOnce('資料庫未連接或未解鎖');
+    invoke.mockRejectedValueOnce('NOT_SIGNED_IN');
 
     await moveLegacyDrafts();
     expect(localStorage.getItem('newCaseForm_autosave')).toBe('{"name":"甲"}');

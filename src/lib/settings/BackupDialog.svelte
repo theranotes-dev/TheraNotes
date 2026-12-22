@@ -3,6 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
+  import { errorText } from '#lib/errors.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -13,7 +14,7 @@
   import { showToast } from '#lib/ui/toast.svelte.ts';
   import '#lib/case/case.css';
   import { withoutClosing } from '#lib/shell/closeGuard.ts';
-  import { backupErrorText, FOLDER_MISSING } from './backup.ts';
+  import { FOLDER_MISSING } from './backup.ts';
   import BackupStatus from './BackupStatus.svelte';
 
   type Props = {
@@ -78,7 +79,7 @@
       ondone();
     } catch (backupError) {
       console.error('備份失敗:', backupError);
-      const reason = backupErrorText(String(backupError));
+      const reason = errorText(backupError);
       if (String(backupError) === FOLDER_MISSING) error = reason;
       else failed = reason;
     } finally {

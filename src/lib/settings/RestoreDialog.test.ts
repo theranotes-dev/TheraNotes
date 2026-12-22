@@ -145,7 +145,11 @@ describe('還原資料庫（畫布 A29）', () => {
   });
 
   it('還原失敗時說明資料沒有變動；連線已關閉時只能重新登入', async () => {
-    restoreError = { code: 'RESTORE_FAILED', detail: '磁碟空間不足', signedOut: false };
+    restoreError = {
+      code: 'RESTORE_FAILED',
+      detail: 'No space left on device (os error 28)',
+      signedOut: false
+    };
     render(RestoreDialog, { open: true });
     await fireEvent.click(button('瀏覽'));
     await screen.findByText('27 位個案、214 筆紀錄');

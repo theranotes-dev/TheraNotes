@@ -35,7 +35,7 @@ beforeEach(async () => {
       case 'sidebar_data':
         return structuredClone(data);
       case 'save_sidebar_preferences':
-        if (failSave) throw '資料庫未連接或未解鎖';
+        if (failSave) throw 'NOT_SIGNED_IN';
         return args.preferences;
       case 'reorder_case_groups': {
         const ids = args.groupIds as number[];
@@ -156,7 +156,7 @@ describe('設定「側欄」', () => {
     render(SidebarSettings);
     await fireEvent.click(screen.getByRole('button', { name: '8' }));
     const alert = await screen.findByRole('alert');
-    expect(within(alert).getByText('資料庫未連接或未解鎖')).toBeInTheDocument();
+    expect(within(alert).getByText('資料庫已關閉，請重新登入。')).toBeInTheDocument();
     expect(sidebarSettings.recentCount).toBe(5);
     expect(pressed('5')).toBe('true');
 

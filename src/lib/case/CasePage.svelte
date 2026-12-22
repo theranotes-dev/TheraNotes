@@ -9,7 +9,8 @@
   import { invoke } from '@tauri-apps/api/core';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { resolve } from '$app/paths';
-  import { formatWeekday, toDate } from '#lib/i18n/format.ts';
+  import { errorText } from '#lib/errors.ts';
+  import { formatMonth, formatWeekday, toDate } from '#lib/i18n/format.ts';
   import { plural, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import {
     editCase,
@@ -60,6 +61,7 @@
   import FieldPanel from './FieldPanel.svelte';
   import RecordList from './RecordList.svelte';
   import { forgetUploads, uploadsOf } from './uploads.svelte.ts';
+  import { valueText } from './values.ts';
 
   let { caseId }: { caseId: number } = $props();
 
@@ -81,14 +83,14 @@
     menuOpen = false;
     const next = !pinned;
     try {
-      dismissProblem(t('case.pinFailed'));
+      dismissProblem('case.pinFailed');
       const undo = await setPinned(caseId, next);
       showToast(t(next ? 'case.pinned' : 'case.unpinned'), {
         action: { label: t('common.undo'), run: undo }
       });
     } catch (error) {
       console.error('變更釘選失敗:', error);
-      showProblem(t('case.pinFailed'), t('common.tryAgainLater'));
+      showProblem(t('case.pinFailed'), t('common.tryAgainLater'), 'case.pinFailed');
     }
   }
   let exporting = $state(false);
@@ -156,7 +158,7 @@
       void recordRecent(caseId);
     } catch (error) {
       console.error('讀取個案資料失敗:', error);
-      failed = String(error);
+      failed = errorText(error);
     }
   }
 
@@ -184,7 +186,7 @@
       attachments = files;
     } catch (error) {
       console.error('讀取附件失敗:', error);
-      fileFailed = String(error);
+      fileFailed = errorText(error);
     }
   }
 
@@ -217,7 +219,7 @@
       return t('today.when.weekday', { weekday: formatWeekday(date), time: occurrence.time });
     }
     return t('today.when.date', {
-      month: date.getMonth() + 1,
+      month: formatMonth(date),
       day: date.getDate(),
       time: occurrence.time
     });
@@ -232,10 +234,10 @@
     if (schedule && location) parts.push(t('case.line.withLocation', { schedule, location }));
     else if (schedule || location) parts.push(schedule || location || '');
     parts.push(
-      sessions.length > 0 ? t('case.line.count', { count: sessions.length }) : t('case.line.none')
+      sessions.length > 0 ? plural('case.line.count', sessions.length) : t('case.line.none')
     );
     if (next) parts.push(t('case.line.next', { when: when(next) }));
-    return parts.join('　·　');
+    return parts.join(t('common.separator'));
   });
 
   // 設定的表單欄位關閉「附件」時沒有附件分頁
@@ -372,7 +374,7 @@
       <a href={resolve('/cases')}>{t('nav.cases')}</a>
       <span>/</span>
       {#if showStatus}
-        <a href={resolve('/cases')}>{item.case_status}</a>
+        <a href={resolve('/cases')}>{valueText('case_status', item.case_status)}</a>
         <span>/</span>
       {/if}
       {#if tab === 'records'}
@@ -393,7 +395,7 @@
           <span class="cp-mono">{item.client_id}</span>
           {#if showStatus}
             <span class="tn-tag" class:tn-tag-success={item.case_status === '晤談中'}>
-              {item.case_status}
+              {valueText('case_status', item.case_status)}
             </span>
           {/if}
           {#if risk && isVisible('risk_level', visibility)}
@@ -402,7 +404,7 @@
               class:tn-tag-danger={risk === '高'}
               class:tn-tag-warning={risk === '中'}
             >
-              {t('today.risk', { level: risk })}
+              {t('today.risk', { level: valueText('risk_level', risk) })}
             </span>
           {/if}
         </div>
