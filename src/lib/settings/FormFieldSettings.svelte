@@ -8,7 +8,7 @@
   import { t } from '#lib/i18n/index.svelte.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
-  import { showToast } from '#lib/ui/toast.svelte.ts';
+  import { dismissToast, showToast } from '#lib/ui/toast.svelte.ts';
   import '#lib/case/case.css';
   import {
     allOff,
@@ -19,6 +19,7 @@
     matchingPreset,
     PRESET_IDS,
     PRESETS,
+    sameChoices,
     withOnly,
     withOption,
     type FieldOption,
@@ -29,52 +30,71 @@
 
   const uid = $props.id();
   let settings = $state.raw<Visibility | null>(null);
+  /** 最後一次確定存好的設定，存不了時回到這裡 */
+  let stored: Visibility | null = null;
   let failed = $state('');
   let loadFailed = $state('');
   let preset = $derived(settings ? matchingPreset(settings) : null);
 
   onMount(async () => {
     try {
-      settings = await invoke<Visibility>('get_field_visibility_settings');
+      settings = stored = await invoke<Visibility>('get_field_visibility_settings');
     } catch (error) {
       console.error('讀取表單欄位設定失敗:', error);
       loadFailed = String(error);
     }
   });
 
-  /** 先照新的設定顯示再存入；存不了就回到原本的設定 */
-  async function save(next: Visibility): Promise<boolean> {
-    const previous = settings;
+  // 連續勾選時依序存入，最後的結果才會是畫面上的樣子
+  let queue: Promise<unknown> = Promise.resolve();
+
+  /** 先照新的設定顯示再存入；存不了就回到最後一次存好的設定 */
+  function save(next: Visibility): Promise<boolean> {
     settings = next;
     failed = '';
-    try {
-      await invoke('save_field_visibility_settings', { settings: next });
-      return true;
-    } catch (error) {
-      console.error('儲存表單欄位設定失敗:', error);
-      settings = previous;
-      failed = String(error);
-      return false;
-    }
+    const result = queue.then(async () => {
+      try {
+        await invoke('save_field_visibility_settings', { settings: next });
+        stored = next;
+        return true;
+      } catch (error) {
+        console.error('儲存表單欄位設定失敗:', error);
+        failed = String(error);
+        // 後面還有新的變更時不動畫面，由後面那次決定
+        if (settings === next) settings = stored;
+        return false;
+      }
+    });
+    queue = result;
+    return result;
   }
+
+  let undoToast: number | null = null;
 
   async function toggle(input: HTMLInputElement, item: FieldOption) {
     if (!settings) return;
+    // 「復原」會寫回整份舊設定，之後又另外勾選時就收起，免得蓋掉這次的勾選
+    if (undoToast !== null) dismissToast(undoToast);
+    undoToast = null;
     await save(withOption(settings, item, input.checked));
     if (settings) input.checked = isOn(item, settings);
   }
 
-  /** 一次改掉許多欄位：成功後說明做了什麼，並可復原 */
-  async function replaceAll(next: Visibility, message: string) {
-    const previous = settings;
-    if (!previous || !(await save(next))) return;
-    showToast(message, {
+  function offerUndo(message: string, previous: Visibility) {
+    undoToast = showToast(message, {
       action: { label: t('common.undo'), run: () => void save(previous) }
     });
   }
 
+  /** 一次改掉許多欄位：成功後說明做了什麼，並可復原。沒有任何改變時不做事 */
+  async function replaceAll(next: Visibility, message: string) {
+    const previous = settings;
+    if (!previous || sameChoices(previous, next)) return;
+    if (await save(next)) offerUndo(message, previous);
+  }
+
   function applyPreset(id: PresetId) {
-    if (!settings || preset === id) return;
+    if (!settings) return;
     void replaceAll(
       withOnly(settings, PRESETS[id]),
       t('settings.form.applied', { name: t(`settings.form.preset.${id}`) })
@@ -86,10 +106,9 @@
     if (!previous) return;
     failed = '';
     try {
-      settings = await invoke<Visibility>('reset_field_visibility_to_defaults');
-      showToast(t('settings.form.resetDone'), {
-        action: { label: t('common.undo'), run: () => void save(previous) }
-      });
+      await queue;
+      settings = stored = await invoke<Visibility>('reset_field_visibility_to_defaults');
+      if (!sameChoices(previous, stored)) offerUndo(t('settings.form.resetDone'), previous);
     } catch (error) {
       console.error('恢復表單欄位預設失敗:', error);
       failed = String(error);
@@ -212,9 +231,6 @@
   }
   .field-group + .field-group {
     border-top: 1px solid var(--line);
-  }
-  .field-group:last-child {
-    padding-bottom: 0;
   }
   .side {
     flex: none;

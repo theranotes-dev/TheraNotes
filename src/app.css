@@ -1,3 +1,8 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* 設計系統的勾號以 content-box 計算大小；Tailwind 的重設改成 border-box，勾號會變小 */
+.tn-check input:checked::after {
+  box-sizing: content-box;
+}

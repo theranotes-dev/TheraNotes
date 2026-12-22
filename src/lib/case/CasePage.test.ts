@@ -180,6 +180,23 @@ describe('個案頁', () => {
     expect(screen.getByText('A2●●●●●●21')).toBeInTheDocument();
   });
 
+  it('關掉附件與家庭圖就沒有附件分頁，關掉危機程度與個案狀態就不標出', async () => {
+    visibility = {
+      show_family_genogram: false,
+      show_attachment_1: false,
+      show_attachment_2: false,
+      show_attachment_3: false,
+      show_case_status: false
+    };
+    await renderPage();
+    await waitFor(() => expect(screen.queryByRole('tab', { name: /附件/ })).toBeNull());
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    expect(screen.queryByText(String(item.case_status))).toBeNull();
+    // 左右鍵在顯示的分頁之間循環
+    await fireEvent.keyDown(screen.getByRole('tab', { name: /諮商紀錄/ }), { key: 'ArrowLeft' });
+    expect(screen.getByRole('tab', { name: '臨床資訊' })).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('臨床資訊與附件分頁', async () => {
     await renderPage();
     await fireEvent.click(screen.getByRole('tab', { name: '臨床資訊' }));

@@ -182,6 +182,11 @@ export function countOn(group: FieldGroup, settings: Visibility): number {
   return group.options.filter((item) => isOn(item, settings)).length;
 }
 
+/** 兩份設定的勾選是否相同 */
+export function sameChoices(a: Visibility, b: Visibility): boolean {
+  return OPTIONS.every((item) => isOn(item, a) === isOn(item, b));
+}
+
 /** 目前的勾選與哪一個快速套用完全相同；都不同時是 null */
 export function matchingPreset(settings: Visibility): PresetId | null {
   return (

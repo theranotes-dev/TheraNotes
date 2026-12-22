@@ -41,7 +41,6 @@
     CASE_TABS,
     CLINICAL_MAIN,
     CLINICAL_SIDE,
-    FILE_FIELDS,
     fieldLabel,
     fileCount,
     fileName,
@@ -51,7 +50,8 @@
     scheduleText,
     sessionStamp,
     type CaseTab,
-    type Panel
+    type Panel,
+    visibleFileFields
   } from './caseView.ts';
   import DeleteCaseDialog from './DeleteCaseDialog.svelte';
   import FieldPanel from './FieldPanel.svelte';
@@ -178,9 +178,15 @@
     return parts.join('　·　');
   });
 
+  // 設定裡關閉的附件欄位不列出；兩種附件都關閉時沒有附件分頁
+  const fileFields = $derived(visibleFileFields(visibility));
+  const shownFiles = $derived(item ? fileFields.filter((field) => hasValue(item!, field)) : []);
+  const showStatus = $derived(!!item?.case_status && isVisible('case_status', visibility));
+  const tabs = $derived(CASE_TABS.filter((id) => id !== 'files' || fileFields.length > 0));
+
   function tabLabel(id: CaseTab): string {
     const label = t(`case.tab.${id}` as MessageKey);
-    const count = id === 'records' ? sessions.length : id === 'files' ? files : 0;
+    const count = id === 'records' ? sessions.length : id === 'files' ? shownFiles.length : 0;
     return count > 0 ? t('case.tab.count', { label, count }) : label;
   }
 
@@ -188,8 +194,7 @@
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     if (!step) return;
     event.preventDefault();
-    const index = (CASE_TABS.indexOf(tab) + step + CASE_TABS.length) % CASE_TABS.length;
-    tab = CASE_TABS[index];
+    tab = tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length];
     document.getElementById(`case-tab-${tab}`)?.focus();
   }
 
@@ -277,8 +282,10 @@
     <nav class="cp-crumb" aria-label={t('case.crumb')}>
       <a href={resolve('/cases')}>{t('nav.cases')}</a>
       <span>/</span>
-      <a href={resolve('/cases')}>{item.case_status}</a>
-      <span>/</span>
+      {#if showStatus}
+        <a href={resolve('/cases')}>{item.case_status}</a>
+        <span>/</span>
+      {/if}
       {#if tab === 'records'}
         <b>{item.name}</b>
       {:else}
@@ -295,12 +302,12 @@
         <div class="cp-row name">
           <h1 class="cp-t2">{item.name}</h1>
           <span class="cp-mono">{item.client_id}</span>
-          {#if item.case_status}
+          {#if showStatus}
             <span class="tn-tag" class:tn-tag-success={item.case_status === '晤談中'}>
               {item.case_status}
             </span>
           {/if}
-          {#if risk}
+          {#if risk && isVisible('risk_level', visibility)}
             <span
               class="tn-tag"
               class:tn-tag-danger={risk === '高'}
@@ -398,7 +405,7 @@
     </div>
 
     <div class="tn-tabs" role="tablist">
-      {#each CASE_TABS as id (id)}
+      {#each tabs as id (id)}
         <button
           type="button"
           class="tn-tab"
@@ -509,14 +516,14 @@
         {:else}
           <p class="cp-cap">{t('case.clinical.empty')}</p>
         {/if}
-      {:else if files === 0}
+      {:else if shownFiles.length === 0}
         <div class="cp-pane cp-col empty">
           <h2 class="cp-t3">{t('case.files.empty')}</h2>
           <p class="cp-cap">{t('case.files.emptyBody')}</p>
         </div>
       {:else}
         <section class="cp-pane cp-col">
-          {#each FILE_FIELDS.filter((field) => hasValue(item!, field)) as field, index (field)}
+          {#each shownFiles as field, index (field)}
             {@const path = String(item[field])}
             <div class="cp-row file-row" class:first={index === 0}>
               <span class="file-icon">

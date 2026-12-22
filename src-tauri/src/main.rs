@@ -436,7 +436,14 @@ fn save_field_visibility_settings_file(
     let field_visibility_path = system_dir.join("field_visibility.json");
 
     let content = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
-    fs::write(&field_visibility_path, content).map_err(|e| e.to_string())?;
+    // 先寫到旁邊的暫存檔再換過去：寫到一半失敗時，原本的設定還在
+    let tmp = system_dir.join("field_visibility.json.tmp");
+    fs::write(&tmp, content)
+        .and_then(|_| fs::rename(&tmp, &field_visibility_path))
+        .map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            e.to_string()
+        })?;
     Ok(())
 }
 

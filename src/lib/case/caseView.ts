@@ -189,7 +189,12 @@ export function tagsOf(item: Case): string[] {
   return parseHashTags(item.case_tags ?? '');
 }
 
-/** 個案有幾個附件 */
+/** 附件分頁列出的欄位；沒有啟用任何附件欄位時是空的，個案頁不顯示附件分頁 */
+export function visibleFileFields(visibility: Record<string, boolean> | null): (keyof Case)[] {
+  return FILE_FIELDS.filter((field) => isVisible(field as FieldName, visibility));
+}
+
+/** 個案有幾個附件（含設定裡關閉的，刪除個案時要如實說明） */
 export function fileCount(item: Case): number {
   return FILE_FIELDS.filter((field) => hasValue(item, field)).length;
 }

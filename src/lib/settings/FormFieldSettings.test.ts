@@ -121,6 +121,45 @@ describe('設定「表單欄位」', () => {
     expect(toasts).toHaveLength(0);
   });
 
+  it('沒有任何改變時不顯示操作訊息', async () => {
+    await open();
+    await fireEvent.click(screen.getByRole('button', { name: '全選' }));
+    await waitFor(() => expect(toasts).toHaveLength(1));
+    dismissAllToasts();
+    await fireEvent.click(screen.getByRole('button', { name: '全選' }));
+    expect(toasts).toHaveLength(0);
+  });
+
+  it('套用後又另外勾選，就收起復原，免得蓋掉後來的勾選', async () => {
+    await open();
+    await fireEvent.click(screen.getByRole('button', { name: '最精簡' }));
+    await waitFor(() => expect(toasts).toHaveLength(1));
+    await fireEvent.click(box('聯絡方式', '地址'));
+    expect(toasts).toHaveLength(0);
+    await waitFor(() => expect(stored.show_address).toBe(true));
+  });
+
+  it('連續勾選時，前一次存不了不影響後一次', async () => {
+    await open();
+    let first = true;
+    const original = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command: string, args: never) => {
+      if (command === 'save_field_visibility_settings' && first) {
+        first = false;
+        throw '磁碟忙碌';
+      }
+      return original(command, args);
+    });
+    const phone = box('聯絡方式', '電話');
+    const email = box('聯絡方式', 'Email');
+    await Promise.all([fireEvent.click(phone), fireEvent.click(email)]);
+    await waitFor(() => expect(stored.show_email).toBe(true));
+    // 畫面與存下的設定一致
+    await waitFor(() => expect(phone).toBeChecked());
+    expect(stored.show_phone).toBe(true);
+    expect(email).toBeChecked();
+  });
+
   it('讀不到設定時說明原因，不顯示欄位', async () => {
     invoke.mockRejectedValueOnce('無法讀取');
     render(FormFieldSettings);
