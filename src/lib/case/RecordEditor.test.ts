@@ -1,10 +1,12 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 const goto = vi.fn();
 vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) }));
+const pick = vi.fn();
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: (...args: unknown[]) => pick(...args) }));
 
 import { startRecord } from '#lib/navigation.ts';
 import type { Case, Session } from '#lib/types.ts';
@@ -41,6 +43,7 @@ beforeEach(() => {
       title: '第 1 次晤談',
       notes: '建立作息紀錄表。',
       psychologist_notes: null,
+      session_tags: null,
       created_at: ''
     },
     {
@@ -51,6 +54,7 @@ beforeEach(() => {
       title: '第 2 次晤談',
       notes: '睡眠較前兩週穩定。',
       psychologist_notes: '下次可溫和探問。',
+      session_tags: null,
       created_at: ''
     }
   ];
@@ -71,6 +75,12 @@ beforeEach(() => {
       case 'save_draft':
         drafts.set(draftKey(args), String(args.content));
         return null;
+      case 'list_record_tags':
+        return ['#家庭 #睡眠', '#睡眠', '#作息'];
+      case 'list_cases':
+        return [item];
+      case 'add_session':
+        return 12;
       case 'discard_draft':
         drafts.delete(draftKey(args));
         return null;
@@ -119,7 +129,8 @@ describe('撰寫紀錄', () => {
         sessionTime: '14:00',
         title: '第 3 次晤談',
         notes: '今天的內容',
-        psychologistNotes: expect.stringContaining('對晤談的想法：')
+        psychologistNotes: expect.stringContaining('對晤談的想法：'),
+        sessionTags: null
       })
     );
     await waitFor(() =>
@@ -215,6 +226,96 @@ describe('撰寫紀錄', () => {
       expect(goto).toHaveBeenLastCalledWith(expect.stringMatching(/\/cases\/1$/))
     );
     expect(drafts.size).toBe(1);
+  });
+
+  it('加入與移除標籤：可一次輸入多個，也可點選用過的', async () => {
+    sessions[1].session_tags = '#家庭';
+    await renderEditor(4);
+    const row = within(screen.getByRole('group', { name: '標籤' }));
+    expect(row.getByText('#家庭')).toBeInTheDocument();
+    await fireEvent.click(row.getByRole('button', { name: '新增標籤' }));
+    const input = row.getByRole('textbox', { name: '新標籤' });
+    // 用過的標籤常用的在前，已加的不再建議
+    await waitFor(() =>
+      expect(
+        row.getAllByRole('button', { name: /^#/ }).map((one) => one.textContent?.trim())
+      ).toEqual(['#睡眠', '#作息'])
+    );
+    await fireEvent.input(input, { target: { value: '#工作 界線、家庭' } });
+    await fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(row.queryByText('#工作')).not.toBeInTheDocument();
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    await fireEvent.click(row.getByRole('button', { name: '#睡眠' }));
+    await fireEvent.click(row.getByRole('button', { name: '移除標籤「家庭」' }));
+    // 打了字直接去按儲存，也要加入
+    await fireEvent.input(input, { target: { value: '夢' } });
+    vi.spyOn(document, 'hasFocus').mockReturnValueOnce(true);
+    await fireEvent.focusOut(input);
+    await fireEvent.click(screen.getByRole('button', { name: '儲存紀錄' }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('update_session', {
+        sessionData: expect.objectContaining({ id: 4, session_tags: '#工作 #界線 #睡眠 #夢' })
+      })
+    );
+  });
+
+  it('標籤打到一半：按 Ctrl S 會一併儲存，切換到其他程式時不加入，按 Esc 收起', async () => {
+    await renderEditor(4);
+    const row = within(screen.getByRole('group', { name: '標籤' }));
+    await fireEvent.click(row.getByRole('button', { name: '新增標籤' }));
+    await fireEvent.input(row.getByRole('textbox'), { target: { value: '家' } });
+    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    await fireEvent.focusOut(row.getByRole('textbox'));
+    expect(row.getByRole('textbox')).toHaveValue('家');
+    focused.mockReturnValue(true);
+    await fireEvent.keyDown(row.getByRole('button', { name: '#家庭' }), { key: 'Escape' });
+    expect(row.queryByRole('textbox')).not.toBeInTheDocument();
+
+    await fireEvent.click(row.getByRole('button', { name: '新增標籤' }));
+    await fireEvent.input(row.getByRole('textbox'), { target: { value: '睡眠' } });
+    window.dispatchEvent(new CustomEvent('app-save-trigger'));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('update_session', {
+        sessionData: expect.objectContaining({ session_tags: '#睡眠' })
+      })
+    );
+    focused.mockRestore();
+  });
+
+  it('設定中關閉附件時不提供「附加檔案」', async () => {
+    const usual = invoke.getMockImplementation();
+    invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) =>
+      command === 'get_field_visibility_settings'
+        ? { show_attachments: false }
+        : usual?.(command, args)
+    );
+    await renderEditor();
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: '附加檔案' })).not.toBeInTheDocument()
+    );
+    expect(screen.getByRole('button', { name: '新增標籤' })).toBeInTheDocument();
+  });
+
+  it('附加的檔案留在草稿，儲存後加入這一筆紀錄', async () => {
+    pick.mockResolvedValue(['/tmp/量表.pdf', '/tmp/家庭圖.png']);
+    const first = render(RecordEditor, { caseId: 1, sessionId: null });
+    await fireEvent.click(await screen.findByRole('button', { name: '附加檔案' }));
+    await fireEvent.click(await screen.findByRole('button', { name: '移除「家庭圖.png」' }));
+    expect(screen.queryByText('家庭圖.png')).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: '暫存為草稿' }));
+    await waitFor(() => expect(drafts.size).toBe(1));
+    expect(invoke).not.toHaveBeenCalledWith('add_attachment_file', expect.anything());
+    first.unmount();
+
+    await renderEditor();
+    expect(screen.getByText('量表.pdf')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: '儲存紀錄' }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith(
+        'add_attachment_file',
+        expect.objectContaining({ path: '/tmp/量表.pdf', caseId: 1, sessionId: 12 })
+      )
+    );
   });
 
   it('改回原本的內容時不留草稿', async () => {

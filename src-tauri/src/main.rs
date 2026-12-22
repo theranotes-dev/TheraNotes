@@ -121,6 +121,8 @@ struct Session {
     title: Option<String>,
     notes: Option<String>,
     psychologist_notes: Option<String>,
+    /// 紀錄標籤，寫法同個案標籤：`#睡眠 #家庭`
+    session_tags: Option<String>,
     created_at: String,
 }
 
@@ -1158,19 +1160,29 @@ fn add_session(
     title: String,
     notes: String,
     psychologist_notes: String,
+    session_tags: Option<String>,
     db_conn: State<DbConnection>,
-) -> Result<(), String> {
+) -> Result<i64, String> {
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
 
     conn.execute(
-        "INSERT INTO sessions (case_id, session_date, session_time, title, notes, psychologist_notes)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        rusqlite::params![case_id, session_date, session_time, title, notes, psychologist_notes],
+        "INSERT INTO sessions (case_id, session_date, session_time, title, notes, psychologist_notes,
+                               session_tags)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        rusqlite::params![
+            case_id,
+            session_date,
+            session_time,
+            title,
+            notes,
+            psychologist_notes,
+            session_tags
+        ],
     ).map_err(|e| e.to_string())?;
 
     println!("成功新增諮商紀錄，個案 ID: {}", case_id);
-    Ok(())
+    Ok(conn.last_insert_rowid())
 }
 
 #[tauri::command]
@@ -1179,7 +1191,7 @@ fn list_sessions(case_id: i64, db_conn: State<DbConnection>) -> Result<Vec<Sessi
     let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
 
     let mut stmt = conn.prepare(
-        "SELECT id, case_id, session_date, session_time, title, notes, psychologist_notes, created_at
+        "SELECT id, case_id, session_date, session_time, title, notes, psychologist_notes, session_tags, created_at
          FROM sessions WHERE case_id = ?1 ORDER BY session_date DESC"
     ).map_err(|e| e.to_string())?;
 
@@ -1193,7 +1205,8 @@ fn list_sessions(case_id: i64, db_conn: State<DbConnection>) -> Result<Vec<Sessi
                 title: row.get(4)?,
                 notes: row.get(5)?,
                 psychologist_notes: row.get(6)?,
-                created_at: row.get(7)?,
+                session_tags: row.get(7)?,
+                created_at: row.get(8)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -1212,7 +1225,7 @@ fn get_session_details(id: i64, db_conn: State<DbConnection>) -> Result<Session,
     let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
 
     let session = conn.query_row(
-        "SELECT id, case_id, session_date, session_time, title, notes, psychologist_notes, created_at
+        "SELECT id, case_id, session_date, session_time, title, notes, psychologist_notes, session_tags, created_at
          FROM sessions WHERE id = ?1",
         [id],
         |row| {
@@ -1224,7 +1237,8 @@ fn get_session_details(id: i64, db_conn: State<DbConnection>) -> Result<Session,
                 title: row.get(4)?,
                 notes: row.get(5)?,
                 psychologist_notes: row.get(6)?,
-                created_at: row.get(7)?,
+                session_tags: row.get(7)?,
+                created_at: row.get(8)?,
             })
         }
     ).map_err(|e| e.to_string())?;
@@ -1238,14 +1252,16 @@ fn update_session(session_data: Session, db_conn: State<DbConnection>) -> Result
     let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
 
     conn.execute(
-        "UPDATE sessions SET session_date = ?1, session_time = ?2, title = ?3, notes = ?4, psychologist_notes = ?5
-         WHERE id = ?6",
+        "UPDATE sessions SET session_date = ?1, session_time = ?2, title = ?3, notes = ?4, psychologist_notes = ?5,
+                             session_tags = ?6
+         WHERE id = ?7",
         rusqlite::params![
             session_data.session_date,
             session_data.session_time,
             session_data.title,
             session_data.notes,
             session_data.psychologist_notes,
+            session_data.session_tags,
             session_data.id
         ],
     ).map_err(|e| e.to_string())?;
@@ -1342,6 +1358,25 @@ fn today_data(
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
     theranotes_lib::today::load(conn, &from, &to, &today).map_err(|e| e.to_string())
+}
+
+/// 搜尋所有個案的諮商紀錄。紀錄多時要讀一會兒，在背景執行緒做，輸入時畫面不會停住
+#[tauri::command(async)]
+fn search_records(
+    query: String,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::search::Found, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::search::records(conn, &query).map_err(|e| e.to_string())
+}
+
+/// 所有紀錄用過的標籤，一筆紀錄一個字串；新增標籤時用來建議
+#[tauri::command(async)]
+fn list_record_tags(db_conn: State<DbConnection>) -> Result<Vec<String>, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::search::record_tags(conn).map_err(|e| e.to_string())
 }
 
 /// 隱藏一筆待補紀錄。hidden_until 是本地時間 YYYY-MM-DDTHH:MM，不給表示一直隱藏
@@ -2834,11 +2869,13 @@ async fn list_case_attachments(
     .await
 }
 
-/// 存入附件；有指定欄位（家庭圖）時同時把參照寫進個案的該欄位。回傳參照。
+/// 存入附件；有指定欄位（家庭圖）時同時把參照寫進個案的該欄位，有指定紀錄時屬於那次紀錄。
+/// 回傳參照。
 fn store_case_attachment(
     conn: &Connection,
     case_id: i64,
     slot: Option<&str>,
+    session_id: Option<i64>,
     store: impl FnOnce(&Connection) -> attachments::Result<i64>,
 ) -> attachments::Result<String> {
     use attachments::AttachmentError;
@@ -2856,6 +2893,9 @@ fn store_case_attachment(
         return Err(AttachmentError::Invalid("找不到指定的個案"));
     }
     let id = store(&transaction)?;
+    if session_id.is_some() {
+        attachments::assign_session(&transaction, id, session_id)?;
+    }
     let info = attachments::info(&transaction, id)?.ok_or(AttachmentError::NotFound)?;
     let reference = attachments::make_ref(id, &info.file_name);
     if let Some(slot) = slot {
@@ -2874,6 +2914,7 @@ async fn add_attachment_file(
     path: String,
     case_id: i64,
     slot: Option<String>,
+    session_id: Option<i64>,
     app_handle: AppHandle,
 ) -> Result<String, String> {
     // 讀檔時不佔用資料庫：檔案在雲端或網路資料夾時可能很慢，其他畫面仍要能操作
@@ -2883,7 +2924,7 @@ async fn add_attachment_file(
     .await
     .map_err(|e| e.to_string())??;
     attachment_work(app_handle, move |conn, _| {
-        store_case_attachment(conn, case_id, slot.as_deref(), |conn| {
+        store_case_attachment(conn, case_id, slot.as_deref(), session_id, |conn| {
             attachments::add_bytes(
                 conn,
                 attachments::NewAttachment {
@@ -2936,7 +2977,7 @@ async fn add_attachment_bytes(
                 limit: attachments::MAX_UPLOAD_BYTES,
             });
         }
-        store_case_attachment(conn, pasted.case_id, pasted.slot.as_deref(), |conn| {
+        store_case_attachment(conn, pasted.case_id, pasted.slot.as_deref(), None, |conn| {
             attachments::add_bytes(
                 conn,
                 attachments::NewAttachment {
@@ -3385,6 +3426,8 @@ fn main() {
             discard_draft,
             import_legacy_drafts,
             today_data,
+            search_records,
+            list_record_tags,
             dismiss_pending_record,
             restore_pending_record,
             get_schedule_preferences,

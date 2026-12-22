@@ -1,12 +1,13 @@
 <!--
   新介面的外框：左邊側欄，右邊是目前的頁面（畫布 A0 的版面）。登入後才會出現。
-  同時負責整個程式只需要一份的東西：操作訊息、贊助提示、使用導覽，以及登入後的自動備份檢查。
+  同時負責整個程式只需要一份的東西：Ctrl F 搜尋、操作訊息、贊助提示、使用導覽，以及登入後的自動備份檢查。
 -->
 <script lang="ts">
   import { BACKUP_FINISHED } from '#lib/settings/backup.ts';
   import { onMount, type Snippet } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { page } from '$app/state';
+  import SearchDialog from './SearchDialog.svelte';
   import Sidebar from './Sidebar.svelte';
   import Toaster from '#lib/ui/Toaster.svelte';
   import DonationReminder from '#lib/about/DonationReminder.svelte';
@@ -130,6 +131,7 @@
   </div>
 </div>
 
+<SearchDialog />
 <Toaster raised={reminderShown} />
 <DonationReminder bind:shown={reminderShown} />
 <OnboardingTour

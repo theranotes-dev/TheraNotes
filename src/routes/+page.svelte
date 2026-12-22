@@ -36,6 +36,7 @@
     type TodayData
   } from '#lib/today/schedule.ts';
   import type { Appointment, Case, Session } from '#lib/types.ts';
+  import { openSearch } from '#lib/shell/search.svelte.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Loader from '#lib/ui/Loader.svelte';
@@ -238,6 +239,22 @@
 
 <div class="screen">
   <header class="top">
+    <button type="button" class="tn-search find" onclick={() => openSearch()}>
+      <svg
+        viewBox="0 0 24 24"
+        width="18"
+        height="18"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.75"
+        stroke-linecap="round"
+        aria-hidden="true"
+      >
+        <circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" />
+      </svg>
+      <span class="find-text">{t('search.placeholder')}</span>
+      <span class="tn-kbd" aria-hidden="true">Ctrl F</span>
+    </button>
     <span class="sp"></span>
     <button
       class="tn-expand"
@@ -572,6 +589,29 @@
   }
   .sp {
     flex: 1;
+  }
+  /* 看起來是搜尋框，按下後在搜尋視窗裡輸入 */
+  .find {
+    flex: 0 1 520px;
+    min-width: 0;
+    font: inherit;
+    color: var(--ink-muted);
+    text-align: left;
+    cursor: text;
+  }
+  .find svg {
+    flex: none;
+  }
+  .find:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+  }
+  .find-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .content {
     display: flex;

@@ -18,6 +18,7 @@
     goToToday,
     startNewCase
   } from '#lib/navigation.ts';
+  import { openSearch } from '#lib/shell/search.svelte.ts';
   import { moveLegacyDrafts } from '#lib/drafts.ts';
   import { onMount, type Snippet } from 'svelte';
   let { children }: { children: Snippet } = $props();
@@ -55,9 +56,10 @@
 
     // 全域快捷鍵處理
     function handleKeyboard(event: KeyboardEvent) {
+      // 開著 Caps Lock 時字母是大寫
+      const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       // Windows 的 WebView 預設按 F5 或 Ctrl+R 會重新載入，還沒保存的內容會消失。開發時保留
-      const reload =
-        event.key === 'F5' || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'r');
+      const reload = key === 'F5' || ((event.ctrlKey || event.metaKey) && key === 'r');
       if (reload && import.meta.env.PROD) {
         event.preventDefault();
         return;
@@ -66,45 +68,52 @@
       // 對話框開著時不換頁也不觸發背景的功能：還原碼只顯示一次，還原也不能中途離開
       if (document.querySelector('dialog[open]')) {
         const shortcut =
-          event.key === 'F1' ||
-          (event.altKey && ['1', '2', '3', 'n', 'f'].includes(event.key)) ||
-          ((event.ctrlKey || event.metaKey) && ['s', '/'].includes(event.key));
+          key === 'F1' ||
+          (event.altKey && ['1', '2', '3', 'n', 'f'].includes(key)) ||
+          ((event.ctrlKey || event.metaKey) && ['s', 'f', '/'].includes(key));
         if (shortcut) event.preventDefault();
         return;
       }
 
       // Ctrl+S 或 Cmd+S - 快速存檔
-      if ((event.ctrlKey || event.metaKey) && event.key === 's') {
+      if ((event.ctrlKey || event.metaKey) && key === 's') {
         event.preventDefault();
         triggerSave();
         return;
       }
 
-      // Alt+1 今日、Alt+2 個案、Alt+3 行事曆（畫布 A24）
-      if (event.altKey && ['1', '2', '3'].includes(event.key)) {
+      // Ctrl+F 或 Cmd+F - 搜尋個案、紀錄內容或功能。登入前也攔下，不出現 WebView 內建的尋找列
+      if ((event.ctrlKey || event.metaKey) && key === 'f') {
         event.preventDefault();
-        if (event.key === '1') void goToToday();
-        else if (event.key === '2') void goToCases();
+        if ($isAuthenticated) openSearch();
+        return;
+      }
+
+      // Alt+1 今日、Alt+2 個案、Alt+3 行事曆（畫布 A24）
+      if (event.altKey && ['1', '2', '3'].includes(key)) {
+        event.preventDefault();
+        if (key === '1') void goToToday();
+        else if (key === '2') void goToCases();
         else void goToCalendar();
         return;
       }
 
       // Alt+N - 新增個案（捲動到新增表單）
-      if (event.altKey && event.key === 'n') {
+      if (event.altKey && key === 'n') {
         event.preventDefault();
         triggerNewCase();
         return;
       }
 
       // Alt+F - 搜尋個案
-      if (event.altKey && event.key === 'f') {
+      if (event.altKey && key === 'f') {
         event.preventDefault();
         triggerSearch();
         return;
       }
 
       // Esc - 關閉彈窗/取消操作
-      if (event.key === 'Escape') {
+      if (key === 'Escape') {
         if (showShortcutsHelp) {
           showShortcutsHelp = false;
         } else {
@@ -114,7 +123,7 @@
       }
 
       // F1 或 Ctrl+/ - 顯示快捷鍵說明
-      if (event.key === 'F1' || ((event.ctrlKey || event.metaKey) && event.key === '/')) {
+      if (key === 'F1' || ((event.ctrlKey || event.metaKey) && key === '/')) {
         event.preventDefault();
         showShortcutsHelp = !showShortcutsHelp;
         return;
@@ -230,6 +239,12 @@
             <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Ctrl</kbd> +
             <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">S</kbd>
             <p class="text-sm text-warm-gray-700 mt-1">快速儲存表單</p>
+          </div>
+
+          <div class="bg-cream-100 p-3 rounded-lg">
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">Ctrl</kbd> +
+            <kbd class="px-2 py-1 bg-warm-gray-200 rounded text-sm font-semibold">F</kbd>
+            <p class="text-sm text-warm-gray-700 mt-1">{t('search.placeholder')}</p>
           </div>
 
           <div class="bg-cream-100 p-3 rounded-lg">

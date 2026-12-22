@@ -5,8 +5,10 @@
 <script lang="ts">
   import './case.css';
   import { t } from '#lib/i18n/index.svelte.ts';
+  import { tick } from 'svelte';
   import { excerpt } from '#lib/today/schedule.ts';
   import type { Session } from '#lib/types.ts';
+  import { parseHashTags } from '#lib/utils/tagUtils.ts';
   import DeleteButton from '#lib/ui/DeleteButton.svelte';
   import { sessionStamp } from './caseView.ts';
 
@@ -26,11 +28,22 @@
   );
   const uid = $props.id();
   const titleOf = (session: Session) => session.title?.trim() || t('case.records.untitled');
+
+  /** 展開指定的紀錄並捲到看得見的位置（從搜尋結果過來時） */
+  export async function reveal(id: number) {
+    if (!sessions.some((session) => session.id === id)) return;
+    openId = id;
+    await tick();
+    const toggle = document.querySelector<HTMLElement>(`[aria-controls="record-${uid}-${id}"]`);
+    toggle?.focus({ preventScroll: true });
+    toggle?.closest('article')?.scrollIntoView?.({ block: 'start' });
+  }
 </script>
 
 {#each sessions as session (session.id)}
   {@const open = openId === session.id}
   {@const bodyId = `record-${uid}-${session.id}`}
+  {@const tags = parseHashTags(session.session_tags ?? '')}
   <article class="cp-note cp-col" class:open>
     <div class="cp-row head">
       <button
@@ -74,6 +87,11 @@
         {/if}
       {:else if excerpt(session.notes)}
         <p class="cp-cap cp-clamp">{excerpt(session.notes)}</p>
+      {/if}
+      {#if tags.length > 0}
+        <div class="cp-row tags">
+          {#each tags as tag (tag)}<span class="tn-tag">#{tag}</span>{/each}
+        </div>
       {/if}
     </div>
   </article>
@@ -127,6 +145,13 @@
   .open .body {
     gap: 10px;
     margin-top: 10px;
+  }
+  .tags {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  article {
+    scroll-margin-top: 16px;
   }
   .body:empty {
     display: none;

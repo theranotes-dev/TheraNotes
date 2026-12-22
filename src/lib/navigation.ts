@@ -46,6 +46,10 @@ export function goToSettings(section: SettingsSection = 'general') {
   return goto(resolve('/settings/[[section=settingsSection]]', { section }));
 }
 
+export function goToAbout() {
+  return goto(resolve('/about'));
+}
+
 /** 開啟新增個案的表單 */
 export function startNewCase() {
   return goto(resolve('/cases/new'));
@@ -96,6 +100,29 @@ export function takeRecordRequest(caseId: number): RecordRequest | null {
   const { date, time } = pendingRecord;
   pendingRecord = null;
   return { date, time };
+}
+
+let shownRecord: { caseId: number; sessionId: number } | null = null;
+
+/** 開啟個案頁並展開指定的紀錄（從搜尋結果過來） */
+export async function showRecord(caseId: number, sessionId: number) {
+  shownRecord = { caseId, sessionId };
+  await openCase(caseId);
+  // 已經在這位個案的頁面時不會重新讀取，要另外通知
+  window.dispatchEvent(new CustomEvent('show-record'));
+}
+
+/** 個案頁讀完紀錄後取走要展開的紀錄（只能取一次）；不是這位個案的就不動 */
+export function takeShownRecord(caseId: number): number | null {
+  if (shownRecord?.caseId !== caseId) return null;
+  const { sessionId } = shownRecord;
+  shownRecord = null;
+  return sessionId;
+}
+
+/** 開啟目前個案頁的匯出視窗 */
+export function requestExport() {
+  window.dispatchEvent(new CustomEvent('export-records'));
 }
 
 /** 個案新增、修改或刪除後通知側欄等處重新讀取 */

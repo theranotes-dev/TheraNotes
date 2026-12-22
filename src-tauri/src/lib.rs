@@ -22,6 +22,8 @@ pub mod security;
 pub mod preferences;
 // 今日頁的資料查詢與待補紀錄的隱藏
 pub mod today;
+// 搜尋所有諮商紀錄
+pub mod search;
 // 側欄的釘選、自訂群組與最近開啟
 pub mod sidebar;
 // 宣告 migrations 模組供 lib 使用

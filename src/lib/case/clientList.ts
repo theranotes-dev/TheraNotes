@@ -39,7 +39,8 @@ function tagList(item: Case): string[] {
  * 以 # 開頭時只找標籤。關鍵字是空的就全部符合。
  */
 export function matchesQuery(item: Case, query: string): boolean {
-  const term = query.trim().toLowerCase();
+  // 中文輸入法打出來的 # 可能是全形
+  const term = query.trim().toLowerCase().replace(/^＃/, '#');
   if (!term) return true;
   if (term.startsWith('#')) {
     const tag = term.replace(/^#+/, '');

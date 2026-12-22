@@ -6,6 +6,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(
 const goto = vi.fn();
 vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) }));
 
+import { search } from '#lib/shell/search.svelte.ts';
 import type { Case } from '#lib/types.ts';
 import ClientList from './ClientList.svelte';
 
@@ -151,6 +152,9 @@ describe('ClientList', () => {
     await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '不存在' } });
     expect(screen.getByText('沒有符合的個案。')).toBeTruthy();
     expect(screen.getByText('0 位')).toBeTruthy();
+    // 這裡只找個案，紀錄內容改到 Ctrl F 的搜尋找
+    await fireEvent.click(screen.getByRole('button', { name: '搜尋紀錄內容' }));
+    expect(search).toMatchObject({ open: true, query: '不存在' });
   });
 
   it('排序方式會記住', async () => {

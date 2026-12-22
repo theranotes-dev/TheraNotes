@@ -30,7 +30,7 @@ pub struct Request {
     /// 沒有給時視為不含
     #[serde(default)]
     pub include_private_notes: bool,
-    /// 設定裡關閉、但有內容的欄位也匯出。刪除個案前的留存用：隱藏的欄位仍有資料，刪除後就找不回來
+    /// 設定裡關閉、但有內容的欄位，以及紀錄標籤也匯出。刪除個案前的留存用：這些資料刪除後就找不回來
     #[serde(default)]
     pub include_hidden_fields: bool,
     pub output_path: String,
@@ -63,6 +63,8 @@ pub struct Entry {
     pub notes: String,
     /// 沒有內容，或沒有選擇匯出札記時是空字串
     pub private_notes: String,
+    /// 紀錄標籤。供自己整理用，只有刪除個案前的留存才匯出，其他時候是空字串
+    pub tags: String,
 }
 
 #[derive(Debug)]
@@ -200,11 +202,15 @@ fn read_sessions(
 ) -> Result<Vec<Entry>, ExportError> {
     let mut stmt = conn.prepare(
         "SELECT id, title, session_date, session_time, notes,
-                CASE WHEN ?2 THEN psychologist_notes END
+                CASE WHEN ?2 THEN psychologist_notes END, CASE WHEN ?3 THEN session_tags END
          FROM sessions WHERE case_id = ?1
          ORDER BY session_date, COALESCE(session_time, ''), id",
     )?;
-    let mut rows = stmt.query((request.case_id, request.include_private_notes))?;
+    let mut rows = stmt.query((
+        request.case_id,
+        request.include_private_notes,
+        request.include_hidden_fields,
+    ))?;
     let mut sessions = Vec::new();
     while let Some(row) = rows.next()? {
         if !request.session_ids.contains(&row.get(0)?) {
@@ -224,6 +230,7 @@ fn read_sessions(
             time: text(3)?.chars().take(5).collect(),
             notes: filled(text(4)?),
             private_notes: filled(text(5)?),
+            tags: filled(text(6)?),
         });
     }
     Ok(sessions)
@@ -339,11 +346,12 @@ fn summary(content: &Content) -> String {
 
 /// 晤談的日期與時間
 fn when(entry: &Entry) -> String {
-    if entry.time.is_empty() {
-        entry.date.clone()
-    } else {
-        format!("{}　{}", entry.date, entry.time)
-    }
+    [&entry.date, &entry.time, &entry.tags]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join("　")
 }
 
 /// 個案資料表裡獨占一列的欄位：內容較長或有換行
@@ -388,6 +396,9 @@ fn to_text(content: &Content) -> String {
         ));
         if !entry.time.is_empty() {
             out.push_str(&format!("時間：{}\n", entry.time));
+        }
+        if !entry.tags.is_empty() {
+            out.push_str(&format!("標籤：{}\n", entry.tags));
         }
         out.push('\n');
         for (label, text) in [
@@ -627,7 +638,8 @@ mod tests {
                      '（範例）個案準時到達。' || char(10) || char(9) || '1. 記錄就寢時間',
                      '（範例札記）談到家人時停頓較多。'),
                  (3, 1, '2026-01-12', '09:00', '  ', '  ', '（範例札記）無標題的一筆。'),
-                 (4, 2, '2026-01-06', '10:00', '別人的紀錄', '（範例）', NULL);",
+                 (4, 2, '2026-01-06', '10:00', '別人的紀錄', '（範例）', NULL);
+             UPDATE sessions SET session_tags = '#睡眠 #家庭' WHERE id = 2;",
         )
         .unwrap();
         conn
@@ -788,6 +800,18 @@ mod tests {
             DateFormat::Iso,
         );
         assert_eq!(everything.case, all.case);
+
+        // 紀錄標籤供自己整理用，只有這種留存才匯出
+        assert_eq!(everything.sessions[0].tags, "#睡眠 #家庭");
+        for text in [
+            to_text(&everything),
+            docx_text(&everything),
+            serde_json::to_string(&pdf_data(&everything)).unwrap(),
+        ] {
+            assert!(text.contains("#睡眠 #家庭"));
+        }
+        assert!(!to_text(&all).contains("#睡眠"));
+        assert!(!docx_text(&all).contains("#睡眠"));
 
         // 不匯出個案基本資料時，代號也不出現
         let records_only = content(

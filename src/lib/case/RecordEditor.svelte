@@ -2,12 +2,13 @@
   撰寫紀錄（畫布 A6）：左邊寫，右邊對照上次紀錄、個案摘要或全部紀錄。
   sessionId 有值是修改既有紀錄，沒有則是新增。
   輸入的內容會自動存成草稿（加密資料庫內），下次開啟同一筆時自動帶入。
-  紀錄標籤（#72）與附加檔案（#74）還沒做，畫布上的那一列先不放。
+  選好的附件在儲存紀錄後才加入（那時才有紀錄可以歸屬），草稿只記住檔案的位置。
 -->
 <script lang="ts">
   import './case.css';
   import { onDestroy, onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
+  import { open as pickFiles } from '@tauri-apps/plugin-dialog';
   import { resolve } from '$app/paths';
   import { createDraft, type Draft } from '#lib/drafts.ts';
   import { formatTime } from '#lib/i18n/format.ts';
@@ -22,9 +23,12 @@
   import TextField from '#lib/ui/TextField.svelte';
   import Loader from '#lib/ui/Loader.svelte';
   import { dismissProblem, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
+  import { fromPath, UPLOAD_EXTENSIONS } from './attachments.ts';
   import CaseSummary from './CaseSummary.svelte';
   import { newestFirst } from './caseView.ts';
   import RecordList from './RecordList.svelte';
+  import RecordTags from './RecordTags.svelte';
+  import { uploadsOf } from './uploads.svelte.ts';
 
   let { caseId, sessionId = null }: { caseId: number; sessionId?: number | null } = $props();
 
@@ -34,6 +38,9 @@
     title: string;
     notes: string;
     psychologistNotes: string;
+    tags: string;
+    /** 儲存後要加入的附件，一行一個檔案位置 */
+    files: string;
   };
   type AsideTab = 'last' | 'summary' | 'all';
   const ASIDE_TABS: AsideTab[] = ['last', 'summary', 'all'];
@@ -51,7 +58,9 @@
     sessionTime: '',
     title: '',
     notes: '',
-    psychologistNotes: ''
+    psychologistNotes: '',
+    tags: '',
+    files: ''
   });
   let initial: Fields | null = null;
   // 讀完資料與草稿後才開始自動儲存
@@ -65,6 +74,7 @@
   let sharedDraft: Draft | null = null;
   let dateError = $state('');
   let writing = $state<HTMLElement>();
+  let recordTags = $state<RecordTags>();
   let saving = $state(false);
   let asideTab = $state<AsideTab>('last');
 
@@ -82,6 +92,7 @@
   let risk = $derived(
     item && (item.risk_level === '中' || item.risk_level === '高') ? item.risk_level : null
   );
+  let files = $derived(form.files ? form.files.split('\n').map(fromPath) : []);
   let crumbTitle = $derived(form.title.trim() || t('record.new'));
 
   function changed(a: Fields, b: Fields): boolean {
@@ -134,7 +145,10 @@
       sessionTime: parsed.sessionTime ?? start.sessionTime,
       title: parsed.title ?? start.title,
       notes: parsed.notes ?? start.notes,
-      psychologistNotes: parsed.psychologistNotes ?? start.psychologistNotes
+      psychologistNotes: parsed.psychologistNotes ?? start.psychologistNotes,
+      // 較早的草稿沒有這兩項
+      tags: parsed.tags ?? start.tags,
+      files: parsed.files ?? start.files
     };
     if (!changed(restored, start)) {
       await source.discard();
@@ -181,7 +195,9 @@
           sessionTime: existing.session_time ?? '',
           title: existing.title ?? '',
           notes: existing.notes ?? '',
-          psychologistNotes: existing.psychologist_notes ?? ''
+          psychologistNotes: existing.psychologist_notes ?? '',
+          tags: existing.session_tags ?? '',
+          files: ''
         };
         draft = createDraft({ kind: 'edit_session', caseId, sessionId: existing.id }, draftResult);
       } else {
@@ -196,7 +212,9 @@
           sessionTime: request?.time || fixedTime,
           title: t('today.slot.number', { number: list.length + 1 }),
           notes: t('record.template.notes'),
-          psychologistNotes: t('record.template.psychologist')
+          psychologistNotes: t('record.template.psychologist'),
+          tags: '',
+          files: ''
         };
         draft = createDraft({ kind: 'new_session', caseId }, draftResult);
       }
@@ -255,7 +273,9 @@
   });
 
   async function save() {
-    if (!ready || saving || !item) return;
+    // left：剛存完、正要換頁時又按了一次，不可再存一筆
+    if (!ready || saving || left || !item) return;
+    recordTags?.commit();
     const unreadable = firstInvalidDate(writing);
     if (unreadable) {
       unreadable.focus();
@@ -268,6 +288,7 @@
     dateError = '';
     saving = true;
     saveFailed = null;
+    let savedId: number;
     try {
       if (editingSession) {
         const updated: Session = {
@@ -276,20 +297,28 @@
           session_time: form.sessionTime || null,
           title: form.title || null,
           notes: form.notes || null,
-          psychologist_notes: form.psychologistNotes || null
+          psychologist_notes: form.psychologistNotes || null,
+          session_tags: form.tags || null
         };
         await invoke('update_session', { sessionData: updated });
+        savedId = editingSession.id;
       } else {
-        await invoke('add_session', {
+        savedId = await invoke<number>('add_session', {
           caseId,
           sessionDate: form.sessionDate,
           sessionTime: form.sessionTime || '',
           title: form.title || '',
           notes: form.notes || '',
-          psychologistNotes: form.psychologistNotes || ''
+          psychologistNotes: form.psychologistNotes || '',
+          sessionTags: form.tags || null
         });
       }
       left = true;
+      // 在背景加入，進度與結果由附件分頁或操作訊息說明
+      void uploadsOf(caseId).add(
+        files.map((file) => ({ ...file, sessionId: savedId })),
+        item.name
+      );
       await dropDraft();
       showToast(t('record.saved'));
       notifyCasesChanged();
@@ -302,8 +331,31 @@
     }
   }
 
+  async function chooseFiles() {
+    try {
+      const picked = await pickFiles({
+        multiple: true,
+        filters: [{ name: t('files.pickerFilter'), extensions: UPLOAD_EXTENSIONS }]
+      });
+      if (!picked) return;
+      const paths = form.files ? form.files.split('\n') : [];
+      form.files = [...new Set([...paths, ...[picked].flat()])].join('\n');
+    } catch (error) {
+      console.error('選擇檔案失敗:', error);
+      showProblem(t('files.pickFailed'), t('common.tryAgainLater'));
+    }
+  }
+
+  function removeFile(index: number) {
+    form.files = form.files
+      .split('\n')
+      .filter((_, position) => position !== index)
+      .join('\n');
+  }
+
   async function keepDraft() {
     if (!ready || !initial || !draft) return;
+    recordTags?.commit();
     saveFailed = null;
     if (changed({ ...form }, initial)) {
       draft.save(JSON.stringify(form));
@@ -420,9 +472,44 @@
           <span>{t('record.psychologist')}</span>
           <textarea
             class="tn-input psychologist"
+            aria-label={t('record.psychologist')}
+            aria-describedby="record-private-hint"
             placeholder={t('record.psychologist.placeholder')}
             bind:value={form.psychologistNotes}></textarea>
+          <span class="tn-hint" id="record-private-hint">{t('record.privateHint')}</span>
         </label>
+        <div class="cp-row extras">
+          <RecordTags bind:this={recordTags} bind:value={form.tags} />
+          {#if visibility?.attachments !== false}
+            <Button variant="ghost" class="attach" onclick={() => void chooseFiles()}>
+              <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.5 3.5 0 0 1 5 5L10 17.5a2 2 0 0 1-3-3l7.5-7.5"
+                />
+              </svg>{t('record.attach')}
+            </Button>
+          {/if}
+        </div>
+        {#if files.length > 0}
+          <div class="cp-col files">
+            <span class="cp-cap">{t('record.files')}</span>
+            <ul>
+              {#each files as file, index (index)}
+                <li class="cp-row">
+                  <span class="file-name">{file.name}</span>
+                  <button
+                    type="button"
+                    class="cp-link"
+                    aria-label={t('record.files.remove', { name: file.name })}
+                    onclick={() => removeFile(index)}
+                  >
+                    {t('record.files.removeShort')}
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
       </section>
 
       <aside class="cp-col aside" aria-label={t('record.aside')}>
@@ -577,6 +664,31 @@
     font-size: calc(15px + var(--record-text-step, 0px));
     line-height: 1.7;
     padding: 10px 12px;
+  }
+  .extras {
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .extras :global(.attach) {
+    flex: none;
+    padding: 0 10px;
+  }
+  .files {
+    gap: 6px;
+    align-items: flex-start;
+  }
+  .files ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+    max-width: 100%;
+  }
+  .files li {
+    min-height: 28px;
+  }
+  .file-name {
+    overflow-wrap: anywhere;
   }
   .aside {
     flex: 1 1 380px;

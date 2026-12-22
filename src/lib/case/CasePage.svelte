@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import './case.css';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { resolve } from '$app/paths';
@@ -16,7 +16,8 @@
     editRecord,
     goToCases,
     newRecord,
-    notifyCasesChanged
+    notifyCasesChanged,
+    takeShownRecord
   } from '#lib/navigation.ts';
   import { loadSchedulePreferences } from '#lib/preferences.svelte.ts';
   import { recordRecent, setPinned, sidebar } from '#lib/shell/sidebarData.svelte.ts';
@@ -149,12 +150,26 @@
       sessions = list;
       attachments = files;
       failed = '';
+      void revealRecord();
       void loadNext(details);
       void recordRecent(caseId);
     } catch (error) {
       console.error('讀取個案資料失敗:', error);
       failed = String(error);
     }
+  }
+
+  let recordList = $state<RecordList>();
+
+  /** 從搜尋結果過來時，切到紀錄分頁並展開那一筆 */
+  async function revealRecord() {
+    // 還沒讀完時先不取，讀完後會再呼叫一次
+    if (!item) return;
+    const id = takeShownRecord(caseId);
+    if (id === null) return;
+    tab = 'records';
+    await tick();
+    await recordList?.reveal(id);
   }
 
   /** 附件有變動後重新讀取；刪除的若是家庭圖，個案的欄位也已清空 */
@@ -176,7 +191,18 @@
     void loadVisibility();
     void load();
     // 加入附件途中切到其他分頁時，清單與數量仍要更新
-    return uploadsOf(caseId).watch(reloadFiles);
+    const stopWatching = uploadsOf(caseId).watch(reloadFiles);
+    const onShowRecord = () => void revealRecord();
+    const onExport = () => {
+      if (item) exporting = true;
+    };
+    window.addEventListener('show-record', onShowRecord);
+    window.addEventListener('export-records', onExport);
+    return () => {
+      stopWatching();
+      window.removeEventListener('show-record', onShowRecord);
+      window.removeEventListener('export-records', onExport);
+    };
   });
 
   /** 「今天 14:00」「週四 19:00」或「12 月 28 日 14:00」 */
@@ -539,6 +565,7 @@
               </div>
             {:else}
               <RecordList
+                bind:this={recordList}
                 sessions={ordered}
                 onedit={(session) => void editRecord(caseId, session.id)}
                 ondelete={askDeleteRecord}

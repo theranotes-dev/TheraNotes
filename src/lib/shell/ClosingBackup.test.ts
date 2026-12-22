@@ -25,7 +25,7 @@ vi.mock('@tauri-apps/plugin-process', () => ({ exit: (...args: unknown[]) => exi
 
 import ClosingBackup from './ClosingBackup.svelte';
 import { createDraft } from '#lib/drafts.ts';
-import { problems } from '#lib/ui/toast.svelte.ts';
+import { problems, toasts } from '#lib/ui/toast.svelte.ts';
 import { withoutClosing } from './closeGuard.ts';
 
 let due: boolean;
@@ -133,6 +133,28 @@ describe('關閉時備份（畫布 A46）', () => {
     const after = close();
     await after.handled;
     expect(after.event.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('在背景加入附件時不關閉，並說明原因', async () => {
+    due = false;
+    toasts.length = 0;
+    render(ClosingBackup);
+    let done = () => {};
+    const work = withoutClosing(
+      () => new Promise<void>((resolve) => (done = resolve)),
+      '正在加入附件，完成後即可關閉。'
+    );
+    for (let times = 0; times < 2; times++) {
+      const { event, handled } = close();
+      await handled;
+      expect(event.preventDefault).toHaveBeenCalled();
+    }
+    expect(toasts.map((toast) => toast.message)).toEqual(['正在加入附件，完成後即可關閉。']);
+    done();
+    await work;
+    const { event, handled } = close();
+    await handled;
+    expect(event.preventDefault).not.toHaveBeenCalled();
   });
 
   it('可以略過備份；備份失敗也照樣關閉', async () => {

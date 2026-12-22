@@ -84,6 +84,8 @@ export interface Session {
   title: string | null;
   notes: string | null;
   psychologist_notes: string | null;
+  /** 紀錄標籤，寫法同個案標籤：#睡眠 #家庭 */
+  session_tags: string | null;
   created_at: string;
 }
 

@@ -62,6 +62,7 @@ describe('matchesQuery', () => {
     expect(matchesQuery(item, 'ab115')).toBe(true);
     expect(matchesQuery(item, 'a2234')).toBe(true);
     expect(matchesQuery(item, '睡眠')).toBe(true);
+    expect(matchesQuery(item, '＃睡眠')).toBe(true);
     expect(matchesQuery(item, '工作')).toBe(false);
   });
 
