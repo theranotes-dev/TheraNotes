@@ -12,11 +12,11 @@
   import DateField from '#lib/ui/DateField.svelte';
   import { firstInvalidDate } from '#lib/ui/dateGrid.ts';
   import { createDraft, type Draft } from '#lib/drafts.ts';
-  import { formatWeekday } from '#lib/i18n/format.ts';
+  import { formatWeekday, formatYmd } from '#lib/i18n/format.ts';
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import { goToCases, notifyCasesChanged, openCase } from '#lib/navigation.ts';
   import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
-  import { toYmd, weekdaysInOrder } from '#lib/today/schedule.ts';
+  import { isFortnightly, toYmd, weekdaysInOrder } from '#lib/today/schedule.ts';
   import type { Case } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -31,6 +31,8 @@
     FILE_SLOTS,
     fromCase,
     genderOptions,
+    nextSlotDates,
+    nextTurn,
     optionsOf,
     parseDraft,
     serialize,
@@ -71,6 +73,7 @@
   let activeSection = $state('basic');
 
   const uid = $props.id();
+  const today = new Date();
 
   const sections = $derived(visibleSections(visibility));
   const dirty = $derived(ready && serialize(form) !== initial);
@@ -325,6 +328,12 @@
     activeSection = current;
   }
 
+  function conflictName(other: Case): string {
+    return isFortnightly(other)
+      ? t('caseForm.conflict.fortnightly', { name: other.name })
+      : other.name;
+  }
+
   function slotText(): string {
     const day = WEEKDAYS.find((entry) => entry.day === form.recurr_day_of_week);
     return `${day?.long ?? ''} ${(form.text.recurr_start_time ?? '').slice(0, 5)}`.trim();
@@ -520,6 +529,42 @@
                   {/if}
                 {/each}
               </div>
+              {#if row.includes('recurr_day_of_week') && form.recurr_day_of_week}
+                <div class="fields">
+                  <div class="tn-field fit">
+                    <span class="label" id="{uid}-repeat">{t('caseForm.repeat')}</span>
+                    <div class="seg" role="group" aria-labelledby="{uid}-repeat">
+                      {#each [1, 2] as weeks (weeks)}
+                        <button
+                          type="button"
+                          aria-pressed={form.recurr_interval_weeks === weeks}
+                          onclick={() => (form.recurr_interval_weeks = weeks)}
+                        >
+                          {t(
+                            weeks === 1 ? 'caseForm.repeat.weekly' : 'caseForm.repeat.fortnightly'
+                          )}
+                        </button>
+                      {/each}
+                    </div>
+                  </div>
+                  {#if form.recurr_interval_weeks === 2}
+                    <div class="tn-field fit">
+                      <span class="label" id="{uid}-turn">{t('caseForm.nextTurn')}</span>
+                      <div class="seg" role="group" aria-labelledby="{uid}-turn">
+                        {#each nextSlotDates(form.recurr_day_of_week, today) as date (date)}
+                          <button
+                            type="button"
+                            aria-pressed={nextTurn(form, today) === date}
+                            onclick={() => (form.recurr_anchor_date = date)}
+                          >
+                            {formatYmd(date)}
+                          </button>
+                        {/each}
+                      </div>
+                    </div>
+                  {/if}
+                </div>
+              {/if}
             {/each}
             {#if section.id === 'sessions' && conflicts.length > 0}
               <div class="tn-alert tn-alert-warning" role="status">
@@ -532,7 +577,7 @@
                 <div>
                   {t(original ? 'caseForm.conflict.edit' : 'caseForm.conflict.new', {
                     slot: slotText(),
-                    names: conflicts.map((other) => other.name).join('、')
+                    names: conflicts.map(conflictName).join('、')
                   })}
                 </div>
               </div>

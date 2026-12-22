@@ -55,8 +55,16 @@ describe('遮罩', () => {
 
 describe('時段與欄位文字', () => {
   it('固定時段寫成每週幾幾點', () => {
-    expect(scheduleOf(makeCase())).toEqual({ kind: 'fixed', weekday: '週六', time: '14:00' });
+    expect(scheduleOf(makeCase())).toEqual({
+      kind: 'fixed',
+      weekday: '週六',
+      time: '14:00',
+      fortnightly: false
+    });
     expect(scheduleText(makeCase())).toBe('每週六 14:00');
+    expect(
+      scheduleText(makeCase({ recurr_interval_weeks: 2, recurr_anchor_date: '2026-12-19' }))
+    ).toBe('隔週六 14:00');
   });
   it('不固定與未設定', () => {
     expect(scheduleText(makeCase({ is_flexible_time: 1 }))).toBe('時間不固定');

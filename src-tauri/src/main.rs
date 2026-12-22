@@ -60,6 +60,12 @@ struct Case {
     is_recorded: i64,
     recurr_day_of_week: Option<i64>,
     recurr_start_time: Option<String>,
+    /// 固定時段每幾週一次：1 是每週，2 是隔週
+    #[serde(default = "every_week")]
+    recurr_interval_weeks: i64,
+    /// 隔週時，其中一次有晤談的日期
+    #[serde(default)]
+    recurr_anchor_date: Option<String>,
     is_flexible_time: i64, // 0: 固定時間, 1: 不固定時間
     counseling_location: Option<String>,
 
@@ -776,7 +782,7 @@ fn list_cases(db_conn: State<DbConnection>) -> Result<Vec<Case>, String> {
             case_conceptualization, psychiatric_diagnosis, medication, medical_history,
             related_person_name, related_person_role, professional_contact,
             case_tags, remarks, attachment_1, attachment_2, attachment_3,
-            created_at
+            created_at, recurr_interval_weeks, recurr_anchor_date
         FROM cases ORDER BY created_at DESC
     ",
         )
@@ -830,6 +836,8 @@ fn list_cases(db_conn: State<DbConnection>) -> Result<Vec<Case>, String> {
                 attachment_3: row.get(42)?,
                 leave_count: None, // 在 list_cases 中不計算請假次數以提升效能
                 created_at: row.get(43)?,
+                recurr_interval_weeks: row.get(44)?,
+                recurr_anchor_date: row.get(45)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -864,7 +872,7 @@ fn get_case_details(id: i64, db_conn: State<DbConnection>) -> Result<Case, Strin
             case_conceptualization, psychiatric_diagnosis, medication, medical_history,
             related_person_name, related_person_role, professional_contact,
             case_tags, remarks, attachment_1, attachment_2, attachment_3,
-            created_at
+            created_at, recurr_interval_weeks, recurr_anchor_date
         FROM cases WHERE id = ?1
     ",
         )
@@ -918,6 +926,8 @@ fn get_case_details(id: i64, db_conn: State<DbConnection>) -> Result<Case, Strin
                 attachment_3: row.get(42)?,
                 leave_count: None, // 將在下方計算
                 created_at: row.get(43)?,
+                recurr_interval_weeks: row.get(44)?,
+                recurr_anchor_date: row.get(45)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -934,6 +944,19 @@ fn get_case_details(id: i64, db_conn: State<DbConnection>) -> Result<Case, Strin
     case.leave_count = Some(leave_count);
 
     Ok(case)
+}
+
+/// 只有每週與隔週兩種，其他值當成每週
+fn interval_weeks(weeks: i64) -> i64 {
+    if weeks == 2 {
+        2
+    } else {
+        1
+    }
+}
+
+fn every_week() -> i64 {
+    1
 }
 
 #[tauri::command]
@@ -956,8 +979,9 @@ fn update_case(case_data: Case, db_conn: State<DbConnection>) -> Result<(), Stri
             service_plan = ?30,
             case_conceptualization = ?31, psychiatric_diagnosis = ?32, medication = ?33, medical_history = ?34,
             related_person_name = ?35, related_person_role = ?36, professional_contact = ?37,
-            case_tags = ?38, remarks = ?39, attachment_1 = ?40, attachment_2 = ?41, attachment_3 = ?42
-         WHERE id = ?43",
+            case_tags = ?38, remarks = ?39, attachment_1 = ?40, attachment_2 = ?41, attachment_3 = ?42,
+            recurr_interval_weeks = ?43, recurr_anchor_date = ?44
+         WHERE id = ?45",
         rusqlite::params![
             case_data.client_id, case_data.name, case_data.gender, case_data.birth_date,
             case_data.identifier_no,
@@ -974,6 +998,7 @@ fn update_case(case_data: Case, db_conn: State<DbConnection>) -> Result<(), Stri
             case_data.case_conceptualization, case_data.psychiatric_diagnosis, case_data.medication, case_data.medical_history,
             case_data.related_person_name, case_data.related_person_role, case_data.professional_contact,
             case_data.case_tags, case_data.remarks, case_data.attachment_1, case_data.attachment_2, case_data.attachment_3,
+            interval_weeks(case_data.recurr_interval_weeks), case_data.recurr_anchor_date,
             case_data.id
         ],
     ).map_err(|e| e.to_string())?;
@@ -1007,6 +1032,8 @@ fn add_case(
     is_recorded: bool,
     recurr_day_of_week: Option<i64>,
     recurr_start_time: Option<String>,
+    recurr_interval_weeks: Option<i64>,
+    recurr_anchor_date: Option<String>,
     is_flexible_time: bool,
     counseling_location: Option<String>,
     // 緊急聯絡人
@@ -1057,8 +1084,9 @@ fn add_case(
             service_plan,
             case_conceptualization, psychiatric_diagnosis, medication, medical_history,
             related_person_name, related_person_role, professional_contact,
-            case_tags, remarks, attachment_1, attachment_2, attachment_3
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42)",
+            case_tags, remarks, attachment_1, attachment_2, attachment_3,
+            recurr_interval_weeks, recurr_anchor_date
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44)",
         rusqlite::params![
             client_id, name, gender, birth_date, identifier_no,
             phone, email, address,
@@ -1072,7 +1100,8 @@ fn add_case(
             service_plan,
             case_conceptualization, psychiatric_diagnosis, medication, medical_history,
             related_person_name, related_person_role, professional_contact,
-            case_tags, remarks, attachment_1, attachment_2, attachment_3
+            case_tags, remarks, attachment_1, attachment_2, attachment_3,
+            interval_weeks(recurr_interval_weeks.unwrap_or(1)), recurr_anchor_date
         ],
     ).map_err(|e| e.to_string())?;
 

@@ -272,6 +272,7 @@ fn read_case(
                 text("is_flexible_time")? == "1",
                 &text("recurr_day_of_week")?,
                 &text("recurr_start_time")?,
+                text("recurr_interval_weeks")? == "2" && !text("recurr_anchor_date")?.is_empty(),
             ),
             "family_genogram" => {
                 let reference = text(column)?;
@@ -295,14 +296,15 @@ fn read_case(
 }
 
 /// 固定時段的文字，與個案頁相同；還沒設定時是空字串
-fn schedule(flexible: bool, day: &str, time: &str) -> String {
+fn schedule(flexible: bool, day: &str, time: &str, fortnightly: bool) -> String {
     if flexible {
         return "時間不固定".to_string();
     }
     match day.parse::<usize>() {
         Ok(day @ 1..=7) if !time.is_empty() => {
             let time: String = time.chars().take(5).collect();
-            format!("每{} {time}", WEEKDAYS[day - 1])
+            let every = if fortnightly { "隔" } else { "每" };
+            format!("{every}{} {time}", WEEKDAYS[day - 1])
         }
         _ => String::new(),
     }
@@ -815,10 +817,11 @@ mod tests {
 
     #[test]
     fn schedules_read_like_the_client_page() {
-        assert_eq!(schedule(false, "7", "09:30:00"), "每週日 09:30");
-        assert_eq!(schedule(true, "7", "09:30"), "時間不固定");
-        assert_eq!(schedule(false, "", ""), "");
-        assert_eq!(schedule(false, "0", "09:30"), "");
+        assert_eq!(schedule(false, "7", "09:30:00", false), "每週日 09:30");
+        assert_eq!(schedule(false, "7", "09:30:00", true), "隔週日 09:30");
+        assert_eq!(schedule(true, "7", "09:30", true), "時間不固定");
+        assert_eq!(schedule(false, "", "", false), "");
+        assert_eq!(schedule(false, "0", "09:30", false), "");
     }
 
     #[test]

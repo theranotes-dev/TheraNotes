@@ -2,6 +2,15 @@
 // 這裡只做計算，不讀寫資料庫，方便測試。
 import { FIELD_CONFIGS, snakeToCamel } from '#lib/fieldConfig.ts';
 import type { MessageKey } from '#lib/i18n/index.svelte.ts';
+import {
+  addDays,
+  isFortnightly,
+  isOnWeek,
+  parseYmd,
+  startOfWeek,
+  toYmd,
+  weekdayDate
+} from '#lib/today/schedule.ts';
 import type { Case } from '#lib/types.ts';
 
 export type Control = 'text' | 'seg' | 'select' | 'date' | 'time' | 'textarea' | 'file' | 'check';
@@ -12,6 +21,10 @@ export interface CaseFormValues {
   name: string;
   /** 固定諮商日，1 是週一，7 是週日；沒有選是 null */
   recurr_day_of_week: number | null;
+  /** 每幾週一次：1 是每週，2 是隔週 */
+  recurr_interval_weeks: number;
+  /** 隔週時，其中一次有晤談的日期 */
+  recurr_anchor_date: string | null;
   is_flexible_time: boolean;
   is_recorded: boolean;
   text: Record<string, string>;
@@ -170,6 +183,8 @@ export function emptyForm(today: string, clientId = ''): CaseFormValues {
     client_id: clientId,
     name: '',
     recurr_day_of_week: null,
+    recurr_interval_weeks: 1,
+    recurr_anchor_date: null,
     is_flexible_time: false,
     is_recorded: false,
     text
@@ -187,6 +202,8 @@ export function fromCase(item: Case): CaseFormValues {
     client_id: item.client_id,
     name: item.name,
     recurr_day_of_week: item.recurr_day_of_week || null,
+    recurr_interval_weeks: isFortnightly(item) ? 2 : 1,
+    recurr_anchor_date: isFortnightly(item) ? item.recurr_anchor_date : null,
     is_flexible_time: Boolean(item.is_flexible_time),
     is_recorded: Boolean(item.is_recorded),
     text
@@ -207,14 +224,45 @@ function cleaned(values: CaseFormValues): Record<string, string | null> {
   return result;
 }
 
+/** 隔週可選的兩個起點：今天起最近兩次的那個星期幾 */
+export function nextSlotDates(weekday: number, now: Date): string[] {
+  const first = addDays(now, ((weekday % 7) - now.getDay() + 7) % 7);
+  return [toYmd(first), toYmd(addDays(first, 7))];
+}
+
+/**
+ * 隔週的下一次晤談是哪一天（nextSlotDates 的其中一個）。還沒選過時是最近的那一天。
+ * 改了星期幾時，維持原本輪到的那一週。
+ */
+export function nextTurn(values: CaseFormValues, now: Date): string | null {
+  if (!values.recurr_day_of_week) return null;
+  const dates = nextSlotDates(values.recurr_day_of_week, now);
+  const anchor = parseYmd(values.recurr_anchor_date ?? '');
+  if (!anchor) return dates[0];
+  const aligned = toYmd(weekdayDate(values.recurr_day_of_week, startOfWeek(anchor)));
+  return dates.find((date) => isOnWeek(aligned, parseYmd(date) ?? now)) ?? dates[0];
+}
+
+/** 要存入的頻率與起算日。沒有選星期幾就沒有隔週可言 */
+function repeatOf(
+  values: CaseFormValues,
+  now: Date
+): Pick<Case, 'recurr_interval_weeks' | 'recurr_anchor_date'> {
+  const next = values.recurr_interval_weeks === 2 ? nextTurn(values, now) : null;
+  return { recurr_interval_weeks: next ? 2 : 1, recurr_anchor_date: next };
+}
+
 /** add_case 指令的參數（欄位名稱轉成駝峰式） */
-export function toAddArgs(values: CaseFormValues): Record<string, unknown> {
+export function toAddArgs(values: CaseFormValues, now = new Date()): Record<string, unknown> {
+  const repeat = repeatOf(values, now);
   const args: Record<string, unknown> = {
     clientId: values.client_id.trim(),
     name: values.name.trim(),
     isRecorded: values.is_recorded,
     isFlexibleTime: values.is_flexible_time,
-    recurrDayOfWeek: values.recurr_day_of_week
+    recurrDayOfWeek: values.recurr_day_of_week,
+    recurrIntervalWeeks: repeat.recurr_interval_weeks,
+    recurrAnchorDate: repeat.recurr_anchor_date
   };
   for (const [field, value] of Object.entries(cleaned(values))) {
     // 附件要等個案建立後才能存入
@@ -224,13 +272,14 @@ export function toAddArgs(values: CaseFormValues): Record<string, unknown> {
 }
 
 /** update_case 指令要的整筆個案資料；表單沒有的欄位（例如請假次數）保留原值 */
-export function toCase(values: CaseFormValues, original: Case): Case {
+export function toCase(values: CaseFormValues, original: Case, now = new Date()): Case {
   return {
     ...original,
     ...cleaned(values),
     client_id: values.client_id.trim(),
     name: values.name.trim(),
     recurr_day_of_week: values.recurr_day_of_week,
+    ...repeatOf(values, now),
     is_flexible_time: values.is_flexible_time ? 1 : 0,
     is_recorded: values.is_recorded ? 1 : 0
   } as Case;
@@ -261,6 +310,19 @@ export function parseDraft(saved: string, base: CaseFormValues): CaseFormValues 
       name: typeof data.name === 'string' ? data.name : base.name,
       recurr_day_of_week:
         typeof data.recurr_day_of_week === 'number' ? data.recurr_day_of_week : null,
+      // 2.0 較早的草稿沒有這兩項，沿用原本的值
+      recurr_interval_weeks:
+        typeof data.recurr_interval_weeks === 'number'
+          ? data.recurr_interval_weeks === 2
+            ? 2
+            : 1
+          : base.recurr_interval_weeks,
+      recurr_anchor_date:
+        data.recurr_anchor_date === undefined
+          ? base.recurr_anchor_date
+          : parseYmd(String(data.recurr_anchor_date))
+            ? String(data.recurr_anchor_date)
+            : null,
       is_flexible_time: Boolean(data.is_flexible_time),
       is_recorded: Boolean(data.is_recorded),
       text
@@ -279,20 +341,24 @@ const OPEN_STATUSES = ['即將開案', '晤談中'];
 
 /**
  * 同一個固定時段已有哪些個案：同一天，而且兩場晤談的時間重疊。
- * 已結案、取消、轉介，以及晤談時間不固定的個案不算。
+ * 已結案、取消、轉介，以及晤談時間不固定的個案不算；兩位都是隔週而且錯開的也不算。
  */
 export function slotConflicts(
   values: CaseFormValues,
   cases: Case[],
   sessionMinutes: number,
-  selfId?: number
+  selfId?: number,
+  now = new Date()
 ): Case[] {
   const start = minutesOf(values.text.recurr_start_time ?? '');
   if (values.is_flexible_time || !values.recurr_day_of_week || start === null) return [];
+  const turn = values.recurr_interval_weeks === 2 ? parseYmd(nextTurn(values, now) ?? '') : null;
   return cases.filter((other) => {
     if (other.id === selfId || other.is_flexible_time) return false;
     if (!OPEN_STATUSES.includes(other.case_status)) return false;
     if (other.recurr_day_of_week !== values.recurr_day_of_week) return false;
+    if (turn && isFortnightly(other) && !isOnWeek(other.recurr_anchor_date ?? '', turn))
+      return false;
     const otherStart = minutesOf(other.recurr_start_time ?? '');
     return otherStart !== null && Math.abs(otherStart - start) < sessionMinutes;
   });

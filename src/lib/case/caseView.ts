@@ -2,7 +2,7 @@
 // 這裡只有純函式，畫面在 CasePage.svelte 等元件。
 import { formatWeekday, formatYmd } from '#lib/i18n/format.ts';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
-import { addDays, mondayOf } from '#lib/today/schedule.ts';
+import { addDays, isFortnightly, mondayOf } from '#lib/today/schedule.ts';
 import type { Case, Session } from '#lib/types.ts';
 import { parseHashTags } from '#lib/utils/tagUtils.ts';
 
@@ -140,16 +140,19 @@ export function weekdayName(dayOfWeek: number): string {
 }
 
 export type ScheduleInfo =
-  { kind: 'fixed'; weekday: string; time: string } | { kind: 'flexible' } | null;
+  | { kind: 'fixed'; weekday: string; time: string; fortnightly: boolean }
+  | { kind: 'flexible' }
+  | null;
 
-/** 個案的晤談時段：固定（每週幾幾點）、不固定，或還沒設定 */
+/** 個案的晤談時段：固定（每週或隔週的週幾幾點）、不固定，或還沒設定 */
 export function scheduleOf(item: Case): ScheduleInfo {
   if (item.is_flexible_time) return { kind: 'flexible' };
   if (item.recurr_day_of_week && item.recurr_start_time) {
     return {
       kind: 'fixed',
       weekday: weekdayName(item.recurr_day_of_week),
-      time: item.recurr_start_time.slice(0, 5)
+      time: item.recurr_start_time.slice(0, 5),
+      fortnightly: isFortnightly(item)
     };
   }
   return null;
@@ -214,12 +217,15 @@ export function panelTitle(id: string): string {
   return t(`casePanel.${id}` as MessageKey);
 }
 
-/** 固定時段的文字：「每週六 14:00」或「時間不固定」；還沒設定時是空字串 */
+/** 固定時段的文字：「每週六 14:00」「隔週六 14:00」或「時間不固定」；還沒設定時是空字串 */
 export function scheduleText(item: Case): string {
   const schedule = scheduleOf(item);
   if (!schedule) return '';
   if (schedule.kind === 'flexible') return t('case.line.flexible');
-  return t('case.line.fixed', { weekday: schedule.weekday, time: schedule.time });
+  return t(schedule.fortnightly ? 'case.line.fortnightly' : 'case.line.fixed', {
+    weekday: schedule.weekday,
+    time: schedule.time
+  });
 }
 
 /** 欄位要顯示的文字（未遮罩）；沒填時是空字串 */

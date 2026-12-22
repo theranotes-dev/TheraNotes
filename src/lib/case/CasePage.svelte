@@ -21,7 +21,7 @@
   import { loadSchedulePreferences } from '#lib/preferences.svelte.ts';
   import { recordRecent, setPinned, sidebar } from '#lib/shell/sidebarData.svelte.ts';
   import {
-    addDays,
+    lookaheadEnd,
     nextOccurrenceFor,
     startOfWeek,
     toYmd,
@@ -128,7 +128,7 @@
       const first = startOfWeek(new Date());
       const appointments = await invoke<Appointment[]>('list_appointments_by_date_range', {
         startDate: toYmd(first),
-        endDate: toYmd(addDays(first, 20))
+        endDate: toYmd(lookaheadEnd(now))
       });
       now = new Date();
       next = nextOccurrenceFor(current, appointments, now, preferences.sessionMinutes);

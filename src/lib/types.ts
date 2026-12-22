@@ -28,6 +28,10 @@ export interface Case {
   is_recorded: number;
   recurr_day_of_week: number | null;
   recurr_start_time: string | null;
+  /** 固定時段每幾週一次：1 是每週，2 是隔週 */
+  recurr_interval_weeks: number;
+  /** 隔週時，其中一次有晤談的日期（YYYY-MM-DD），由它推算其他次 */
+  recurr_anchor_date: string | null;
   is_flexible_time: number; // 0: 固定時間, 1: 不固定時間
   counseling_location: string | null;
 

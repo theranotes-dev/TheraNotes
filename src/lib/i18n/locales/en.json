@@ -894,5 +894,11 @@
   "record.draftFailed.left": "What was typed last may not have been kept. Please check before you continue.",
   "today.unhideFailed.next": "This record can still be added on the client's page.",
   "sidebar.group.orderFailed.next": "Please check the order shown in the sidebar and try again.",
-  "closing.draftFailed.next": "The text is still on this screen. To close anyway, close the window again; text that is not saved will be lost."
+  "closing.draftFailed.next": "The text is still on this screen. To close anyway, close the window again; text that is not saved will be lost.",
+  "case.line.fortnightly": "Every other {weekday} {time}",
+  "caseForm.repeat": "Frequency",
+  "caseForm.repeat.weekly": "Weekly",
+  "caseForm.repeat.fortnightly": "Every other week",
+  "caseForm.nextTurn": "Next session",
+  "caseForm.conflict.fortnightly": "{name}, every other week"
 }

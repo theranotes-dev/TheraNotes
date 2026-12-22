@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { dateDisplay } from '#lib/i18n/dateFormat.svelte.ts';
 import type { Appointment, Case } from '#lib/types.ts';
 import {
+  addDays,
   buildToday,
   crossesSunday,
   dayIndex,
@@ -71,15 +72,89 @@ describe('日期', () => {
     expect(toYmd(mondayOf(new Date(2026, 11, 14)))).toBe('2026-12-14');
   });
 
-  it('讀取範圍從待補範圍最早那天所在的週一，到兩週後的週日', () => {
+  it('讀取範圍從待補範圍最早那天所在的週一，到四週後的週日', () => {
     // 預設往回 14 天：12-05（週六）所在的週一是 11-30
     expect(todayRange(at(10))).toEqual({
       from: '2026-11-30',
-      to: '2027-01-03',
+      to: '2027-01-17',
       today: '2026-12-19'
     });
     expect(todayRange(at(10), 7).from).toBe('2026-12-07');
     expect(todayRange(at(10), 0).from).toBe('2026-12-14');
+  });
+});
+
+describe('隔週的固定時段', () => {
+  // 週六 14:00，2026-12-19 有晤談，下一次是 2027-01-02
+  const fortnightly = makeCase(1, {
+    recurr_day_of_week: 6,
+    recurr_start_time: '14:00',
+    recurr_interval_weeks: 2,
+    recurr_anchor_date: '2026-12-19'
+  });
+  const datesOf = (appointments: Appointment[], firstDay: Date) =>
+    planWeek([fortnightly], appointments, firstDay).occurrences.map((o) => o.date);
+
+  it('每兩週一次，起算日之前也依同樣的間隔，跨年不錯位', () => {
+    const weeks = Array.from({ length: 8 }, (_, index) => addDays(MONDAY, (index - 3) * 7));
+    expect(weeks.flatMap((first) => datesOf([], first))).toEqual([
+      '2026-12-05',
+      '2026-12-19',
+      '2027-01-02',
+      '2027-01-16'
+    ]);
+  });
+
+  it('改成每週從週日開始時，日期不變', () => {
+    const sundayCase = makeCase(2, {
+      recurr_day_of_week: 7,
+      recurr_start_time: '10:00',
+      recurr_interval_weeks: 2,
+      recurr_anchor_date: '2026-12-20'
+    });
+    const dates = (start: Date) =>
+      [0, 7, 14, 21].flatMap((offset) =>
+        planWeek([sundayCase], [], addDays(start, offset)).occurrences.map((o) => o.date)
+      );
+    expect(dates(MONDAY)).toEqual(['2026-12-20', '2027-01-03']);
+    expect(dates(new Date(2026, 11, 13))).toEqual(['2026-12-20', '2027-01-03']);
+  });
+
+  it('輪到的那一週可以請假與改期；沒輪到的那一週，請假不算、另外排定的照排', () => {
+    const cancelled = (date: string) =>
+      makeAppointment({ appointment_date: date, status: 'cancelled', is_from_recurring: true });
+    expect(planWeek([fortnightly], [cancelled('2026-12-19')], MONDAY)).toEqual({
+      occurrences: [],
+      leaves: 1
+    });
+    const off = addDays(MONDAY, 7);
+    expect(planWeek([fortnightly], [cancelled('2026-12-26')], off).leaves).toBe(0);
+    const extra = makeAppointment({
+      appointment_date: '2026-12-24',
+      appointment_time: '15:00',
+      status: 'scheduled',
+      is_from_recurring: true,
+      notes: '調整時間：從週6 14:00 調整至週4 15:00'
+    });
+    expect(planWeek([fortnightly], [extra], off).occurrences).toMatchObject([
+      { date: '2026-12-24', time: '15:00', moved: false }
+    ]);
+  });
+
+  it('沒有起算日時視為每週', () => {
+    const item = { ...fortnightly, recurr_anchor_date: null };
+    expect(planWeek([item], [], addDays(MONDAY, 7)).occurrences).toHaveLength(1);
+  });
+
+  it('下一場跳過沒輪到的那一週；請假一次時找得到四週後的那一場', () => {
+    const now = new Date(2026, 11, 20, 9);
+    expect(nextOccurrenceFor(fortnightly, [], now)?.date).toBe('2027-01-02');
+    const leave = makeAppointment({
+      appointment_date: '2027-01-02',
+      status: 'cancelled',
+      is_from_recurring: true
+    });
+    expect(nextOccurrenceFor(fortnightly, [leave], now)?.date).toBe('2027-01-16');
   });
 });
 
@@ -335,7 +410,7 @@ describe('每週從週日開始', () => {
     expect(toYmd(startOfWeek(new Date(2026, 11, 20)))).toBe('2026-12-20');
     expect(todayRange(new Date(2026, 11, 22), 14)).toEqual({
       from: '2026-12-06',
-      to: '2027-01-09',
+      to: '2027-01-23',
       today: '2026-12-22'
     });
   });
