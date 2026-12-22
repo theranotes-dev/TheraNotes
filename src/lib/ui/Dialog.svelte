@@ -24,6 +24,8 @@
     width?: number;
     /** 不要對話框的內距與標題，內容自己安排版面（例如附件預覽）；名稱用 label 給 */
     bare?: boolean;
+    /** 靠上而不置中：內容高度會隨輸入改變時（搜尋），視窗才不會上下跳動 */
+    top?: boolean;
     /** 點對話框外的背景是否關閉；alertdialog 預設不關閉 */
     closeOnBackdrop?: boolean;
     /** false 時按 Esc 或點背景都不會關閉（進行中、或必須先完成的步驟） */
@@ -40,6 +42,7 @@
     role = 'dialog',
     width = 440,
     bare = false,
+    top = false,
     closeOnBackdrop,
     dismissible = true,
     onclose,
@@ -104,6 +107,7 @@
 <dialog
   bind:this={dialog}
   class={bare ? 'bare' : 'tn-dialog'}
+  class:top
   {role}
   aria-labelledby={title ? titleId : undefined}
   aria-label={title ? undefined : label}
@@ -140,6 +144,12 @@
     border-radius: var(--radius-lg);
     background: var(--surface);
     box-shadow: var(--shadow-md);
+  }
+  .top {
+    margin-top: 56px;
+    border: 0;
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-lg);
   }
   dialog::backdrop {
     /* 與畫布 A13、A46 的背景相同：品牌墨色 45% */

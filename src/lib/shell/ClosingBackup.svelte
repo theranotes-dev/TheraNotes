@@ -14,8 +14,8 @@
   import Loader from '#lib/ui/Loader.svelte';
   import ProgressBar from '#lib/ui/ProgressBar.svelte';
   import { flushDrafts } from '#lib/drafts.ts';
-  import { problems, showProblem } from '#lib/ui/toast.svelte.ts';
-  import { isClosingHeld } from './closeGuard.ts';
+  import { problems, showProblem, showToast, toasts } from '#lib/ui/toast.svelte.ts';
+  import { closingNote, isClosingHeld } from './closeGuard.ts';
 
   let closing = $state(false);
   let progress = $state(0);
@@ -25,6 +25,8 @@
       getCurrentWindow().onCloseRequested(async (event) => {
         if (closing || isClosingHeld()) {
           event.preventDefault();
+          const note = closingNote();
+          if (note && !toasts.some((toast) => toast.message === note)) showToast(note);
           return;
         }
         // 剛輸入的內容還沒存成草稿時先存。存不進去就先不關閉，說明後再按一次才關閉

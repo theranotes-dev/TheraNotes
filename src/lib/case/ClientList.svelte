@@ -9,6 +9,7 @@
   import { t } from '#lib/i18n/index.svelte.ts';
   import { formatWeekday, toDate } from '#lib/i18n/format.ts';
   import { openCase, startNewCase } from '#lib/navigation.ts';
+  import { openSearch } from '#lib/shell/search.svelte.ts';
   import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
   import {
     buildToday,
@@ -21,6 +22,7 @@
   } from '#lib/today/schedule.ts';
   import type { Appointment, Case } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
+  import Button from '#lib/ui/Button.svelte';
   import Loader from '#lib/ui/Loader.svelte';
   import {
     DEFAULT_STATUSES,
@@ -319,6 +321,12 @@
           {t('clientList.noneInStatus')}
         {/if}
       </p>
+      {#if searching}
+        <!-- 這裡只找個案；紀錄內容與紀錄標籤在 Ctrl F 的搜尋 -->
+        <div class="elsewhere">
+          <Button onclick={() => openSearch(query)}>{t('clientList.searchRecords')}</Button>
+        </div>
+      {/if}
     {:else}
       {#each rows as { item, when } (item.id)}
         <a
@@ -470,6 +478,9 @@
   .tags {
     gap: 6px;
     flex-wrap: wrap;
+  }
+  .elsewhere {
+    padding: 0 12px;
   }
   .none {
     padding: 16px 12px;

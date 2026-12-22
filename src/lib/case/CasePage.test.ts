@@ -12,6 +12,7 @@ vi.mock('@tauri-apps/plugin-opener', () => ({
 const goto = vi.fn();
 vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) }));
 
+import { showRecord } from '#lib/navigation.ts';
 import type { Case, Session } from '#lib/types.ts';
 import type { Attachment } from './attachments.ts';
 import { toasts } from '#lib/ui/toast.svelte.ts';
@@ -35,6 +36,7 @@ function session(id: number, date: string, title: string, notes: string): Sessio
     title,
     notes,
     psychologist_notes: id === 4 ? '下次可溫和探問。' : null,
+    session_tags: id === 3 ? '#睡眠 #家庭' : null,
     created_at: ''
   };
 }
@@ -385,6 +387,18 @@ describe('個案頁', () => {
     await fireEvent.click(screen.getByRole('button', { name: '更多操作，包含刪除個案' }));
     await fireEvent.click(screen.getByRole('menuitem', { name: '加入群組' }));
     expect(await screen.findByText('選擇「測試甲」的群組')).toBeInTheDocument();
+  });
+
+  it('從搜尋結果過來時展開那一筆紀錄，已在這一頁時也可以', async () => {
+    await showRecord(1, 3);
+    await renderPage();
+    const toggle = (name: RegExp) => screen.getByRole('button', { name, expanded: true });
+    await waitFor(() => expect(toggle(/^第 3 次晤談/)).toHaveFocus());
+    expect(screen.getAllByText('#睡眠').length).toBeGreaterThan(0);
+
+    await fireEvent.click(screen.getByRole('tab', { name: '基本資料' }));
+    await showRecord(1, 1);
+    await waitFor(() => expect(toggle(/^初談/)).toHaveFocus());
   });
 
   it('讀取失敗時說明並可重試', async () => {

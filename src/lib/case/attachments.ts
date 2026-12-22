@@ -134,7 +134,9 @@ export function attachmentErrorText(error: unknown): string {
 }
 
 /** 等待加入的檔案：選取或拖曳進來的是磁碟上的路徑，貼上的是檔案內容 */
-export type NewFile = { name: string; path: string } | { name: string; file: File };
+/** 要加入的檔案：選取或拖曳的有路徑，貼上的有內容。sessionId 是所屬的紀錄 */
+export type NewFile =
+  { name: string; path: string; sessionId?: number } | { name: string; file: File };
 
 export function fromPath(path: string): NewFile {
   return { name: path.split(/[\\/]/).pop() || path, path };
@@ -163,7 +165,12 @@ export function deleteErrorText(error: unknown): string {
 /** 存入一個檔案，回傳參照。slot 有值時同時寫進個案的該欄位（家庭圖） */
 export async function addAttachment(item: NewFile, caseId: number, slot?: string): Promise<string> {
   if ('path' in item) {
-    return invoke<string>('add_attachment_file', { path: item.path, caseId, slot });
+    return invoke<string>('add_attachment_file', {
+      path: item.path,
+      caseId,
+      slot,
+      sessionId: item.sessionId
+    });
   }
   if (item.file.size > MAX_UPLOAD_BYTES) throw 'ATTACHMENT_TOO_LARGE';
   // 標頭只能放 ASCII，檔名裡的中文改寫成 \uXXXX

@@ -1,6 +1,7 @@
 // 加入附件的進度，依個案分開。放在分頁之外：檔案多時使用者可能先去看另一位個案，
 // 剩下的檔案仍要存到原本的個案，回到該個案時也看得到進度與結果。
 import { plural, t } from '#lib/i18n/index.svelte.ts';
+import { withoutClosing } from '#lib/shell/closeGuard.ts';
 import { showProblem, showToast } from '#lib/ui/toast.svelte.ts';
 import { addAttachment, attachmentErrorText, type NewFile } from './attachments.ts';
 
@@ -45,6 +46,11 @@ export class CaseUploads {
 
   /** 加入檔案；正在加入時排到後面。caseName 用在使用者已離開附件分頁時的訊息 */
   async add(files: NewFile[], caseName: string): Promise<void> {
+    // 加到一半關閉視窗，剩下的檔案就不見了
+    await withoutClosing(() => this.#addAll(files, caseName), t('files.closingHeld'));
+  }
+
+  async #addAll(files: NewFile[], caseName: string): Promise<void> {
     if (files.length === 0) return;
     this.#waiting.push(...files);
     if (this.progress) {
