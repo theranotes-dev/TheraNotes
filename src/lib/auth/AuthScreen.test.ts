@@ -211,7 +211,7 @@ describe('登入', () => {
 
   it('升級沒有完成時說明資料沒有變動與原本的資料庫位置，再試一次成功後登入', async () => {
     backend.unlockFailures = [
-      { code: 'UPGRADE_FAILED', kept: '/data/TheraNotes.db', detail: '版本錯誤: x' }
+      { code: 'UPGRADE_FAILED', kept: '/data/TheraNotes.db', detail: 'DATABASE_VERSION_UNKNOWN' }
     ];
     await startUpgrade();
 
@@ -221,7 +221,7 @@ describe('登入', () => {
     const dialog = screen.getByRole('dialog', { name: '升級資料庫' });
     expect(dialog).toHaveTextContent('原本的資料庫 /data/TheraNotes.db');
     expect(dialog).toHaveTextContent('仍可以舊版 TheraNotes 開啟');
-    expect(dialog).toHaveTextContent('版本錯誤: x');
+    expect(dialog).toHaveTextContent('詳細資訊：無法辨識此資料庫的版本。');
     expect(get(isAuthenticated)).toBe(false);
 
     const again = screen.getByRole('button', { name: '再試一次' });
@@ -385,6 +385,25 @@ describe('首次設定', () => {
       'unlock_database',
       expect.objectContaining({ password: 'long-enough', createIfNotExists: true })
     );
+  });
+
+  it('資料夾不能用時說明原因，切換語言時跟著換', async () => {
+    backend.firstRun = true;
+    backend.exists = false;
+    const respond = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === 'set_custom_db_dir') throw 'FOLDER_UNUSABLE';
+      return respond(command, args);
+    });
+    render(AuthScreen);
+    await fireEvent.click(await screen.findByRole('button', { name: '繼續' }));
+    await screen.findByText('本機（建議）');
+    await fireEvent.click(screen.getByRole('button', { name: '繼續' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('無法使用此資料夾');
+
+    await fireEvent.click(screen.getByRole('radio', { name: 'EN' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('This folder cannot be used');
+    await fireEvent.click(screen.getByRole('radio', { name: '繁中' }));
   });
 
   it('所選資料夾已有資料庫時不建立新的，改到登入頁解鎖', async () => {

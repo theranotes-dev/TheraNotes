@@ -27,7 +27,7 @@
 <div class="toaster" class:raised>
   {#each problems as problem (problem.id)}
     <div class="problem">
-      <Alert tone="danger" title={problem.title} onclose={() => dismissProblem(problem.title)}>
+      <Alert tone="danger" title={problem.title} onclose={() => dismissProblem(problem.key)}>
         {problem.body}
       </Alert>
     </div>

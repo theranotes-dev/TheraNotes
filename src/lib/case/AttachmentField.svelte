@@ -104,7 +104,7 @@
       <button type="button" class="tn-btn" onclick={clear}>{t('files.field.remove')}</button>
     {:else}
       <button type="button" class="tn-btn" {id} onclick={() => void choose()}>
-        {t('files.choose')}
+        {t('files.field.choose')}
       </button>
     {/if}
   </div>

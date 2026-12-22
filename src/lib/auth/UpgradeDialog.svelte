@@ -3,6 +3,7 @@
   畫布上沒有這個畫面，版面依 A32（修改密碼）與 A53（進行中）。
 -->
 <script lang="ts">
+  import { errorDetail } from '#lib/errors.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -66,7 +67,7 @@
     {/if}
     {#if failure.detail}
       <span class="cp-cap detail">
-        {t('upgradeDialog.failed.detail', { detail: failure.detail })}
+        {t('upgradeDialog.failed.detail', { detail: errorDetail(failure.detail) })}
       </span>
     {/if}
   {:else}

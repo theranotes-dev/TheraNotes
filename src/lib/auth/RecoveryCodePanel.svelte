@@ -26,7 +26,8 @@
 
   onMount(holdScreen);
 
-  let status = $state<{ text: string; failed: boolean } | null>(null);
+  // text 是函式：切換語言時，已顯示的說明跟著換
+  let status = $state<{ text: () => string; failed: boolean } | null>(null);
   let working = $state(false);
 
   let meta = $derived(
@@ -41,7 +42,10 @@
     })
   );
 
-  async function run(action: () => Promise<string | null>, failure: (detail: string) => string) {
+  async function run(
+    action: () => Promise<(() => string) | null>,
+    failure: (detail: string) => string
+  ) {
     if (working) return;
     working = true;
     try {
@@ -49,7 +53,7 @@
       status = text ? { text, failed: false } : null;
     } catch (error) {
       console.error(error);
-      status = { text: failure(errorText(error)), failed: true };
+      status = { text: () => failure(errorText(error)), failed: true };
     } finally {
       working = false;
     }
@@ -57,12 +61,15 @@
 
   const copy = () =>
     run(
-      async () => t('recoveryCode.copied', { seconds: await copyRecoveryCode(info.code) }),
+      async () => {
+        const seconds = await copyRecoveryCode(info.code);
+        return () => t('recoveryCode.copied', { seconds });
+      },
       () => t('recoveryCode.copyFailed')
     );
   const download = () =>
     run(
-      async () => ((await downloadRecoveryCode(info)) ? t('recoveryCode.downloaded') : null),
+      async () => ((await downloadRecoveryCode(info)) ? () => t('recoveryCode.downloaded') : null),
       (detail) => t('recoveryCode.downloadFailed', { detail })
     );
   const print = () =>
@@ -86,7 +93,7 @@
 </div>
 {#if status}
   <p class={['auth-cap', status.failed && 'failed']} role={status.failed ? 'alert' : 'status'}>
-    {status.text}
+    {status.text()}
   </p>
 {/if}
 <Notice tone="warning">{t('recoveryCode.warning')}</Notice>

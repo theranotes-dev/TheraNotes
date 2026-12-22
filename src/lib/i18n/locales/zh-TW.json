@@ -1038,5 +1038,12 @@
   "exportFile.emergency_contact_phone": "緊急聯絡人電話",
   "exportFile.related_person_name": "相關人員姓名",
   "exportFile.related_person_role": "相關人員角色",
-  "exportFile.professional_contact": "專業人員聯絡資訊"
+  "exportFile.professional_contact": "專業人員聯絡資訊",
+  "caseForm.uploadFailed.item": "{name}（{reason}）",
+  "error.databaseCopyMismatch": "寫入的檔案與原本的資料庫不一致。",
+  "error.databasePendingWrites": "資料庫有尚未完成的寫入，請先以 TheraNotes 開啟並登入一次，再重新操作。",
+  "error.databaseEmpty": "資料庫檔案沒有內容。",
+  "error.databaseAlreadyExists": "此資料夾已出現另一個 .tndb 資料庫。",
+  "error.databaseVersionUnknown": "無法辨識此資料庫的版本。",
+  "files.field.choose": "選擇檔案"
 }

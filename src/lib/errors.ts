@@ -12,6 +12,11 @@ const CODES: Record<string, MessageKey> = {
   FOLDER_UNUSABLE: 'error.folderUnusable',
   FOLDER_HAS_DATABASE: 'error.folderHasDatabase',
   DATABASE_COPY_FAILED: 'error.databaseCopyFailed',
+  DATABASE_COPY_MISMATCH: 'error.databaseCopyMismatch',
+  DATABASE_PENDING_WRITES: 'error.databasePendingWrites',
+  DATABASE_EMPTY: 'error.databaseEmpty',
+  DATABASE_ALREADY_EXISTS: 'error.databaseAlreadyExists',
+  DATABASE_VERSION_UNKNOWN: 'error.databaseVersionUnknown',
   DB_FILE_NOT_FOUND: 'openFile.refused.NOT_FOUND',
   UNFINISHED_UPGRADE: 'openFile.refused.UNFINISHED_UPGRADE',
   NOT_A_DATABASE_FILE: 'error.notADatabaseFile',
@@ -28,6 +33,12 @@ const PATTERNS: [RegExp, MessageKey][] = [
   [/readonly database|disk I\/O error|unable to open database/i, 'error.databaseAccess'],
   [/\(os error \d+\)/, 'files.error.access']
 ];
+
+/** 供查問題用的詳細資訊：認得的代碼換成說明，其他的照原樣 */
+export function errorDetail(detail: string): string {
+  const key = CODES[detail];
+  return key ? t(key) : detail;
+}
 
 /** 失敗的原因與下一步。不認得的訊息一律換成通用的說明 */
 export function errorText(error: unknown): string {

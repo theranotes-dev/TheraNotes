@@ -132,7 +132,7 @@
     draftFailed = !saved;
     if (!saved) return;
     draftSaved = true;
-    dismissProblem(t('record.draftFailed'));
+    dismissProblem('record.draftFailed');
   }
 
   async function restoreDraft(start: CaseFormValues) {
@@ -208,7 +208,8 @@
   onDestroy(() => {
     if (left) return;
     void draft?.finish().then((saved) => {
-      if (!saved) showProblem(t('record.draftFailed'), t('record.draftFailed.left'));
+      if (!saved)
+        showProblem(t('record.draftFailed'), t('record.draftFailed.left'), 'record.draftFailed');
     });
   });
 
@@ -264,10 +265,12 @@
           try {
             form.text[slot] = await addAttachment(file, savedId);
           } catch (error) {
-            throw t('common.field', {
+            console.error('加入附件失敗:', error);
+            saveError = t('common.field', {
               name: labelOf(slot),
               value: attachmentErrorText(error)
             });
+            return;
           }
           pending[slot] = null;
         }
@@ -283,13 +286,19 @@
           try {
             await addAttachment(file, savedId, slot);
           } catch (error) {
-            failedUploads.push(`${labelOf(slot)}（${attachmentErrorText(error)}）`);
+            console.error('加入附件失敗:', error);
+            failedUploads.push(
+              t('caseForm.uploadFailed.item', {
+                name: labelOf(slot),
+                reason: attachmentErrorText(error)
+              })
+            );
           }
         }
       }
       left = true;
       await draft?.discard();
-      dismissProblem(t('record.draftFailed'));
+      dismissProblem('record.draftFailed');
       notifyCasesChanged();
       showToast(t(original ? 'caseForm.updated' : 'caseForm.created'));
       if (failedUploads.length > 0) {
@@ -310,7 +319,7 @@
   async function cancel() {
     left = true;
     await draft?.discard();
-    dismissProblem(t('record.draftFailed'));
+    dismissProblem('record.draftFailed');
     if (caseId !== null) void openCase(caseId);
     else void goToCases();
   }

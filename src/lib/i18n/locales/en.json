@@ -1066,5 +1066,12 @@
   "exportFile.emergency_contact_phone": "Emergency contact's phone",
   "exportFile.related_person_name": "Related person",
   "exportFile.related_person_role": "Related person's role",
-  "exportFile.professional_contact": "Professional contact"
+  "exportFile.professional_contact": "Professional contact",
+  "caseForm.uploadFailed.item": "{name} ({reason})",
+  "error.databaseCopyMismatch": "The file that was written does not match the original database.",
+  "error.databasePendingWrites": "The database has unfinished changes. Open it in TheraNotes and sign in once, then try again.",
+  "error.databaseEmpty": "The database file is empty.",
+  "error.databaseAlreadyExists": "Another .tndb database has appeared in this folder.",
+  "error.databaseVersionUnknown": "The version of this database is not recognized.",
+  "files.field.choose": "Choose file"
 }

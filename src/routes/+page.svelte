@@ -228,7 +228,7 @@
     // 永久隱藏時不設期限
     const { hideForever, hideHours } = generalPreferences;
     const until = hideForever ? null : new Date(Date.now() + hideHours * 3_600_000);
-    dismissProblem(t('today.hideFailed'));
+    dismissProblem('today.hideFailed');
     try {
       await invoke('dismiss_pending_record', {
         caseId: slot.caseId,
@@ -247,7 +247,7 @@
       await load();
     } catch (error) {
       console.error('隱藏待補紀錄失敗:', error);
-      showProblem(t('today.hideFailed'), t('common.tryAgainLater'));
+      showProblem(t('today.hideFailed'), t('common.tryAgainLater'), 'today.hideFailed');
     }
   }
 </script>

@@ -19,6 +19,9 @@ pub const MIN_COMPATIBLE_VERSION: u32 = 0;
 /// 2.0 起為 0：比程式新的資料庫一律拒絕開啟並提示更新，不在缺少新資料表的情況下讀寫。
 pub const MAX_COMPATIBLE_OFFSET: u32 = 0;
 
+/// 資料庫的版本號不是任何一版 TheraNotes 用過的。畫面上的文字由前端依代碼顯示。
+pub const DATABASE_VERSION_UNKNOWN: &str = "DATABASE_VERSION_UNKNOWN";
+
 /// 資料庫遷移錯誤
 #[derive(Debug)]
 pub enum MigrationError {
@@ -35,8 +38,8 @@ impl From<rusqlite::Error> for MigrationError {
 impl std::fmt::Display for MigrationError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            MigrationError::DatabaseError(e) => write!(f, "資料庫錯誤: {}", e),
-            MigrationError::VersionError(e) => write!(f, "版本錯誤: {}", e),
+            MigrationError::DatabaseError(e) => write!(f, "{e}"),
+            MigrationError::VersionError(e) => write!(f, "{e}"),
         }
     }
 }
@@ -89,10 +92,10 @@ pub fn run_migrations_until(
 
     // 版本號必須是出現過的版本（或 0：全新或最早期的資料庫）
     if current_version != 0 && !SCHEMA_VERSIONS.contains(&current_version) {
-        return Err(MigrationError::VersionError(format!(
-            "無法辨識的資料庫版本 ({})。",
-            current_version
-        )));
+        println!("無法辨識的資料庫版本: {}", current_version);
+        return Err(MigrationError::VersionError(
+            DATABASE_VERSION_UNKNOWN.to_string(),
+        ));
     }
 
     println!("開始執行資料庫遷移...");

@@ -83,14 +83,14 @@
     menuOpen = false;
     const next = !pinned;
     try {
-      dismissProblem(t('case.pinFailed'));
+      dismissProblem('case.pinFailed');
       const undo = await setPinned(caseId, next);
       showToast(t(next ? 'case.pinned' : 'case.unpinned'), {
         action: { label: t('common.undo'), run: undo }
       });
     } catch (error) {
       console.error('變更釘選失敗:', error);
-      showProblem(t('case.pinFailed'), t('common.tryAgainLater'));
+      showProblem(t('case.pinFailed'), t('common.tryAgainLater'), 'case.pinFailed');
     }
   }
   let exporting = $state(false);

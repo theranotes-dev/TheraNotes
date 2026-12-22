@@ -16,6 +16,16 @@ pub const FILE_NAME: &str = "TheraNotes.tndb";
 /// v1.6.x 的資料庫檔名。
 pub const LEGACY_FILE_NAME: &str = "TheraNotes.db";
 
+// 無法轉換或複製的原因。畫面上的文字由前端依代碼與語言顯示。
+/// 資料庫旁邊有尚未完成的寫入
+pub const DATABASE_PENDING_WRITES: &str = "DATABASE_PENDING_WRITES";
+/// 資料庫檔案沒有內容
+pub const DATABASE_EMPTY: &str = "DATABASE_EMPTY";
+/// 寫入的檔案與來源不一致
+pub const DATABASE_COPY_MISMATCH: &str = "DATABASE_COPY_MISMATCH";
+/// 要寫入的位置已經有另一個資料庫
+pub const DATABASE_ALREADY_EXISTS: &str = "DATABASE_ALREADY_EXISTS";
+
 /// 副檔名是否為 `.tndb`（不分大小寫）。
 pub fn has_tndb_extension(path: &Path) -> bool {
     path.extension()
@@ -143,11 +153,10 @@ fn pending_writes(path: &Path) -> Vec<&'static str> {
 /// 以密碼正常開啟一次（SQLite 會自動回復）之後日誌檔就會消失。
 pub(crate) fn ensure_no_pending_writes(path: &Path) -> io::Result<()> {
     match pending_writes(path).first() {
-        Some(suffix) => Err(io::Error::other(format!(
-            "{} 有尚未完成的寫入（{}），請先正常開啟一次資料庫",
-            path.display(),
-            sidecar(path, suffix).display()
-        ))),
+        Some(suffix) => {
+            eprintln!("有尚未完成的寫入：{}", sidecar(path, suffix).display());
+            Err(io::Error::other(DATABASE_PENDING_WRITES))
+        }
         None => Ok(()),
     }
 }
@@ -225,7 +234,7 @@ struct ContentMismatch;
 
 impl fmt::Display for ContentMismatch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "轉換後的內容與來源不一致")
+        f.write_str(DATABASE_COPY_MISMATCH)
     }
 }
 
@@ -363,10 +372,7 @@ pub fn copy_open_database(
 /// `tndb` 已存在時會被取代（改名是最後一步）。
 pub fn db_to_tndb(db: &Path, tndb: &Path) -> io::Result<()> {
     if fs::metadata(db)?.len() == 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "來源資料庫是空的",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidData, DATABASE_EMPTY));
     }
     if is_tndb_file(db)? {
         return Err(io::Error::new(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { errorText } from './errors.ts';
+import { errorDetail, errorText } from './errors.ts';
 import { t } from './i18n/index.svelte.ts';
 
 describe('errorText', () => {
@@ -20,5 +20,12 @@ describe('errorText', () => {
     expect(errorText('UNIQUE constraint failed: cases.client_id')).toBe(t('error.unexpected'));
     expect(errorText(new Error('boom'))).toBe(t('error.unexpected'));
     expect(errorText(undefined)).toBe(t('error.unexpected'));
+  });
+});
+
+describe('errorDetail', () => {
+  it('認得的代碼換成說明，其他的照原樣，方便查問題', () => {
+    expect(errorDetail('DATABASE_PENDING_WRITES')).toBe(t('error.databasePendingWrites'));
+    expect(errorDetail('disk I/O error')).toBe('disk I/O error');
   });
 });
