@@ -110,7 +110,7 @@ _English summary at the end._
 - **Tailwind**：只留給 1.x 的舊畫面。新畫面不用 Tailwind 類別；舊畫面全部換掉後（#75 前後）移除 Tailwind 與 `tailwind.config.js`。
   Tailwind 仍會掃描所有 `.svelte` 檔，所以新元件的類別名稱不可與 Tailwind 的類別同名（例如 `fixed`、`hidden`、`block`、`flex`、`grid`、`border`），否則會被套上 Tailwind 的樣式。取名時加上前綴，例如 `swatch-fixed`。
 - 能復原的操作（釘選、群組、隱藏待補紀錄、改期）完成後，操作訊息附「復原」。復原要寫回原本的狀態，不是做一次相反的操作：釘選與群組用後端的 `case_sidebar_spot` 記下原本的位置，再以 `restore_case_sidebar_spot` 放回。畫面上只留最新一個「復原」，做了別的操作後不能再用舊的。
-- 草稿用 `src/lib/drafts.ts`：只有真的寫進資料庫才顯示「草稿已自動儲存」，寫不進去時照實說明，並留著內容下次再試。離開表單時呼叫 `finish()`；關閉視窗前由 `ClosingBackup` 呼叫 `flushDrafts()`，存不進去就先不關閉，說明後再關閉一次才關閉。改回原本的內容時不留草稿。
+- 草稿用 `src/lib/drafts.ts`：只有真的寫進資料庫才顯示「草稿已自動儲存」，寫不進去時照實說明，並留著內容下次再試。離開表單時呼叫 `finish()`；關閉視窗前由 `ClosingBackup` 呼叫 `flushDrafts()`，存不進去就先不關閉，說明後再關閉一次才關閉。改回原本的內容時不留草稿。每次輸入也會先交給後端留在記憶體（`keep_draft`），程式不經過關閉視窗就結束時（macOS 從 Dock 結束、登出），由後端補寫。macOS 的選單列在 `src-tauri/src/app_menu.rs`，「結束」是關閉主視窗。
 - 需要等待的地方一律用 `<Loader>`；介面文字不用警示色嚇人，紅色（`danger`）只用於無法復原的動作。
 
 ## 共用元件（`src/lib/ui/`）
@@ -120,7 +120,7 @@ _English summary at the end._
 | `Button` | 按鈕。`variant`：`default`、`primary`（一個畫面最多一個）、`ghost`、`danger`（只用於無法復原的動作）；`size="lg"`；給 `href` 變成外觀相同的連結。預設 `type="button"`，不會誤送出表單。 |
 | `TextField` | 標籤加輸入框。`hint` 是說明，`error` 是錯誤訊息（輸入框會標成無效並由螢幕閱讀器念出）。`bind:value`。 |
 | `DateField` | 日期欄位，用法與 `TextField` 相同，`bind:value` 一律是 `YYYY-MM-DD`。依設定的日期格式顯示，也認得其他寫法（民國年、不同分隔、連著打）；右邊的按鈕開月曆。打了無法辨識的日期時 value 維持原本的值，表單儲存前要用 `dateGrid.ts` 的 `firstInvalidDate()` 擋下。 |
-| `Dialog` | 對話框，用瀏覽器內建的 `<dialog>`：開啟時背景不能操作，按 Esc 關閉。沒有標題的進行中畫面用 `label` 給螢幕閱讀器名稱。開著時全域快捷鍵不作用。刪除這類無法復原的確認用 `role="alertdialog"`，點背景不會關閉。按鈕放在 `actions`，取消在左、主要動作在右。 |
+| `Dialog` | 對話框，用瀏覽器內建的 `<dialog>`：開啟時背景不能操作，按 Esc 關閉（用輸入法組字時，Esc 只取消組字）。沒有標題的進行中畫面用 `label` 給螢幕閱讀器名稱。開著時全域快捷鍵不作用。刪除這類無法復原的確認用 `role="alertdialog"`，點背景不會關閉。按鈕放在 `actions`，取消在左、主要動作在右。 |
 | `showToast()`、`Toaster` | 操作完成的訊息（畫布 A44）：右下角出現，數秒後或點畫面其他地方時消失。可以反悔的操作傳 `action: { label: '復原', run }`。`Toaster` 已放在外框，任何地方呼叫 `showToast()` 即可。 |
 | `showProblem()` | 操作失敗、而畫面上沒有合適的位置放 `Alert` 時用（例如側欄排序、釘選）：右下角出現，留到使用者關閉。標題寫明哪件事沒有完成，不要只寫「無法儲存」。標題相同的只留最新一則；再做一次同樣的操作前先呼叫 `dismissProblem(標題)`。有對話框開著時，失敗訊息要放在對話框裡，右下角會被蓋住。失敗不用 `showToast()`，因為它會自己消失。 |
 | `Alert` | 留在畫面上直到關閉的提示。操作失敗用 `tone="danger"`：標題寫結果，內文寫下一步，`actions` 放可以接著做的按鈕。 |
