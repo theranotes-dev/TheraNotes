@@ -14,6 +14,7 @@
   import { t } from '#lib/i18n/index.svelte.ts';
   import { withoutClosing } from '#lib/shell/closeGuard.ts';
   import { isAuthenticated } from '#lib/stores/authStore.ts';
+  import { noteUpgraded } from '#lib/tour/tour.svelte.ts';
   import Loader from '#lib/ui/Loader.svelte';
   import { authFlow } from './authFlow.svelte.ts';
   import AuthLayout from './AuthLayout.svelte';
@@ -186,6 +187,7 @@
       return;
     }
 
+    if (confirmUpgrade) noteUpgraded();
     const afterSetup = view === 'setup';
     await refreshLocation();
     const code = await issueCodeIfMissing(password);

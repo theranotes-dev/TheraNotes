@@ -4,7 +4,7 @@
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import { shortcutText } from '#lib/shortcuts.ts';
   import Button from '#lib/ui/Button.svelte';
-  import { tourStore } from '#lib/stores/tourStore.ts';
+  import { startTour } from '#lib/tour/tour.svelte.ts';
   // 版本號由 release-please 更新 package.json，這裡只讀取
   import { version } from '../../../package.json';
   import LinkProblem from './LinkProblem.svelte';
@@ -114,7 +114,7 @@
         <h2 id="about-help" class="cp-t3">{t('about.help.title')}</h2>
         <div class="cp-row">
           <span class="cp-sp">{t('about.help.tour')}</span>
-          <Button onclick={() => tourStore.startTour()}>{t('about.help.tour.start')}</Button>
+          <Button onclick={startTour}>{t('about.help.tour.start')}</Button>
         </div>
         <div class="cp-row">
           <span class="cp-sp">{t('about.help.shortcuts')}</span>

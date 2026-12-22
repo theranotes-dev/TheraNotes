@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const route = vi.hoisted(() => ({
@@ -26,6 +26,7 @@ const go = vi.hoisted(() => ({
 vi.mock('#lib/navigation.ts', () => go);
 
 import { isAuthenticated } from '#lib/stores/authStore.ts';
+import { tour } from '#lib/tour/tour.svelte.ts';
 import { search } from './search.svelte.ts';
 import Shortcuts from './Shortcuts.svelte';
 
@@ -127,5 +128,25 @@ describe('F1 說明', () => {
     isAuthenticated.set(false);
     await fireEvent.keyDown(window, { key: '/', ctrlKey: true });
     expect(help()).not.toBeNull();
+    expect(screen.queryByRole('button', { name: '觀看導覽' })).toBeNull();
+  });
+
+  it('可以從這裡觀看導覽，正在填寫表單時不提供', async () => {
+    // 測試裡的 page 不會通知元件路由變了，所以換頁後重新產生
+    cleanup();
+    route.id = '/cases/new';
+    render(Shortcuts);
+    await fireEvent.keyDown(window, { key: 'F1' });
+    expect(help()).not.toBeNull();
+    expect(screen.queryByRole('button', { name: '觀看導覽' })).toBeNull();
+
+    cleanup();
+    route.id = '/calendar';
+    render(Shortcuts);
+    await fireEvent.keyDown(window, { key: 'F1' });
+    await fireEvent.click(screen.getByRole('button', { name: '觀看導覽' }));
+    expect(help()).toBeNull();
+    expect(tour.open).toBe(true);
+    tour.open = false;
   });
 });

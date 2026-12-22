@@ -38,10 +38,10 @@
   import { shortcutText } from '#lib/shortcuts.ts';
   import type { Appointment, Case, Session } from '#lib/types.ts';
   import { openSearch } from '#lib/shell/search.svelte.ts';
+  import { startTour } from '#lib/tour/tour.svelte.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Loader from '#lib/ui/Loader.svelte';
-  import { tourStore } from '#lib/stores/tourStore.ts';
   import { dismissProblem, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
 
   let now = $state(new Date());
@@ -240,7 +240,7 @@
 
 <div class="screen">
   <header class="top">
-    <button type="button" class="tn-search find" onclick={() => openSearch()}>
+    <button type="button" class="tn-search find" data-tour="search" onclick={() => openSearch()}>
       <svg
         viewBox="0 0 24 24"
         width="18"
@@ -277,7 +277,7 @@
     </button>
   </header>
   <main class="content">
-    <section class="main">
+    <section class="main" data-tour={model || failed ? 'today' : undefined}>
       <div class="title">
         <h1>{t('today.title')}</h1>
         <span class="date">{formatDayHeading(now)}</span>
@@ -341,7 +341,7 @@
               </svg>
               {t('cases.new')}
             </Button>
-            <Button onclick={() => tourStore.startTour()}>{t('today.noCases.tour')}</Button>
+            <Button onclick={startTour}>{t('today.noCases.tour')}</Button>
           </div>
         </div>
       {:else if model.slots.length === 0}

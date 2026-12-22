@@ -69,7 +69,11 @@ _English summary at the end._
 - 介面縮放、紀錄內文字級、減少動態效果記在這台電腦（`src/lib/appearance/display.svelte.ts`，登入前的畫面也套用），日期格式跟著資料庫。縮放用 webview 本身的縮放（後端指令 `set_interface_zoom`），macOS 11 以前不支援時改用 CSS 縮放。顯示諮商紀錄內文的地方，字級寫成 `calc(原本的字級 + var(--record-text-step))`。程式捲動畫面時用 `scrollBehavior()`，開了減少動態效果就不做平滑捲動。
 - 畫面上年月日都寫出來的日期用 `formatYmd()`，依設定頁的日期格式（2026-12-19、2026/12/19、115/12/19）。日期欄位一律用 `DateField`，不用系統內建的 `type="date"`。
 - 「一週」從設定的每週起始日（週一或週日）算起：要找某天所在那一週用 `today/schedule.ts` 的 `startOfWeek()`，不要自己寫死週一；固定時段（`recurr_day_of_week`，1 是週一、7 是週日）在某一週的日期用 `weekdayDate()`，星期按鈕的排列用 `weekdaysInOrder()`。個案每週一筆的調整也以這一週為單位，所以改到週日或從週日改出的改期，換起始日後會歸到相鄰的一週，設定頁會提醒使用者確認。
-- 使用導覽仍從個案頁開始，導覽開啟時會先切到個案頁（`AppShell.svelte`），到 #81 更新。
+- 操作導覽在 `src/lib/tour/`：步驟與要標示的項目寫在 `steps.ts`，說明卡片的位置由 `layout.ts` 計算，`Tour.svelte` 負責顯示。規則：
+  - 要標示的項目加上 `data-tour="名稱"`，並等內容讀取完才加；導覽會等它出現才換到下一步，最多等兩秒。只標示沒有資料時也存在的項目，第一次使用時才看得到。
+  - 登入後第一次自動出現，等其他視窗都關閉才顯示。看完或略過都算看過（`localStorage` 的 `theranotes.tour2Seen`）。
+  - 可由設定「一般」、關於、今日頁（沒有個案時）與 F1 視窗重新觀看，這時直接從第一步開始。
+  - 移動或改名這些項目、調整側欄時，同時檢查導覽的六個步驟。
 
 ## 登入前的畫面（`src/lib/auth/`）
 
@@ -165,6 +169,7 @@ _English summary at the end._
 - Record tags (`sessions.session_tags`) use the same `#tag` format as client tags; read and write them with `tagUtils.ts`. They are left out of exports except the copy kept before a client is deleted.
 - Ctrl F searches clients, every record (private notes included) and actions; the client list's own box only finds clients. Records are matched in `src-tauri/src/search.rs` without an index, and the search text is never logged.
 - Keyboard shortcuts are defined once in `src/lib/shortcuts.ts`; the settings page, the F1 window, the key hints on screen and the key matching all read it. Windows and Linux use Ctrl and Alt; macOS uses Command only, because Option is how special and full-width characters are typed there.
+- The guided tour lives in `src/lib/tour/`. Steps point at elements marked with `data-tour`; add the attribute only once the content has loaded, and check all six steps when moving or renaming those elements.
 - Undo writes the previous state back instead of doing the opposite action. Drafts are reported as saved only when they really reached the database, and they are written before the window closes; if that fails, the first attempt to close is refused with an explanation.
 - Build links with `resolve()` from `$app/paths` (lint enforces it), and navigate from code with the helpers in `src/lib/navigation.ts`. Route parameter matchers live in `src/params.ts`.
 - `src/lib/design/` is copied verbatim from the TheraNotes design system. Do not edit it by hand; overwrite it when the design system changes and drop the Google Fonts `@import` from `theranotes.css` (the content security policy blocks remote fonts). Prettier skips this folder.

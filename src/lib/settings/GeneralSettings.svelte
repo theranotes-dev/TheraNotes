@@ -21,7 +21,7 @@
     type SchedulePreferences,
     type StartPage
   } from '#lib/preferences.svelte.ts';
-  import { tourStore } from '#lib/stores/tourStore.ts';
+  import { startTour } from '#lib/tour/tour.svelte.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
   import '#lib/case/case.css';
@@ -263,7 +263,7 @@
   <SettingsPane title={t('settings.general.tour')}>
     <div class="cp-row">
       <span class="cp-cap grow">{t('settings.general.tour.help')}</span>
-      <Button onclick={() => tourStore.startTour()}>{t('settings.general.tour.start')}</Button>
+      <Button onclick={startTour}>{t('settings.general.tour.start')}</Button>
     </div>
   </SettingsPane>
 </div>

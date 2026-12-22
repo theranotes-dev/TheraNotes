@@ -1,6 +1,6 @@
 <!--
   新介面的外框：左邊側欄，右邊是目前的頁面（畫布 A0 的版面）。登入後才會出現。
-  同時負責整個程式只需要一份的東西：Ctrl F 搜尋、操作訊息、贊助提示、使用導覽，以及登入後的自動備份檢查。
+  同時負責整個程式只需要一份的東西：Ctrl F 搜尋、操作訊息、贊助提示、操作導覽，以及登入後的自動備份檢查。
 -->
 <script lang="ts">
   import { BACKUP_FINISHED } from '#lib/settings/backup.ts';
@@ -11,17 +11,9 @@
   import Sidebar from './Sidebar.svelte';
   import Toaster from '#lib/ui/Toaster.svelte';
   import DonationReminder from '#lib/about/DonationReminder.svelte';
-  import OnboardingTour from '#lib/components/OnboardingTour.svelte';
-  import { caseOverviewSteps } from '#lib/config/tourSteps.ts';
-  import { tourStore } from '#lib/stores/tourStore.ts';
-  import {
-    goToCalendar,
-    goToCases,
-    goToSettings,
-    openCase,
-    SETTINGS_SECTIONS,
-    type SettingsSection
-  } from '#lib/navigation.ts';
+  import Tour from '#lib/tour/Tour.svelte';
+  import { offerTour } from '#lib/tour/tour.svelte.ts';
+  import { goToCalendar, goToCases, goToSettings, openCase } from '#lib/navigation.ts';
   import {
     loadFormatPreferences,
     loadGeneralPreferences,
@@ -78,7 +70,7 @@
     void loadSchedulePreferences();
     void loadFormatPreferences();
     void openStartPage();
-    tourStore.checkAndShowTour();
+    const cancelTour = offerTour();
 
     (async () => {
       try {
@@ -97,31 +89,11 @@
     window.addEventListener('cases-changed', refresh);
     window.addEventListener('case-deleted', refresh);
     return () => {
+      cancelTour();
       window.removeEventListener('cases-changed', refresh);
       window.removeEventListener('case-deleted', refresh);
     };
   });
-
-  // 使用導覽（#81 會更新）是從個案頁開始介紹的：導覽開啟的那一刻若不在個案頁，先切過去。
-  // 只在開啟的瞬間做一次，導覽中途帶使用者去設定頁時不干涉。
-  let tourWasOpen = false;
-  $effect(() => {
-    const open = $tourStore.isOpen;
-    if (open && !tourWasOpen && page.route.id !== '/cases') void goToCases();
-    tourWasOpen = open;
-  });
-
-  // 使用導覽會帶使用者看設定頁的各分類
-  function handleTourAction(action: { type: string; payload?: unknown }) {
-    if (action.type === 'open-settings') {
-      void goToSettings('general');
-    } else if (
-      action.type === 'switch-settings-tab' &&
-      (SETTINGS_SECTIONS as readonly unknown[]).includes(action.payload)
-    ) {
-      void goToSettings(action.payload as SettingsSection);
-    }
-  }
 </script>
 
 <div class="shell">
@@ -134,13 +106,7 @@
 <SearchDialog />
 <Toaster raised={reminderShown} />
 <DonationReminder bind:shown={reminderShown} />
-<OnboardingTour
-  steps={caseOverviewSteps}
-  isOpen={$tourStore.isOpen}
-  onComplete={() => tourStore.completeTour()}
-  onSkip={() => tourStore.skipTour()}
-  onAction={handleTourAction}
-/>
+<Tour />
 
 <style>
   .shell {

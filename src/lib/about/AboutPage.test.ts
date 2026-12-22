@@ -1,5 +1,4 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const openUrl = vi.fn();
@@ -24,7 +23,7 @@ vi.mock('@tauri-apps/api/webviewWindow', () => ({
 }));
 
 import { version } from '../../../package.json';
-import { tourStore } from '#lib/stores/tourStore.ts';
+import { tour } from '#lib/tour/tour.svelte.ts';
 import AboutPage from './AboutPage.svelte';
 
 beforeEach(() => {
@@ -117,8 +116,8 @@ describe('關於頁（畫布 A39）', () => {
   it('可以重新觀看導覽，也看得到第三方授權聲明', async () => {
     render(AboutPage);
     await fireEvent.click(screen.getByRole('button', { name: '重新觀看' }));
-    expect(get(tourStore).isOpen).toBe(true);
-    tourStore.skipTour();
+    expect(tour.open).toBe(true);
+    tour.open = false;
     await fireEvent.click(screen.getByRole('button', { name: /第三方授權聲明/ }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText(/SQLCipher License/)).toBeInTheDocument();
