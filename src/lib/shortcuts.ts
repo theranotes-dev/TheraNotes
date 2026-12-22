@@ -34,24 +34,26 @@ const KEYS: Record<ShortcutId, string> = {
   help: 'F1'
 };
 
+/** macOS 的寫法與選單相同：⌘ 是 Command，⇧ 是 Shift */
 const MAC_KEYS: Record<ShortcutId, string> = {
-  search: 'Command F',
-  today: 'Command 1',
-  cases: 'Command 2',
-  calendar: 'Command 3',
-  findClient: 'Command Shift F',
-  newCase: 'Command N',
-  newRecord: 'Command R',
-  save: 'Command S',
-  paste: 'Command V',
-  zoom: `Command ${WHEEL}`,
+  search: '⌘ F',
+  today: '⌘ 1',
+  cases: '⌘ 2',
+  calendar: '⌘ 3',
+  findClient: '⇧ ⌘ F',
+  newCase: '⌘ N',
+  newRecord: '⌘ R',
+  save: '⌘ S',
+  paste: '⌘ V',
+  zoom: `⌘ ${WHEEL}`,
   // Mac 鍵盤的 F1 預設是調整螢幕亮度
-  help: 'Command /'
+  help: '⌘ /'
 };
 
 /** 沒有列在說明裡、但同樣有效的按鍵 */
 const ALSO: Record<string, ShortcutId> = { 'Ctrl /': 'help' };
-const MAC_ALSO: Record<string, ShortcutId> = { F1: 'help' };
+// 1.x 在 Mac 上也可以按 Control S 儲存
+const MAC_ALSO: Record<string, ShortcutId> = { F1: 'help', '⌃ S': 'save' };
 
 type ShortcutGroup = {
   title: MessageKey;
@@ -127,19 +129,15 @@ function mainKey({ key, code }: KeyboardEvent): string | null {
 export function matchShortcut(event: KeyboardEvent): Exclude<ShortcutId, 'paste' | 'zoom'> | null {
   const key = mainKey(event);
   if (!key) return null;
-  const pressed = [
-    event.ctrlKey && (isMac() ? 'Control' : 'Ctrl'),
-    event.altKey && (isMac() ? 'Option' : 'Alt'),
-    event.metaKey && (isMac() ? 'Command' : 'Windows'),
-    // 有些鍵盤配置的 / 要按住 Shift 才打得出來
-    event.shiftKey && key !== '/' && 'Shift',
-    key
-  ]
-    .filter(Boolean)
-    .join(' ');
+  // 有些鍵盤配置的 / 要按住 Shift 才打得出來
+  const shift = event.shiftKey && key !== '/';
+  const held = isMac()
+    ? [event.ctrlKey && '⌃', event.altKey && '⌥', shift && '⇧', event.metaKey && '⌘']
+    : [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', shift && 'Shift', event.metaKey && 'Meta'];
+  const pressed = [...held, key].filter(Boolean).join(' ');
 
   const also = isMac() ? MAC_ALSO : ALSO;
-  if (pressed in also) return also[pressed] as 'help';
-  const found = Object.entries(keysNow()).find(([, keys]) => keys === pressed)?.[0];
+  const found =
+    also[pressed] ?? Object.entries(keysNow()).find(([, keys]) => keys === pressed)?.[0];
   return !found || found === 'paste' ? null : (found as Exclude<ShortcutId, 'paste' | 'zoom'>);
 }

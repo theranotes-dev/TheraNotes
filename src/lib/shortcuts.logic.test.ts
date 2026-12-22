@@ -69,8 +69,12 @@ describe('macOS', () => {
     expect(press('r', { metaKey: true })).toBe('newRecord');
     expect(press('/', { metaKey: true })).toBe('help');
     expect(press('F1')).toBe('help');
-    expect(shortcutText('findClient')).toBe('Command Shift F');
-    expect(shortcutText('paste')).toBe('Command V');
+    // 1.x 的 Mac 使用者習慣的按鍵
+    expect(press('s', { ctrlKey: true })).toBe('save');
+    // 在文字欄位裡是把游標往右移
+    expect(press('f', { ctrlKey: true })).toBeNull();
+    expect(shortcutText('findClient')).toBe('⇧ ⌘ F');
+    expect(shortcutText('paste')).toBe('⌘ V');
     expect(holdsZoomKey(new WheelEvent('wheel', { metaKey: true }))).toBe(true);
   });
 

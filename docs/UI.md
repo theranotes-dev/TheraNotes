@@ -41,7 +41,7 @@ _English summary at the end._
 - 紀錄標籤存在 `sessions.session_tags`，寫法與個案標籤相同（`#睡眠 #家庭`），一律用 `src/lib/utils/tagUtils.ts` 讀寫。標籤供自己整理用，一般匯出不含，只有刪除個案前的留存才寫進檔案。
 - 搜尋分兩處：個案清單的搜尋框（Alt F）只找個案（姓名、代號、個案標籤）；`Ctrl F`（`src/lib/shell/SearchDialog.svelte`、`SearchPanel.svelte`）找個案、所有紀錄（標題、內容、紀錄標籤、心理師札記）與功能，以 `#` 開頭時只找標籤。紀錄由後端 `src-tauri/src/search.rs` 逐筆比對，不建立索引，也不把搜尋的文字寫進記錄檔。新增頁面或設定分類時，記得讓它出現在 `SearchPanel` 的功能清單。
 - 鍵盤快捷鍵集中在 `src/lib/shortcuts.ts`：設定頁「快捷鍵」、F1 視窗、畫面上標示的按鍵（`shortcutText()`）與實際的判斷（`matchShortcut()`，由 `src/lib/shell/Shortcuts.svelte` 執行）都讀這一份，不要在元件裡另外寫死按鍵。規則：
-  - Windows 與 Linux 用 Ctrl 與 Alt，macOS 一律用 Command。macOS 按住 Option 是用來輸入特殊字元與全形字的，不可拿來當快捷鍵。
+  - Windows 與 Linux 用 Ctrl 與 Alt，macOS 一律用 Command（標示為 ⌘）。macOS 按住 Option 是用來輸入特殊字元與全形字的，不可拿來當快捷鍵。
   - 只有登入後才換頁或儲存；開著對話框時都不作用，但仍攔下瀏覽器內建的動作（尋找列、存檔、重新載入）。
 - 撰寫紀錄時附加的檔案，儲存紀錄後才加入並歸屬於那一筆；草稿只記住檔案位置。
 - 設定頁的新畫面在 `src/lib/settings/`：每個分類由幾個 `SettingsPane`（標題加幾列）組成，一列用 `SettingRow`（左邊名稱與說明，右邊控制項）。設定改了就存，沒有「儲存」按鈕，存不了時在上方說明、控制項回到原本的值。一次改掉許多設定的按鈕（例如表單欄位的「快速套用」），操作訊息附「復原」。表單欄位的分類與快速套用的內容在 `settings/formFields.ts`，新增個案欄位時要一併加上。跟著資料庫走的設定在後端 `preferences.rs`（存在 `app_meta`），前端從 `src/lib/preferences.svelte.ts` 讀寫。開啟程式後先顯示哪一頁由 `AppShell` 在登入後決定，「上次離開的畫面」記在這台電腦（`settings/startPage.ts`）。

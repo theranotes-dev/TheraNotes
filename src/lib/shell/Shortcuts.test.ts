@@ -92,9 +92,14 @@ describe('Alt R 新增紀錄', () => {
     expect(go.newRecord).toHaveBeenCalledWith(7);
   });
 
-  it('正在寫紀錄時不動作，寫到一半的內容留在原處', async () => {
-    route.id = '/cases/[id=integer]/records/[record=integer]';
-    route.params = { id: '7', record: '3' };
+  it.each([
+    '/cases/[id=integer]/records/[record=integer]',
+    '/cases/[id=integer]/records/new',
+    '/cases/[id=integer]/edit',
+    '/cases/new'
+  ])('正在寫紀錄或填寫個案資料時不離開：%s', async (id) => {
+    route.id = id;
+    route.params = { id: '7' };
     await alt('r');
     expect(go.newRecord).not.toHaveBeenCalled();
     expect(go.focusCaseSearch).not.toHaveBeenCalled();

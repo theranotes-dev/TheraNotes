@@ -27,9 +27,9 @@
   /** 新增紀錄：開著某位個案時直接開始寫；沒有選擇個案時先到個案清單挑選 */
   function addRecord() {
     const route = page.route.id ?? '';
-    // 已經在寫紀錄
-    if (route.startsWith('/cases/[id=integer]/records')) return;
-    if (route.startsWith('/cases/[id=integer]')) return newRecord(Number(page.params.id));
+    if (route === '/cases/[id=integer]') return newRecord(Number(page.params.id));
+    // 正在寫紀錄或填寫個案資料時不離開
+    if (route.startsWith('/cases/')) return;
     return focusCaseSearch();
   }
 
