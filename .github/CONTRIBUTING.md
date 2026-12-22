@@ -15,11 +15,12 @@ TheraNotes handles highly sensitive psychotherapy records. Do not put real clien
 | I want to... | Go to |
 | --- | --- |
 | Ask a question, share an idea, discuss | [GitHub Discussions](https://github.com/theranotes-dev/TheraNotes/discussions) |
+| Give feedback without a GitHub account | [Feedback form](https://docs.google.com/forms/d/e/1FAIpQLSdM1y54nR7YbaFn1nyK37_atsBqs0z_vznw3g25o7pQYu8Aiw/viewform) on the website |
 | Report a bug | [Issue: Bug report](https://github.com/theranotes-dev/TheraNotes/issues/new?template=bug_report.yml) |
 | Request a feature | [Issue: Feature request](https://github.com/theranotes-dev/TheraNotes/issues/new?template=feature_request.yml) |
 | Report a security vulnerability | Do not report it in public. Email [contact@theranotes.net](mailto:contact@theranotes.net) |
 
-If this is your first contribution, issues labelled [`good first issue`](https://github.com/theranotes-dev/TheraNotes/labels/good%20first%20issue) are a good place to start.
+If this is your first contribution, issues labelled [`good first issue`](https://github.com/theranotes-dev/TheraNotes/labels/good%20first%20issue) are a good place to start. To work on the 2.0 interface, read the [2.0 contributor guide](../docs/CONTRIBUTING_V2.md) first: it explains which issues are open to claim and how to claim one.
 
 For larger changes, such as new features or changes to the database schema or architecture, please open an issue or a discussion first so we can agree on the direction before you spend time on it.
 

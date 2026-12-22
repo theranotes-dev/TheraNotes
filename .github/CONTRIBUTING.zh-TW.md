@@ -15,11 +15,12 @@ TheraNotes 處理的是高度敏感的心理治療資料。請不要在 Issue、
 | 我想要…… | 請到 |
 | --- | --- |
 | 詢問使用問題、分享想法、一般討論 | [GitHub Discussions](https://github.com/theranotes-dev/TheraNotes/discussions) |
+| 沒有 GitHub 帳號，想給意見 | 官網的[回饋表單](https://docs.google.com/forms/d/e/1FAIpQLSdM1y54nR7YbaFn1nyK37_atsBqs0z_vznw3g25o7pQYu8Aiw/viewform) |
 | 回報錯誤 | [Issue：問題回報](https://github.com/theranotes-dev/TheraNotes/issues/new?template=bug_report.yml) |
 | 提出功能需求 | [Issue：功能需求](https://github.com/theranotes-dev/TheraNotes/issues/new?template=feature_request.yml) |
 | 回報安全性漏洞 | 請勿公開回報，請寄信到 [contact@theranotes.net](mailto:contact@theranotes.net) |
 
-第一次貢獻的話，可以從標有 [`good first issue`](https://github.com/theranotes-dev/TheraNotes/labels/good%20first%20issue) 的 Issue 開始。
+第一次貢獻的話，可以從標有 [`good first issue`](https://github.com/theranotes-dev/TheraNotes/labels/good%20first%20issue) 的 Issue 開始。想參與 2.0 新介面的開發，請先讀 [2.0 貢獻者上手指南](../docs/CONTRIBUTING_V2.zh-TW.md)，裡面說明哪些 Issue 開放認領與認領方式。
 
 較大的變更，例如新功能、資料庫結構或架構調整，請先開 Issue 或 Discussion 討論，確認方向後再動手，避免白費力氣。
 

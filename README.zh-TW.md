@@ -138,6 +138,8 @@ TheraNotes 目前由一個人利用空餘時間維護，Issue、Discussion 與 P
 
 - 使用問題與想法：[GitHub Discussions](https://github.com/theranotes-dev/TheraNotes/discussions)
 - 錯誤回報與功能需求：[GitHub Issues](https://github.com/theranotes-dev/TheraNotes/issues)
+- 沒有 GitHub 帳號：使用官網的[回饋表單](https://docs.google.com/forms/d/e/1FAIpQLSdM1y54nR7YbaFn1nyK37_atsBqs0z_vznw3g25o7pQYu8Aiw/viewform)
+- 想參與 2.0 開發：先讀 [2.0 貢獻者上手指南](docs/CONTRIBUTING_V2.zh-TW.md)
 - 貢獻程式碼前請先閱讀[貢獻指南](.github/CONTRIBUTING.zh-TW.md)與[行為準則](.github/CODE_OF_CONDUCT.zh-TW.md)。專案的決策方式見 [GOVERNANCE.md](.github/GOVERNANCE.md)。
 - 安全性漏洞請勿公開回報，請寄信到 [contact@theranotes.net](mailto:contact@theranotes.net)。
 
