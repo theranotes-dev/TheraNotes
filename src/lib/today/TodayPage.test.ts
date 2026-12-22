@@ -7,6 +7,8 @@ const goto = vi.fn();
 vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) }));
 
 import { takeRecordRequest } from '#lib/navigation.ts';
+import type { GeneralPreferences } from '#lib/preferences.svelte.ts';
+import { dismissAllToasts, toasts } from '#lib/ui/toast.svelte.ts';
 import type { Case } from '#lib/types.ts';
 import TodayPage from '../../routes/+page.svelte';
 import type { TodayData } from './schedule.ts';
@@ -35,6 +37,7 @@ let data: TodayData;
 let lastBackup: string | null;
 let failOnce = false;
 let preferences: { pendingDays: number; sessionMinutes: number };
+let general: GeneralPreferences;
 
 beforeEach(() => {
   // 2026-12-19（週六）13:15
@@ -57,6 +60,7 @@ beforeEach(() => {
   };
   lastBackup = new Date(2026, 11, 19, 8, 2).toISOString();
   preferences = { pendingDays: 14, sessionMinutes: 50 };
+  general = { startPage: 'today', showHideButton: true, hideHours: 12, hideForever: false };
   invoke.mockReset();
   goto.mockReset();
   invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {
@@ -73,6 +77,8 @@ beforeEach(() => {
         return data;
       case 'get_schedule_preferences':
         return preferences;
+      case 'get_general_preferences':
+        return general;
       case 'get_backup_settings':
         return { last_backup_time: lastBackup };
       case 'list_sessions':
@@ -109,6 +115,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  dismissAllToasts();
   vi.useRealTimers();
 });
 
@@ -167,6 +174,48 @@ describe('今日頁', () => {
       expect(screen.queryByText(plain('已結束　·　紀錄待補'))).not.toBeInTheDocument()
     );
     expect(screen.getByText('8 筆')).toBeInTheDocument();
+    expect(toasts.map((toast) => toast.message)).toContain('12 小時內不再提醒這筆待補紀錄');
+  });
+
+  it('依設定隱藏指定的小時數，或永久隱藏', async () => {
+    general = { ...general, hideHours: 3 };
+    const { unmount } = render(TodayPage);
+    const hide = await screen.findByRole('button', { name: '隱藏' });
+    expect(hide).toHaveAttribute('title', '3 小時內不再提醒');
+    await fireEvent.click(hide);
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('dismiss_pending_record', {
+        caseId: 2,
+        sessionDate: '2026-12-19',
+        hiddenUntil: '2026-12-19T16:15'
+      })
+    );
+    unmount();
+
+    data = { ...data, dismissals: [] };
+    general = { ...general, hideForever: true };
+    render(TodayPage);
+    await fireEvent.click(await screen.findByRole('button', { name: '隱藏' }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('dismiss_pending_record', {
+        caseId: 2,
+        sessionDate: '2026-12-19',
+        hiddenUntil: null
+      })
+    );
+    await waitFor(() =>
+      expect(toasts.map((toast) => toast.message)).toContain('已隱藏此筆待補紀錄，將不再提醒')
+    );
+  });
+
+  it('設定不顯示「隱藏」按鈕時只能寫紀錄', async () => {
+    general = { ...general, showHideButton: false };
+    render(TodayPage);
+
+    expect(
+      await screen.findByRole('button', { name: '測試乙，今天 11:00，寫紀錄' })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '隱藏' })).not.toBeInTheDocument();
   });
 
   it('依設定的待補範圍讀取與列出', async () => {

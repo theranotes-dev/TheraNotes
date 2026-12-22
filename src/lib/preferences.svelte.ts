@@ -1,4 +1,4 @@
-// 跟著資料庫走的設定：待補紀錄的範圍與每次晤談預設的長度。
+// 跟著資料庫走的設定：待補紀錄的範圍、每次晤談預設的長度，以及設定頁「一般」的項目。
 // 登入後讀取一次，之後各畫面直接讀 schedulePreferences；在設定頁修改後會立即反映。
 
 import { invoke } from '@tauri-apps/api/core';
@@ -43,4 +43,50 @@ export async function saveSchedulePreferences(
     await invoke<SchedulePreferences>('save_schedule_preferences', next)
   );
   return schedulePreferences;
+}
+
+/** 開啟程式後先顯示的頁面：今日、個案，或上次離開時的畫面 */
+export type StartPage = 'today' | 'cases' | 'last';
+
+/** 設定頁「一般」的設定 */
+export type GeneralPreferences = {
+  startPage: StartPage;
+  /** 今日頁的待補紀錄是否顯示「隱藏」按鈕 */
+  showHideButton: boolean;
+  /** 按下「隱藏」後幾小時再提醒 */
+  hideHours: number;
+  /** 按下「隱藏」後永久不再提醒 */
+  hideForever: boolean;
+};
+
+/** 可以設定的範圍，與後端 preferences.rs 相同 */
+export const HIDE_HOURS_RANGE = { min: 1, max: 168 } as const;
+
+export const generalPreferences = $state<GeneralPreferences>({
+  startPage: 'today',
+  showHideButton: true,
+  hideHours: 12,
+  hideForever: false
+});
+
+/** 讀取設定；失敗時保留目前的值（預設值） */
+export async function loadGeneralPreferences(): Promise<GeneralPreferences> {
+  try {
+    Object.assign(generalPreferences, await invoke<GeneralPreferences>('get_general_preferences'));
+  } catch (error) {
+    console.error('讀取一般設定失敗:', error);
+  }
+  return generalPreferences;
+}
+
+/** 修改其中幾項並儲存，回傳實際存入的值。失敗時畫面上的值不變，錯誤交給呼叫的地方處理 */
+export async function saveGeneralPreferences(
+  changes: Partial<GeneralPreferences>
+): Promise<GeneralPreferences> {
+  const preferences = { ...generalPreferences, ...changes };
+  Object.assign(
+    generalPreferences,
+    await invoke<GeneralPreferences>('save_general_preferences', { preferences })
+  );
+  return generalPreferences;
 }
