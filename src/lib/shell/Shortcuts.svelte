@@ -116,7 +116,8 @@
         {t('today.noCases.tour')}
       </Button>
     {/if}
-    <Button onclick={() => (helpOpen = false)}>{t('common.close')}</Button>
+    <!-- 看完按 Enter 就關閉，不會誤觸導覽 -->
+    <Button autofocus onclick={() => (helpOpen = false)}>{t('common.close')}</Button>
   {/snippet}
 </Dialog>
 

@@ -18,6 +18,7 @@ const go = vi.hoisted(() => ({
 vi.mock('#lib/navigation.ts', () => go);
 
 import { authFlow } from '#lib/auth/authFlow.svelte.ts';
+import { withoutClosing } from '#lib/shell/closeGuard.ts';
 import { TOUR_STEPS } from './steps.ts';
 import Tour from './Tour.svelte';
 import { endTour, noteUpgraded, offerTour, startTour, tour } from './tour.svelte.ts';
@@ -101,6 +102,8 @@ describe('導覽的步驟', () => {
       show('/cases');
       document.querySelectorAll('[data-tour="client-list"]').forEach((e) => e.remove());
     });
+    await click('下一步');
+    // 等待期間連按不會跳過步驟
     await click('下一步');
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(screen.getByRole('heading', { name: '今日' })).toBeInTheDocument();
@@ -202,6 +205,19 @@ describe('登入後自動出現', () => {
     vi.advanceTimersByTime(400);
     expect(tour.open).toBe(true);
     expect(tour.welcome).toBe(true);
+  });
+
+  it('舊附件還在處理時先不出現，之後可能要詢問是否清除原檔', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    let finish = () => {};
+    const work = withoutClosing(() => new Promise<void>((resolve) => (finish = resolve)));
+    offerTour();
+    vi.advanceTimersByTime(4000);
+    expect(tour.open).toBe(false);
+    finish();
+    await work;
+    vi.advanceTimersByTime(800);
+    expect(tour.open).toBe(true);
   });
 
   it('登出後不再等待', () => {

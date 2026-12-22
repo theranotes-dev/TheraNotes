@@ -1,5 +1,6 @@
 // 操作導覽（畫布 A56 至 A64）的開關，與「這台電腦看過了沒」。
 import { authFlow } from '#lib/auth/authFlow.svelte.ts';
+import { isClosingHeld } from '#lib/shell/closeGuard.ts';
 
 /** 看過 2.0 的導覽（看完或略過都算） */
 const SEEN = 'theranotes.tour2Seen';
@@ -54,7 +55,9 @@ export function offerTour(): () => void {
   let clear = 0;
   const timer = setInterval(() => {
     // 連續兩次都沒有其他視窗才出現：前一個視窗關閉後，可能馬上接著下一個
-    const busy = authFlow.held > 0 || document.querySelector('dialog[open]');
+    // 不接受關閉視窗，表示還在處理舊附件，之後可能要詢問
+    const busy =
+      authFlow.held > 0 || isClosingHeld() || document.querySelector('dialog[open]') !== null;
     clear = busy ? 0 : clear + 1;
     if (clear < 2) return;
     clearInterval(timer);

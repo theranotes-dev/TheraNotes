@@ -40,6 +40,13 @@
     return t(step.body, { keys: '\n' }).split('\n');
   });
 
+  let announcement = $derived.by(() => {
+    if (shown === DONE) return `${t('tour.done.title')} ${t('tour.done.body')}`;
+    if (!step) return '';
+    const keys = step.keys ? shortcutText(step.keys) : '';
+    return `${t(step.title)} ${t(step.body, { keys })}`;
+  });
+
   function goTo(next: number) {
     index = next;
     askedAt = performance.now();
@@ -50,7 +57,8 @@
   }
 
   function next() {
-    if (index < DONE) goTo(index + 1);
+    // 下一步的頁面還沒出現時，連按不會跳過一個步驟
+    if (shown === index && index < DONE) goTo(index + 1);
   }
   function previous() {
     if (index > 0) goTo(index - 1);
@@ -92,7 +100,8 @@
     unmark();
     for (const { names } of target?.spots ?? []) {
       const elements = elementsOf(names);
-      elements[0]?.scrollIntoView?.({ block: 'nearest' });
+      // 由後往前捲：側欄較長時每一項都要看得到，放不下時以第一項為準
+      for (const element of [...elements].reverse()) element.scrollIntoView?.({ block: 'nearest' });
       // 讓項目在導覽時換個樣子，例如「新增個案」展開文字
       for (const element of elements) element.setAttribute('data-tour-shown', '');
     }
@@ -157,7 +166,8 @@
     // 頁面讀取完、視窗改變大小、按鈕展開時位置都會變，開著時每個畫面都重新量
     let frame = requestAnimationFrame(function follow() {
       if (shown !== index) arrive();
-      measure();
+      // 換頁途中原本的項目已經不在，卡片先留在原位
+      if (shown === index) measure();
       keepFocus();
       frame = requestAnimationFrame(follow);
     });
@@ -193,6 +203,8 @@
   }}
   {onkeydown}
 >
+  <!-- 焦點留在「下一步」，換步驟時由螢幕閱讀器念出新的內容。這一段要一直都在，內容變動才會念 -->
+  <p class="tn-sr-only" aria-live="polite">{announcement}</p>
   {#if tour.open && shown !== null}
     <svg class="veil" viewBox="0 0 {view.width} {view.height}" aria-hidden="true">
       <path class="shade" d={veil} fill-rule="evenodd" />
@@ -226,21 +238,18 @@
             style:bottom={position.arrow.edge === 'bottom' ? '-7px' : 'auto'}
           ></span>
         {/if}
-        <!-- 焦點留在「下一步」，換步驟時由螢幕閱讀器念出新的內容 -->
-        <div aria-live="polite">
-          <div class="cp-row heading">
-            <h3 id="tour-title-{uid}">{t(step.title)}</h3>
-            <span class="cp-sp"></span>
-            <span class="cp-cap">
-              {t('tour.progress', { step: (shown ?? 0) + 1, total: TOUR_STEPS.length })}
-            </span>
-          </div>
-          <p>
-            {body[0]}{#if step.keys}<kbd class="tn-kbd">
-                {shortcutText(step.keys)}
-              </kbd>{body[1]}{/if}
-          </p>
+        <div class="cp-row heading">
+          <h3 id="tour-title-{uid}">{t(step.title)}</h3>
+          <span class="cp-sp"></span>
+          <span class="cp-cap">
+            {t('tour.progress', { step: (shown ?? 0) + 1, total: TOUR_STEPS.length })}
+          </span>
         </div>
+        <p>
+          {body[0]}{#if step.keys}<kbd class="tn-kbd">
+              {shortcutText(step.keys)}
+            </kbd>{body[1]}{/if}
+        </p>
         <div class="cp-row buttons">
           <Button variant="ghost" class="tour-leave" onclick={skip}>{t('tour.leave')}</Button>
           <span class="cp-sp"></span>
@@ -299,6 +308,10 @@
     overflow: hidden;
     background: transparent;
     color: var(--ink);
+  }
+  /* 不支援 <dialog> 的舊 WebView 沒有隱藏的預設樣式 */
+  .tour:not([open]) {
+    display: none;
   }
   .tour::backdrop {
     background: transparent;

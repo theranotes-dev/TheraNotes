@@ -187,7 +187,8 @@
       return;
     }
 
-    if (confirmUpgrade) noteUpgraded();
+    // 由 1.x 的 .db 升級而來時，導覽換一種說法
+    if (confirmUpgrade && location.path.toLowerCase().endsWith('.db')) noteUpgraded();
     const afterSetup = view === 'setup';
     await refreshLocation();
     const code = await issueCodeIfMissing(password);
