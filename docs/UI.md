@@ -51,6 +51,12 @@ _English summary at the end._
   - 登入前看不到備份的內容。登入失敗後，登入畫面會多出「由備份還原」，所以還原了密碼不同或損毀的備份，仍可換回還原前的資料。
   - 變更資料庫位置：先複製並比對（`relocate.rs`），成功才改設定、關閉連線；失敗時不在新位置留下檔案，目前的資料庫照常使用。
   - 不能做到一半的工作（備份、匯出、還原、修改密碼、變更資料庫位置、加入附件）用 `src/lib/shell/closeGuard.ts` 的 `withoutClosing()` 包起來，期間不接受關閉視窗。在背景進行、畫面上看不出來的（加入附件），第二個參數給一句說明，按關閉時會顯示。
+- 從檔案總管或 Finder 對 `.tndb` 點兩下：`src/lib/shell/OpenedFile.svelte` 處理，後端在 `src-tauri/src/open_file.rs`（判斷檔案能不能直接使用）與 `main.rs` 的 `take_opened_file`。
+  - 還沒登入時直接改用那個檔案，已登入時先詢問。解鎖、升級、保存還原碼（`authFlow.occupied`）或 `withoutClosing()` 的工作進行時先等。
+  - 改用之後，資料庫位置就是那個檔案，資料夾與檔名都記在設定裡。所以備份檔改用還原，暫存資料夾裡的檔案（例如直接從壓縮檔開啟）與不能寫入的檔案不開啟，並說明原因。
+  - 記得檔名的資料庫不在時顯示「找不到資料庫」，不改用預設位置的另一個資料庫。
+  - 同時只開一個 TheraNotes（single-instance plugin），再次啟動時把檔案交給已開著的那一個。
+  - 檔案類型的登記在 `tauri.conf.json` 的 `fileAssociations`（Windows 安裝檔、macOS）與 `packaging/msix/AppxManifest.template.xml`（Microsoft Store），兩處要一致。
   - macOS 按 Command+Q 不會經過關閉視窗，「每次關閉時」的備份改在程式結束的事件裡執行（沒有畫面）。
 - 介面縮放、紀錄內文字級、減少動態效果記在這台電腦（`src/lib/appearance/display.svelte.ts`，登入前的畫面也套用），日期格式跟著資料庫。縮放用 webview 本身的縮放（後端指令 `set_interface_zoom`），macOS 11 以前不支援時改用 CSS 縮放。顯示諮商紀錄內文的地方，字級寫成 `calc(原本的字級 + var(--record-text-step))`。程式捲動畫面時用 `scrollBehavior()`，開了減少動態效果就不做平滑捲動。
 - 畫面上年月日都寫出來的日期用 `formatYmd()`，依設定頁的日期格式（2026-12-19、2026/12/19、115/12/19）。日期欄位一律用 `DateField`，不用系統內建的 `type="date"`。

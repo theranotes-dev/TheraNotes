@@ -15,6 +15,7 @@
   import { withoutClosing } from '#lib/shell/closeGuard.ts';
   import '#lib/case/case.css';
   import { backupErrorText } from './backup.ts';
+  import { forgetRoute } from './startPage.ts';
 
   type Props = {
     open?: boolean;
@@ -124,6 +125,7 @@
       busy = false;
       return;
     }
+    if (existing) forgetRoute();
     // 連線已經關閉，重新啟動後從登入畫面開始
     try {
       await relaunch();

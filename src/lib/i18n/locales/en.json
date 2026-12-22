@@ -929,5 +929,22 @@
   "search.failed": "Unable to search",
   "search.failed.next": "Close this window and try again.",
   "clientList.searchRecords": "Search records",
-  "files.closingHeld": "Files are still being added. The window can be closed when this is done."
+  "files.closingHeld": "Files are still being added. The window can be closed when this is done.",
+  "openFile.ask.title": "Switch to another database?",
+  "openFile.ask.body": "The current database will be closed and the file below opened instead. Its password is needed to sign in. TheraNotes will keep using this file from now on.",
+  "openFile.ask.submit": "Use this database",
+  "openFile.opening": "Opening the database",
+  "openFile.failed": "Could not switch to this database",
+  "openFile.failed.next": "The database location could not be changed. Please try again.",
+  "openFile.busy": "Cannot switch databases right now",
+  "openFile.busy.next": "Something is still in progress. Try again when it is done.",
+  "openFile.draftFailed.next": "The database has not been switched. Save or copy your text first, then try again.",
+  "openFile.refused.title": "Cannot open “{name}”",
+  "openFile.refused.unchanged": "The database location has not changed.",
+  "openFile.refused.NOT_FOUND": "This file cannot be found. It may have been moved or deleted.",
+  "openFile.refused.NOT_A_DATABASE": "This file is not a TheraNotes database, or it is damaged.",
+  "openFile.refused.UNFINISHED_UPGRADE": "This file was left by an upgrade that did not finish. Open the original database instead.",
+  "openFile.refused.TEMPORARY": "This file is in a temporary folder that the system may clear at any time. Move it to another folder first, then open it again.",
+  "openFile.refused.NOT_WRITABLE": "This file or its folder cannot be written to. Move the file to a place that can be changed, then open it again.",
+  "restoreDialog.opened": "This file is a backup. To use its data, restore it."
 }

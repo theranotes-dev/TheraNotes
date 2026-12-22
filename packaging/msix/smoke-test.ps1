@@ -55,6 +55,48 @@ try {
   if (-not $proc) { throw "啟動 $WaitSeconds 秒後找不到 $exeName 程序，App 可能沒有成功啟動。" }
   Write-Host "App 已啟動並持續執行（PID $($proc.Id -join ', ')）。"
   $proc | Stop-Process -Force
+  Start-Sleep -Seconds 3
+
+  # 以 .tndb 檔案啟動，確認檔案路徑放在啟動參數（App 由此得知要開啟哪個檔案）
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class FileActivation {
+  [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IApplicationActivationManager {
+    int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.LPWStr)] string args, int options, out uint pid);
+    int ActivateForFile([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr items, [MarshalAs(UnmanagedType.LPWStr)] string verb, out uint pid);
+  }
+  [ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")]
+  class ApplicationActivationManager { }
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+  static extern void SHCreateItemFromParsingName(string path, IntPtr context, ref Guid iid, out IntPtr item);
+  [DllImport("shell32.dll", PreserveSig = false)]
+  static extern void SHCreateShellItemArrayFromShellItem(IntPtr item, ref Guid iid, out IntPtr items);
+  public static uint Open(string appId, string path) {
+    Guid itemId = new Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe");
+    Guid arrayId = new Guid("b63ea76d-1f85-456f-a19c-48159efa858b");
+    IntPtr item, items;
+    uint pid;
+    SHCreateItemFromParsingName(path, IntPtr.Zero, ref itemId, out item);
+    SHCreateShellItemArrayFromShellItem(item, ref arrayId, out items);
+    var manager = (IApplicationActivationManager)new ApplicationActivationManager();
+    Marshal.ThrowExceptionForHR(manager.ActivateForFile(appId, items, null, out pid));
+    return pid;
+  }
+}
+'@
+  $file = Join-Path $env:USERPROFILE '測試 資料庫.tndb'
+  Set-Content -Path $file -Value 'test'
+  try {
+    $opened = [FileActivation]::Open("$($pkg.PackageFamilyName)!$appId", $file)
+    $commandLine = (Get-CimInstance Win32_Process -Filter "ProcessId = $opened").CommandLine
+    Write-Host "以檔案啟動：$commandLine"
+    if (-not $commandLine -or -not $commandLine.Contains($file)) { throw '啟動參數裡沒有檔案路徑，對 .tndb 點兩下時無法開啟該檔案。' }
+    Stop-Process -Id $opened -Force
+  } finally {
+    Remove-Item $file -Force -ErrorAction SilentlyContinue
+  }
 } finally {
   Get-AppxPackage -Name $identity.name | Remove-AppxPackage -ErrorAction SilentlyContinue
   Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue

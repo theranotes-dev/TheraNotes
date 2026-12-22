@@ -9,12 +9,13 @@
 -->
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import RestoreDialog from '#lib/settings/RestoreDialog.svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { withoutClosing } from '#lib/shell/closeGuard.ts';
   import { isAuthenticated } from '#lib/stores/authStore.ts';
   import Loader from '#lib/ui/Loader.svelte';
+  import { authFlow } from './authFlow.svelte.ts';
   import AuthLayout from './AuthLayout.svelte';
   import DatabaseNotFound from './DatabaseNotFound.svelte';
   import LoginForm from './LoginForm.svelte';
@@ -84,6 +85,16 @@
       await showLogin();
     }
   });
+
+  // 做到一半不能中斷時，先不處理從檔案總管或 Finder 開啟的資料庫
+  $effect(() => {
+    authFlow.occupied =
+      busy ||
+      showRestore ||
+      upgrade !== null ||
+      ['loading', 'recoverPassword', 'saveCode'].includes(view);
+  });
+  onDestroy(() => (authFlow.occupied = false));
 
   async function refreshLocation() {
     try {

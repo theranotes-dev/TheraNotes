@@ -32,6 +32,8 @@ pub mod migrations;
 pub mod tndb;
 // 升級前備份與失敗回復
 pub mod upgrade;
+// 從檔案總管或 Finder 開啟 .tndb 檔案
+pub mod open_file;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]

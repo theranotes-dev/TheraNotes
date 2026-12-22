@@ -49,6 +49,15 @@ export function readLastRoute(): string | null {
   }
 }
 
+/** 改用另一個資料庫時：記下的個案編號不屬於新的資料庫 */
+export function forgetRoute() {
+  try {
+    localStorage.removeItem(LAST_ROUTE_KEY);
+  } catch {
+    // 讀不到也就沒有記錄可以沿用
+  }
+}
+
 export function rememberRoute(hash: string) {
   // 不能直接開啟的畫面（例如關於頁）不記，下次回到前一個畫面
   if (routeFromHash(hash) === null) return;

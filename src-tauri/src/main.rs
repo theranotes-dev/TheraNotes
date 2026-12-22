@@ -12,6 +12,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use theranotes_lib::attachments;
 use theranotes_lib::backup_settings::{self, BackupChoices, BackupFailure, BackupSettings};
 use theranotes_lib::export;
+use theranotes_lib::open_file;
 use theranotes_lib::restore;
 use theranotes_lib::security;
 use theranotes_lib::tndb::convert as dbfile;
@@ -149,7 +150,9 @@ pub struct RecoveryHealth(pub Mutex<&'static str>);
 // --- 設定檔結構 ---
 #[derive(Serialize, Deserialize, Clone)]
 struct AppSettings {
-    custom_db_dir: Option<String>,       // 儲存資料夾路徑，而非檔案路徑
+    custom_db_dir: Option<String>, // 儲存資料夾路徑，而非檔案路徑
+    /// 資料庫的檔名。2.0 才開始記錄，沒有時依 `dbfile::locate` 在資料夾裡找
+    custom_db_file: Option<String>,
     donation_prompt_shown: Option<bool>, // 是否已顯示過贊助提示
 }
 
@@ -324,9 +327,12 @@ fn get_system_dir(app_handle: &AppHandle) -> PathBuf {
     let data_dir = get_data_dir(app_handle);
     let system_dir = data_dir.join("system");
 
-    // 自動建立 system 資料夾（如果不存在）
+    // 自動建立 system 資料夾（如果不存在）。所在位置不能寫入時不可中止程式，
+    // 否則之後每次啟動都會當掉；讀取設定時用預設值，儲存時再回報錯誤
     if !system_dir.exists() {
-        fs::create_dir_all(&system_dir).expect("無法建立 system 資料夾");
+        if let Err(e) = fs::create_dir_all(&system_dir) {
+            eprintln!("無法建立 system 資料夾: {}", e);
+        }
     }
 
     system_dir
@@ -396,11 +402,13 @@ fn load_settings(app_handle: &AppHandle) -> AppSettings {
         let content = fs::read_to_string(&settings_path).unwrap_or_default();
         serde_json::from_str(&content).unwrap_or(AppSettings {
             custom_db_dir: None,
+            custom_db_file: None,
             donation_prompt_shown: None,
         })
     } else {
         AppSettings {
             custom_db_dir: None,
+            custom_db_file: None,
             donation_prompt_shown: None,
         }
     }
@@ -1964,6 +1972,20 @@ fn get_data_dir(app_handle: &AppHandle) -> PathBuf {
     app_handle.path().app_data_dir().unwrap()
 }
 
+/// 資料庫檔案的位置。記得檔名時，即使檔案暫時不在（例如外接硬碟沒接）也回傳那個路徑，
+/// 由登入前的畫面說明，不可悄悄改用另一個資料庫。
+fn saved_database_path(app_handle: &AppHandle) -> PathBuf {
+    let settings = load_settings(app_handle);
+    match (settings.custom_db_dir, settings.custom_db_file) {
+        (Some(dir), Some(name)) => dbfile::locate_named(Path::new(&dir), &name),
+        _ => dbfile::locate(&get_data_dir(app_handle)),
+    }
+}
+
+fn file_name_of(path: &Path) -> Option<String> {
+    path.file_name()?.to_str().map(str::to_owned)
+}
+
 // --- 新增的 Tauri Commands ---
 
 #[tauri::command]
@@ -1980,8 +2002,9 @@ fn get_current_db_dir(app_handle: AppHandle) -> Result<String, String> {
 
 #[tauri::command]
 fn is_first_run(app_handle: AppHandle) -> Result<bool, String> {
+    // 預設位置已有資料庫時（例如第一次開啟就先還原備份）不必再設定一次
     let settings_path = get_settings_path(&app_handle);
-    Ok(!settings_path.exists())
+    Ok(!settings_path.exists() && !saved_database_path(&app_handle).exists())
 }
 
 #[tauri::command]
@@ -2063,6 +2086,7 @@ fn set_custom_db_dir(
     // 更新設定檔（儲存資料夾路徑）
     let mut settings = load_settings(&app_handle);
     settings.custom_db_dir = Some(new_dir);
+    settings.custom_db_file = file_name_of(&new_db_path);
     if let Err(e) = save_settings(&app_handle, &settings) {
         if copied {
             let _ = fs::remove_file(&new_db_path);
@@ -2075,7 +2099,8 @@ fn set_custom_db_dir(
     Ok(())
 }
 
-#[tauri::command]
+/// 改用另一個資料庫檔案，並記住位置與檔名。進行中的備份、還原會先做完，所以不在主執行緒上執行。
+#[tauri::command(async)]
 fn set_existing_db_path(
     app_handle: AppHandle,
     db_file_path: String,
@@ -2109,24 +2134,79 @@ fn set_existing_db_path(
     // 取得檔案所在的資料夾路徑
     let parent_dir = db_file_buf.parent().ok_or("無法取得檔案所在資料夾")?;
 
-    // 關閉現有連線
-    {
-        let mut conn_lock = db_conn.0.lock().unwrap();
-        *conn_lock = None;
-    }
+    let _work = begin_whole_file_work();
+    let mut connection = db_conn.0.lock().unwrap();
 
-    // 儲存資料夾路徑到設定檔
+    // 先存設定：存不進去時目前的資料庫照常使用
     let mut settings = load_settings(&app_handle);
     settings.custom_db_dir = Some(parent_dir.to_string_lossy().to_string());
+    settings.custom_db_file = file_name_of(&db_file_buf);
     save_settings(&app_handle, &settings)?;
 
-    // 更新全域路徑(使用完整檔案路徑)
-    {
-        let mut path_lock = db_path.0.lock().unwrap();
-        *path_lock = db_file_buf;
-    }
-
+    // 關閉現有連線，更新全域路徑（使用完整檔案路徑）
+    *connection = None;
+    *db_path.0.lock().unwrap() = db_file_buf;
     Ok(())
+}
+
+/// 從檔案總管或 Finder 開啟、介面還沒處理的資料庫檔案
+#[derive(Default)]
+struct OpenedFile(Mutex<Option<PathBuf>>);
+
+/// 重新啟動時留給下一個程序的記號（見 [`file_to_open_at_start`]）
+const RESTARTED_ENV: &str = "THERANOTES_RESTARTED";
+
+/// 啟動時要開啟的檔案。變更資料庫位置後的重新啟動會帶著原本的啟動參數，
+/// 這時不可再開啟一次，否則剛選好的位置又會被換掉。
+fn file_to_open_at_start() -> Option<PathBuf> {
+    if std::env::var_os(RESTARTED_ENV).is_some() {
+        return None;
+    }
+    let cwd = std::env::current_dir().unwrap_or_default();
+    open_file::from_args(std::env::args_os(), &cwd)
+}
+
+/// 記下要開啟的檔案，通知介面來處理。這裡不檢查檔案，呼叫的地方不能等太久。
+fn receive_file(app_handle: &AppHandle, path: PathBuf) {
+    *app_handle.state::<OpenedFile>().0.lock().unwrap() = Some(path);
+    let _ = app_handle.emit("database-file-opened", ());
+}
+
+fn show_main_window(app_handle: &AppHandle) {
+    if let Some(window) = app_handle.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// 使用者開啟的資料庫檔案，以及能不能使用
+#[derive(Serialize)]
+struct OpenedDatabase {
+    path: String,
+    name: String,
+    /// 就是目前的資料庫
+    current: bool,
+    /// 不能直接開啟的原因，可以開啟時是 null
+    refusal: Option<&'static str>,
+}
+
+/// 取出使用者開啟的檔案，沒有時回傳 null。只檢查檔案，還沒有變更資料庫位置。
+#[tauri::command(async)]
+fn take_opened_file(opened: State<OpenedFile>, db_path: State<DbPath>) -> Option<OpenedDatabase> {
+    let path = opened.0.lock().unwrap().take()?;
+    let current = open_file::is_same(&path, &db_path.0.lock().unwrap().clone());
+    let refusal = if current {
+        None
+    } else {
+        open_file::check(&path, &std::env::temp_dir()).err()
+    };
+    Some(OpenedDatabase {
+        name: file_name_of(&path).unwrap_or_default(),
+        path: path.to_string_lossy().to_string(),
+        current,
+        refusal: refusal.map(open_file::Refusal::code),
+    })
 }
 
 #[tauri::command]
@@ -2144,6 +2224,7 @@ fn reset_to_default_path(
     // 清除自訂設定
     let mut settings = load_settings(&app_handle);
     settings.custom_db_dir = None;
+    settings.custom_db_file = None;
     save_settings(&app_handle, &settings)?;
 
     // 重新計算預設路徑
@@ -3359,7 +3440,16 @@ fn keep_legacy_attachment_originals(db_conn: State<DbConnection>) -> Result<(), 
 fn main() {
     // ... 內容不變 ...
     tauri::Builder::default()
+        // 必須是第一個 plugin。同時只開一個 TheraNotes：再次啟動時把檔案交給已開著的這一個
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            if let Some(path) = open_file::from_args(args, Path::new(&cwd)) {
+                receive_file(app, path);
+            }
+            show_main_window(app);
+        }))
         .plugin(tauri_plugin_process::init())
+        // 在 setup 之前就要有：macOS 可能很早就送來要開啟的檔案
+        .manage(OpenedFile(Mutex::new(file_to_open_at_start())))
         .setup(|app| {
             // 複製 OpenSSL DLL 到 exe 所在目錄（如果需要的話）
             #[cfg(target_os = "windows")]
@@ -3392,7 +3482,7 @@ fn main() {
             // 遷移舊配置檔到 system 資料夾（向下相容）
             migrate_config_files_to_system(app.handle());
 
-            let db_path = dbfile::locate(&data_dir);
+            let db_path = saved_database_path(app.handle());
 
             app.manage(DbPath(Mutex::new(db_path.clone())));
             app.manage(DbConnection(Mutex::new(None)));
@@ -3470,6 +3560,7 @@ fn main() {
             database_in_folder,
             set_custom_db_dir,
             set_existing_db_path,
+            take_opened_file,
             reset_to_default_path,
             is_first_run,
             reset_first_run,
@@ -3520,7 +3611,21 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app_handle, event| {
+            // macOS 以事件送來要開啟的檔案，Windows 與 Linux 則放在啟動參數
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                let file = urls
+                    .iter()
+                    .filter_map(|url| url.to_file_path().ok())
+                    .find(|path| dbfile::has_tndb_extension(path));
+                if let Some(path) = file {
+                    receive_file(app_handle, path);
+                    show_main_window(app_handle);
+                }
+            }
             if let tauri::RunEvent::Exit = event {
+                // 若是重新啟動，接下來就會帶著同樣的啟動參數開啟新的程序
+                std::env::set_var(RESTARTED_ENV, "1");
                 // macOS 按 Command+Q 時不經過關閉視窗，「每次關閉時」的備份在這裡補做
                 if cfg!(target_os = "macos") {
                     let started = &app_handle.state::<ExitBackupStarted>().0;

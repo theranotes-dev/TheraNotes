@@ -10,6 +10,7 @@
   import AppShell from '#lib/shell/AppShell.svelte';
   import ClosingBackup from '#lib/shell/ClosingBackup.svelte';
   import LegacyAttachmentMove from '#lib/shell/LegacyAttachmentMove.svelte';
+  import OpenedFile from '#lib/shell/OpenedFile.svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
   import {
     focusCaseSearch,
@@ -186,6 +187,9 @@
 {/if}
 
 <ClosingBackup />
+
+<!-- 從檔案總管或 Finder 開啟 .tndb 檔案 -->
+<OpenedFile />
 
 <!-- 快捷鍵說明彈窗 -->
 {#if showShortcutsHelp}

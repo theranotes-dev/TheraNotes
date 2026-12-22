@@ -48,6 +48,21 @@ pub fn locate(dir: &Path) -> PathBuf {
     tndb
 }
 
+/// 使用者選過的檔名（不一定是 [`FILE_NAME`]）。舊版的 `.db` 已經升級過時用旁邊的 `.tndb`。
+/// 檔案不在時仍回傳這個路徑，介面才能說明找不到哪一個檔案。
+pub fn locate_named(dir: &Path, name: &str) -> PathBuf {
+    let path = dir.join(name);
+    if has_tndb_extension(&path) {
+        return path;
+    }
+    let upgraded = path.with_extension("tndb");
+    if upgraded.exists() {
+        upgraded
+    } else {
+        path
+    }
+}
+
 /// 依副檔名選擇讀寫層開啟資料庫檔（不存在則建立）。尚未套用密碼。
 pub fn open_file(path: &Path) -> rusqlite::Result<Connection> {
     if has_tndb_extension(path) {
