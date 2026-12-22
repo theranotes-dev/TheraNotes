@@ -488,3 +488,31 @@ fn killing_a_conversion_never_leaves_a_partial_file() {
     println!("完成的轉換 {completed} 次，被中斷的 {interrupted} 次");
     assert!(completed + interrupted > 0);
 }
+
+/// 比對到一半時 SQLite 收回空間、檔案變短，也算是有人寫入，要重新複製
+#[test]
+fn a_file_that_shrinks_while_it_is_compared_is_copied_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (source, copy) = (dir.path().join("來源.db"), dir.path().join("複本.db"));
+    std::fs::write(&source, vec![7u8; 1 << 20]).unwrap();
+    let mut shrunk = false;
+
+    tndb::convert::copy_open_database(&source, &copy, &|action| action(), &mut |done, total| {
+        if !shrunk && done > total / 2 {
+            shrunk = true;
+            let file = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&source)
+                .unwrap();
+            file.set_len(1 << 19).unwrap();
+        }
+    })
+    .unwrap();
+
+    assert!(shrunk);
+    assert_eq!(
+        std::fs::read(&copy).unwrap(),
+        std::fs::read(&source).unwrap()
+    );
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+}

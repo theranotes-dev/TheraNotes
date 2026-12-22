@@ -68,25 +68,40 @@ fn sidecar(path: &Path, suffix: &str) -> PathBuf {
     path.with_file_name(name)
 }
 
+/// SQLite 可能在資料庫旁邊留下的檔案。
+pub fn sidecars(path: &Path) -> [PathBuf; 3] {
+    ["-journal", "-wal", "-shm"].map(|suffix| sidecar(path, suffix))
+}
+
+/// 資料庫旁邊尚未完成寫入的日誌檔（有內容的才算），回傳它們的字尾。
+fn pending_writes(path: &Path) -> Vec<&'static str> {
+    ["-journal", "-wal"]
+        .into_iter()
+        .filter(|suffix| fs::metadata(sidecar(path, suffix)).is_ok_and(|m| m.len() > 0))
+        .collect()
+}
+
 /// 來源旁邊若留有未完成寫入的日誌檔，直接複製會得到不一致的資料庫，所以拒絕。
 /// 以密碼正常開啟一次（SQLite 會自動回復）之後日誌檔就會消失。
 fn ensure_no_pending_writes(path: &Path) -> io::Result<()> {
-    for suffix in ["-journal", "-wal"] {
-        let p = sidecar(path, suffix);
-        if fs::metadata(&p).map(|m| m.len() > 0).unwrap_or(false) {
-            return Err(io::Error::other(format!(
-                "{} 有尚未完成的寫入（{}），請先正常開啟一次資料庫",
-                path.display(),
-                p.display()
-            )));
-        }
+    match pending_writes(path).first() {
+        Some(suffix) => Err(io::Error::other(format!(
+            "{} 有尚未完成的寫入（{}），請先正常開啟一次資料庫",
+            path.display(),
+            sidecar(path, suffix).display()
+        ))),
+        None => Ok(()),
     }
-    Ok(())
 }
 
-/// `src` 從 `src_offset` 起的內容，是否與 `dst` 從 `dst_offset` 起的內容完全相同。
-fn same_content(src: &Path, src_offset: u64, dst: &Path, dst_offset: u64) -> io::Result<bool> {
-    let mut a = File::open(src)?;
+/// `a` 從 `src_offset` 起的內容，是否與 `dst` 從 `dst_offset` 起的內容完全相同。
+fn same_content(
+    a: &mut File,
+    src_offset: u64,
+    dst: &Path,
+    dst_offset: u64,
+    progress: &mut dyn FnMut(u64),
+) -> io::Result<bool> {
     let mut b = File::open(dst)?;
     let (la, lb) = (a.metadata()?.len(), b.metadata()?.len());
     if la < src_offset || lb < dst_offset || la - src_offset != lb - dst_offset {
@@ -105,6 +120,7 @@ fn same_content(src: &Path, src_offset: u64, dst: &Path, dst_offset: u64) -> io:
             return Ok(false);
         }
         left -= n as u64;
+        progress(n as u64);
     }
     Ok(true)
 }
@@ -123,17 +139,86 @@ fn sync_parent_dir(path: &Path) {
 
 /// 寫入暫存檔、落盤、比對，最後才改名成 `dst`。失敗時移除暫存檔，`dst` 不受影響。
 fn write_atomically(src: &Path, src_offset: u64, dst: &Path, prefix: &[u8]) -> io::Result<()> {
+    write_with_progress(src, src_offset, dst, prefix, &mut |_, _| {})
+}
+
+/// 同 [`write_atomically`]，過程中以（已完成，全部）回報進度。寫入與比對各算一半。
+fn write_with_progress(
+    src: &Path,
+    src_offset: u64,
+    dst: &Path,
+    prefix: &[u8],
+    progress: &mut dyn FnMut(u64, u64),
+) -> io::Result<()> {
+    let mut input = File::open(src)?;
+    write_from(
+        &mut input,
+        src_offset,
+        dst,
+        prefix,
+        &mut || Ok(()),
+        progress,
+    )
+}
+
+/// 複製期間來源被改動，寫出的內容與來源不一致。
+#[derive(Debug)]
+struct ContentMismatch;
+
+impl fmt::Display for ContentMismatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "轉換後的內容與來源不一致")
+    }
+}
+
+impl std::error::Error for ContentMismatch {}
+
+/// 是否因為複製期間有人寫入來源而失敗。比對時檔案變短（SQLite 收回空間）會讀不到預期的
+/// 長度。Windows 上 SQLite 寫入時會鎖住檔案的一小段，這時讀取會得到 ERROR_LOCK_VIOLATION。
+fn changed_while_copying(error: &io::Error) -> bool {
+    const ERROR_LOCK_VIOLATION: i32 = 33;
+    error.get_ref().is_some_and(|e| e.is::<ContentMismatch>())
+        || error.kind() == io::ErrorKind::UnexpectedEof
+        || (cfg!(windows) && error.raw_os_error() == Some(ERROR_LOCK_VIOLATION))
+}
+
+/// 複製的主體：寫入暫存檔、落盤、呼叫 `copied`、比對，最後改名成 `dst`。
+/// `copied` 在全部寫完、還沒開始比對時呼叫一次，回傳錯誤就中止。
+fn write_from(
+    input: &mut File,
+    src_offset: u64,
+    dst: &Path,
+    prefix: &[u8],
+    copied: &mut dyn FnMut() -> io::Result<()>,
+    progress: &mut dyn FnMut(u64, u64),
+) -> io::Result<()> {
+    let total = input.metadata()?.len().saturating_sub(src_offset) * 2;
+    let mut done = 0u64;
+    let mut advance = |bytes: u64| {
+        done += bytes;
+        progress(done, total);
+    };
     let tmp = sidecar(dst, ".tmp");
     let result = (|| {
-        let mut input = File::open(src)?;
         input.seek(SeekFrom::Start(src_offset))?;
         let mut out = File::create(&tmp)?;
         out.write_all(prefix)?;
-        io::copy(&mut input, &mut out)?;
+        let mut buffer = vec![0u8; 1 << 20];
+        loop {
+            let read = match input.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(read) => read,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            out.write_all(&buffer[..read])?;
+            advance(read as u64);
+        }
         out.sync_all()?;
         drop(out);
-        if !same_content(src, src_offset, &tmp, prefix.len() as u64)? {
-            return Err(io::Error::other("轉換後的內容與來源不一致"));
+        copied()?;
+        if !same_content(input, src_offset, &tmp, prefix.len() as u64, &mut advance)? {
+            return Err(io::Error::other(ContentMismatch));
         }
         fs::rename(&tmp, dst)?;
         sync_parent_dir(dst);
@@ -143,6 +228,77 @@ fn write_atomically(src: &Path, src_offset: u64, dst: &Path, prefix: &[u8]) -> i
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+/// 在沒有人寫入資料庫的時候執行傳入的動作。程式內就是先取得資料庫連線的鎖：
+/// 每個會寫入的指令都持有這個鎖，拿得到就表示沒有寫到一半的交易。
+pub type WhileIdle<'a> = &'a dyn Fn(&mut dyn FnMut());
+
+/// 不擋住寫入時最多試幾次
+const TRIES_WITHOUT_BLOCKING: u32 = 3;
+
+/// 複製使用中的資料庫，期間不必擋住其他人讀寫，備份大檔案時程式才不會停住。
+/// 期間有人寫入時重新複製；試了幾次都遇到寫入，才擋住寫入再複製一次。
+fn write_open_database(
+    src: &Path,
+    src_offset: u64,
+    dst: &Path,
+    while_idle: WhileIdle,
+    progress: &mut dyn FnMut(u64, u64),
+) -> io::Result<()> {
+    for _ in 0..TRIES_WITHOUT_BLOCKING {
+        match write_without_blocking(src, src_offset, dst, while_idle, progress) {
+            Err(error) if changed_while_copying(&error) => {}
+            result => return result,
+        }
+    }
+    let mut result = Ok(());
+    while_idle(&mut || {
+        result = ensure_no_pending_writes(src)
+            .and_then(|()| write_with_progress(src, src_offset, dst, &[], progress));
+    });
+    result
+}
+
+/// 全部複製完的那一刻確認沒有寫到一半的交易，接著逐位元組比對。每個位置的內容在
+/// 複製時與比對時都相同，表示在那一刻也相同，所以複本就是資料庫在那一刻的內容。
+/// 期間有人寫入時比對不會通過。
+fn write_without_blocking(
+    src: &Path,
+    src_offset: u64,
+    dst: &Path,
+    while_idle: WhileIdle,
+    progress: &mut dyn FnMut(u64, u64),
+) -> io::Result<()> {
+    let mut input = File::open(src)?;
+    let result = write_from(
+        &mut input,
+        src_offset,
+        dst,
+        &[],
+        &mut || {
+            let mut pending = Ok(());
+            while_idle(&mut || pending = ensure_no_pending_writes(src));
+            pending
+        },
+        progress,
+    );
+    // macOS 與 Linux 上，關閉檔案會連帶解除本程式對同一個檔案的鎖定，
+    // 所以要在 SQLite 沒有使用檔案的時候才關
+    let mut input = Some(input);
+    while_idle(&mut || drop(input.take()));
+    result
+}
+
+/// 複製使用中的資料庫檔（`.tndb` 或 `.db`），過程中以（已完成，全部）回報進度。
+/// 做法見 [`write_open_database`]。
+pub fn copy_open_database(
+    src: &Path,
+    dst: &Path,
+    while_idle: WhileIdle,
+    progress: &mut dyn FnMut(u64, u64),
+) -> io::Result<()> {
+    write_open_database(src, 0, dst, while_idle, progress)
 }
 
 /// `.db` → `.tndb`：加上空白檔頭，資料庫內容原樣複製。不需要密碼，`db` 不會被改動。
@@ -167,6 +323,20 @@ pub fn db_to_tndb(db: &Path, tndb: &Path) -> io::Result<()> {
 /// `.tndb` → `.db`：去掉檔頭，讓其他 SQLCipher 工具可以開啟。`tndb` 不會被改動。
 /// 還原資料放在檔頭，所以匯出的 `.db` 不含還原資料。
 pub fn tndb_to_db(tndb: &Path, db: &Path) -> io::Result<()> {
+    ensure_valid_header(tndb)?;
+    ensure_no_pending_writes(tndb)?;
+    write_atomically(tndb, HEADER_SIZE as u64, db, &[])
+}
+
+/// 同 [`tndb_to_db`]，用於使用中的資料庫。做法見 [`write_open_database`]。
+pub fn open_tndb_to_db(tndb: &Path, db: &Path, while_idle: WhileIdle) -> io::Result<()> {
+    let mut valid = Ok(());
+    while_idle(&mut || valid = ensure_valid_header(tndb));
+    valid?;
+    write_open_database(tndb, HEADER_SIZE as u64, db, while_idle, &mut |_, _| {})
+}
+
+fn ensure_valid_header(tndb: &Path) -> io::Result<()> {
     let mut head = [0u8; HEADER_SIZE];
     File::open(tndb)?.read_exact(&mut head).map_err(|e| {
         if e.kind() == io::ErrorKind::UnexpectedEof {
@@ -175,9 +345,9 @@ pub fn tndb_to_db(tndb: &Path, db: &Path) -> io::Result<()> {
             e
         }
     })?;
-    Header::from_bytes(&head).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    ensure_no_pending_writes(tndb)?;
-    write_atomically(tndb, HEADER_SIZE as u64, db, &[])
+    Header::from_bytes(&head)
+        .map(|_| ())
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 /// 舊版資料庫升級失敗的原因。任何一種情況下，原本的 `.db` 都沒有被改動。
@@ -235,6 +405,16 @@ pub fn check_legacy_password(db: &Path, password: &str) -> Result<(), UpgradeErr
 pub fn copy_verified(src: &Path, dst: &Path) -> io::Result<()> {
     ensure_no_pending_writes(src)?;
     write_atomically(src, 0, dst, &[])
+}
+
+/// 連同未完成寫入的日誌檔一起原樣複製，兩者放在一起時仍可由 SQLite 回復成一致的內容。
+/// 只用在無法先正常開啟資料庫、又必須保留它的時候（還原備份前保留目前的資料）。
+pub fn copy_with_pending_writes(src: &Path, dst: &Path) -> io::Result<()> {
+    write_atomically(src, 0, dst, &[])?;
+    for suffix in pending_writes(src) {
+        write_atomically(&sidecar(src, suffix), 0, &sidecar(dst, suffix), &[])?;
+    }
+    Ok(())
 }
 
 /// 把 v1.6.x 的 `.db` 升級成同資料夾、同檔名的 `.tndb`，回傳新檔的路徑。

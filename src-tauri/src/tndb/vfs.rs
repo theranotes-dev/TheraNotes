@@ -320,6 +320,22 @@ pub fn register() {
     });
 }
 
+/// SQLite 在這個作業系統上的預設讀寫層名稱，用來開啟沒有檔頭的 `.db`。
+pub fn default_name() -> Option<String> {
+    // SAFETY: 讀寫層一旦註冊就不會消失，名稱是以 NUL 結尾的字串
+    unsafe {
+        ffi::sqlite3_initialize();
+        let vfs = ffi::sqlite3_vfs_find(std::ptr::null());
+        if vfs.is_null() {
+            return None;
+        }
+        std::ffi::CStr::from_ptr((*vfs).zName)
+            .to_str()
+            .ok()
+            .map(str::to_owned)
+    }
+}
+
 fn main_name() -> *const c_char {
     c"main".as_ptr()
 }

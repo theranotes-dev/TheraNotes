@@ -8,7 +8,15 @@
   import { resolve } from '$app/paths';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { formatDayHeading, formatTime, formatWeekday, toDate } from '#lib/i18n/format.ts';
-  import { goToCalendar, openCase, startNewCase, startRecord } from '#lib/navigation.ts';
+  import {
+    goToCalendar,
+    goToSettings,
+    openCase,
+    startNewCase,
+    startRecord
+  } from '#lib/navigation.ts';
+  import { BACKUP_FINISHED, lastBackupAt, type BackupSettings } from '#lib/settings/backup.ts';
+  import '#lib/case/case.css';
   import {
     generalPreferences,
     loadGeneralPreferences,
@@ -37,7 +45,8 @@
   let cases = $state<Case[]>([]);
   let appointments = $state<Appointment[]>([]);
   let data = $state<TodayData | null>(null);
-  let lastBackup = $state<string | null>(null);
+  let backupDate = $state.raw<Date | null>(null);
+  let backupFailed = $state(false);
   let failed = $state('');
   // 下一場的個案的上次晤談（給心理師在開始前回顧）
   let lastSession = $state<{ caseId: number; session: Session | null } | null>(null);
@@ -82,9 +91,14 @@
       console.error('讀取今日頁資料失敗:', error);
       failed = String(error);
     }
+    await loadBackup();
+  }
+
+  async function loadBackup() {
     try {
-      const settings = await invoke<{ last_backup_time: string | null }>('get_backup_settings');
-      lastBackup = settings.last_backup_time;
+      const settings = await invoke<BackupSettings>('get_backup_settings');
+      backupDate = lastBackupAt(settings);
+      backupFailed = settings.enabled && settings.last_failure !== null;
     } catch (error) {
       console.error('讀取備份狀態失敗:', error);
     }
@@ -101,10 +115,12 @@
     const reload = () => void load();
     window.addEventListener('focus', reload);
     window.addEventListener('cases-changed', reload);
+    window.addEventListener(BACKUP_FINISHED, loadBackup);
     return () => {
       clearInterval(timer);
       window.removeEventListener('focus', reload);
       window.removeEventListener('cases-changed', reload);
+      window.removeEventListener(BACKUP_FINISHED, loadBackup);
     };
   });
 
@@ -173,8 +189,6 @@
     }
     return t('today.when.date', { month: date.getMonth() + 1, day: date.getDate(), time });
   }
-
-  let backupDate = $derived(lastBackup ? toDate(lastBackup) : null);
 
   function weekSummary(week: NonNullable<typeof model>['week']): string {
     const { total, leaves, moved } = week;
@@ -451,12 +465,21 @@
         {/if}
 
         <div class="pane backup">
-          <span class="dot" class:never={!backupDate}></span>
+          <span class="dot" class:never={!backupDate || backupFailed}></span>
           <b>
-            {backupDate
-              ? t('today.backup.done', { when: when(backupDate, formatTime(backupDate)) })
-              : t('today.backup.never')}
+            {#if backupFailed}
+              {t('today.backup.failed')}
+            {:else if backupDate}
+              {t('today.backup.done', { when: when(backupDate, formatTime(backupDate)) })}
+            {:else}
+              {t('today.backup.never')}
+            {/if}
           </b>
+          {#if backupFailed}
+            <button type="button" class="cp-link" onclick={() => goToSettings('backup')}>
+              {t('today.backup.view')}
+            </button>
+          {/if}
         </div>
       </aside>
     {/if}

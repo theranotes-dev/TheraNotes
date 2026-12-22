@@ -17,6 +17,8 @@
   type Props = {
     open?: boolean;
     title?: string;
+    /** 沒有標題時（例如進行中的畫面）給螢幕閱讀器的名稱 */
+    label?: string;
     role?: 'dialog' | 'alertdialog';
     /** 寬度（px），畫布的對話框多為 440 */
     width?: number;
@@ -32,6 +34,7 @@
   let {
     open = $bindable(false),
     title,
+    label,
     role = 'dialog',
     width = 440,
     closeOnBackdrop,
@@ -90,6 +93,7 @@
   class="tn-dialog"
   {role}
   aria-labelledby={title ? titleId : undefined}
+  aria-label={title ? undefined : label}
   aria-modal="true"
   style:width="{width}px"
   onclose={handleClose}
@@ -118,6 +122,7 @@
   }
   h3 {
     margin: 0 0 12px;
+    font-weight: 700;
   }
   .body {
     display: flex;
@@ -126,5 +131,9 @@
   }
   .tn-dialog-actions {
     margin-top: 16px;
+  }
+  /* 進行中沒有按鈕時不留空白 */
+  .tn-dialog-actions:empty {
+    display: none;
   }
 </style>

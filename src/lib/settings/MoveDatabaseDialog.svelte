@@ -11,7 +11,10 @@
   import Button from '#lib/ui/Button.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
   import Loader from '#lib/ui/Loader.svelte';
+  import PathField from '#lib/ui/PathField.svelte';
+  import { withoutClosing } from '#lib/shell/closeGuard.ts';
   import '#lib/case/case.css';
+  import { backupErrorText } from './backup.ts';
 
   type Props = {
     open?: boolean;
@@ -27,6 +30,7 @@
   let error = $state('');
   let failed = $state('');
   let busy = $state(false);
+  let checking = false;
   const uid = $props.id();
 
   $effect(() => {
@@ -101,13 +105,22 @@
     }
     error = '';
     failed = '';
+    // 還沒看過資料夾（例如輸入路徑後直接按 Enter）就先看一次。結果與畫面上的說明不同時
+    // 停下來，讓使用者看過「將改用該資料庫」之後再決定
+    const shown = existing;
+    if (checking) return;
+    checking = true;
+    await checkFolder();
+    checking = false;
+    if (existing !== shown || trimSeparators(folder) !== target) return;
     busy = true;
     try {
-      await checkFolder();
-      await invoke('set_custom_db_dir', { newDir: target, moveExisting: copy && !existing });
+      await withoutClosing(() =>
+        invoke('set_custom_db_dir', { newDir: target, moveExisting: copy && !existing })
+      );
     } catch (moveError) {
       console.error('變更資料庫位置失敗:', moveError);
-      failed = String(moveError);
+      failed = backupErrorText(String(moveError));
       busy = false;
       return;
     }
@@ -130,23 +143,14 @@
         <span class="cp-cap">{t('moveDb.current')}</span>
         <span class="cp-mono path">{currentPath}</span>
       </div>
-      <div class={['tn-field', 'field', error && 'tn-field-error']}>
-        <label class="label" for="move-db-folder-{uid}">{t('moveDb.folder')}</label>
-        <span class="cp-row picker">
-          <input
-            class="tn-input folder"
-            id="move-db-folder-{uid}"
-            autocomplete="off"
-            spellcheck="false"
-            aria-invalid={error ? 'true' : undefined}
-            aria-describedby={error ? `move-db-error-${uid}` : undefined}
-            bind:value={folder}
-            onchange={checkFolder}
-          />
-          <Button onclick={browse}>{t('moveDb.browse')}</Button>
-        </span>
-        {#if error}<span class="tn-hint" id="move-db-error-{uid}">{error}</span>{/if}
-      </div>
+      <PathField
+        label={t('moveDb.folder')}
+        bind:value={folder}
+        {error}
+        focusOnMount
+        onbrowse={browse}
+        onchange={checkFolder}
+      />
       {#if existing}
         <span class="cp-cap">{t('moveDb.existing')}</span>
       {:else}
@@ -185,22 +189,6 @@
   .path {
     color: var(--ink);
     word-break: break-all;
-  }
-  .field {
-    width: auto;
-  }
-  .label {
-    font-size: 14px;
-    font-weight: 500;
-  }
-  .picker {
-    gap: 8px;
-  }
-  .folder {
-    flex: 1;
-    min-width: 0;
-    font-family: var(--font-mono);
-    font-size: 13px;
   }
   .copy {
     font-size: 14px;

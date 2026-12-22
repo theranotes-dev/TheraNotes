@@ -72,6 +72,7 @@
 
 <Dialog
   bind:open
+  label={t('regenerateCode.progress')}
   title={phase === 'code'
     ? replacing
       ? t('recoveryCode.saveNew.title')

@@ -10,7 +10,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { onMount } from 'svelte';
-  import RestoreDialog from '#lib/components/RestoreDialog.svelte';
+  import RestoreDialog from '#lib/settings/RestoreDialog.svelte';
   import UpgradeConfirmDialog from '#lib/components/UpgradeConfirmDialog.svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { isAuthenticated } from '#lib/stores/authStore.ts';
@@ -58,6 +58,8 @@
   } | null>(null);
 
   let showRestore = $state(false);
+  /** 這次開啟程式後曾經無法登入 */
+  let signInFailed = $state(false);
 
   onMount(async () => {
     try {
@@ -119,8 +121,10 @@
       } else if (message.includes(DB_FILE_NOT_FOUND)) {
         await showLogin();
       } else if (message.includes(WRONG_PASSWORD)) {
+        signInFailed = true;
         error = t('auth.login.wrongPassword');
       } else {
+        signInFailed = true;
         console.error('解鎖資料庫失敗:', e);
         error = t(failureKey, { detail: message });
       }
@@ -254,6 +258,7 @@
     {error}
     onsubmit={(password) => unlock(password)}
     onforgot={location.recoveryAvailable ? () => go('recoverCode') : undefined}
+    onrestore={signInFailed ? () => (showRestore = true) : undefined}
     onchangelocation={() => go('setup')}
   />
 {:else if view === 'notFound'}
@@ -293,7 +298,7 @@
   />
 {/if}
 
-<RestoreDialog bind:isOpen={showRestore} />
+<RestoreDialog bind:open={showRestore} signedIn={false} hasCurrent={location.exists} />
 
 <style>
   .loading {

@@ -1,6 +1,5 @@
 <!--
-  設定（畫布 A15）：左邊是分類，右邊是該分類的內容。
-  備份與加密仍沿用 1.x，隨後換新（#75）；其他分類已是新的畫面。
+  設定（畫布 A15 至 A19）：左邊是分類，右邊是該分類的內容。
 -->
 <script lang="ts">
   import { page } from '$app/state';
@@ -11,8 +10,7 @@
   import AppearanceSettings from '#lib/settings/AppearanceSettings.svelte';
   import SidebarSettings from '#lib/settings/SidebarSettings.svelte';
   import FormFieldSettings from '#lib/settings/FormFieldSettings.svelte';
-  import BackupSettings from '#lib/components/settings/BackupSettings.svelte';
-  import PasswordSection from '#lib/components/settings/PasswordSection.svelte';
+  import BackupSettings from '#lib/settings/BackupSettings.svelte';
 
   let section = $derived((page.params.section ?? 'general') as SettingsSection);
 
@@ -58,7 +56,6 @@
         <FormFieldSettings />
       {:else}
         <BackupSettings />
-        <PasswordSection />
       {/if}
     </div>
   </div>

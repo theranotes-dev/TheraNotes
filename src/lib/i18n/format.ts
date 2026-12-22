@@ -134,7 +134,7 @@ export function formatNumber(value: number, options?: Intl.NumberFormatOptions):
   return new Intl.NumberFormat(getLocale(), options).format(value);
 }
 
-/** 檔案大小：1 MB 以下用 KB（至少 1 KB），1 GB 以下用 MB（一位小數），以上用 GB（兩位小數） */
+/** 檔案大小：1 MB 以下用 KB（至少 1 KB），1 GB 以下用 MB（最多一位小數），以上用 GB（兩位小數） */
 export function formatBytes(bytes: number): string {
   const KB = 1024;
   const MB = KB * 1024;
@@ -144,7 +144,7 @@ export function formatBytes(bytes: number): string {
   }
   if (bytes < GB) {
     return t('format.bytes.mb', {
-      value: formatNumber(bytes / MB, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+      value: formatNumber(bytes / MB, { maximumFractionDigits: 1 })
     });
   }
   return t('format.bytes.gb', {
