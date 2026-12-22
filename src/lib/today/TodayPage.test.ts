@@ -35,6 +35,8 @@ function makeCase(id: number, name: string, fields: Partial<Case> = {}): Case {
 let cases: Case[];
 let data: TodayData;
 let lastBackup: string | null;
+let manualBackup: string | null;
+let backupFailure: { at: string; detail: string } | null;
 let failOnce = false;
 let preferences: { pendingDays: number; sessionMinutes: number };
 let general: GeneralPreferences;
@@ -59,6 +61,8 @@ beforeEach(() => {
     dismissals: []
   };
   lastBackup = new Date(2026, 11, 19, 8, 2).toISOString();
+  manualBackup = null;
+  backupFailure = null;
   preferences = { pendingDays: 14, sessionMinutes: 50 };
   general = { startPage: 'today', showHideButton: true, hideHours: 12, hideForever: false };
   invoke.mockReset();
@@ -80,7 +84,12 @@ beforeEach(() => {
       case 'get_general_preferences':
         return general;
       case 'get_backup_settings':
-        return { last_backup_time: lastBackup };
+        return {
+          enabled: true,
+          last_backup_time: lastBackup,
+          last_manual_backup_time: manualBackup,
+          last_failure: backupFailure
+        };
       case 'list_sessions':
         return args.caseId === 3
           ? [
@@ -120,6 +129,18 @@ afterEach(() => {
 });
 
 describe('今日頁', () => {
+  it('上次備份取自動與手動較晚的；自動備份沒有完成時說明並可前往設定', async () => {
+    manualBackup = new Date(2026, 11, 19, 9, 30).toISOString();
+    render(TodayPage);
+    expect(await screen.findByText('已備份，今天 09:30')).toBeInTheDocument();
+
+    backupFailure = { at: new Date(2026, 11, 19, 9, 45).toISOString(), detail: '找不到路徑' };
+    window.dispatchEvent(new CustomEvent('backup-finished'));
+    expect(await screen.findByText('自動備份未完成')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: '檢視' }));
+    expect(goto).toHaveBeenCalledWith(expect.stringContaining('/settings/backup'));
+  });
+
   it('列出今天的晤談、下一場的倒數與上次晤談摘要', async () => {
     render(TodayPage);
 

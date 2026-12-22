@@ -5,10 +5,14 @@
 //!
 //! 檔名：`TheraNotes_backup_YYYYMMDD_HHMMSS.tndb`。同一秒內有第二份時加上 `_2`、`_3`…。
 //! 備份放在使用者選擇的資料夾底下的 `backups/` 子資料夾。
+//!
+//! 還原備份之前保留的資料放在同一個子資料夾，檔名是 `TheraNotes_before_restore_…`。
+//! 它不算在保留份數內，也不會被自動清理：那是反悔還原的唯一依據，由使用者自己決定何時刪除。
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use chrono::NaiveDateTime;
 
@@ -16,6 +20,9 @@ use crate::tndb::convert;
 
 /// 備份檔名的開頭
 pub const PREFIX: &str = "TheraNotes_backup_";
+
+/// 還原前保留的資料，檔名的開頭
+pub const BEFORE_RESTORE_PREFIX: &str = "TheraNotes_before_restore_";
 
 /// 備份放在所選資料夾底下的這個子資料夾
 pub const SUBDIR: &str = "backups";
@@ -53,7 +60,18 @@ pub fn clamp_keep_count(keep: u32) -> u32 {
 
 /// 解析備份檔名，回傳建立時間與序號；不是備份檔時回傳 `None`
 pub fn parse_name(file_name: &str) -> Option<(NaiveDateTime, u32)> {
-    let rest = file_name.strip_prefix(PREFIX)?;
+    parse_after_prefix(file_name, PREFIX)
+}
+
+/// 檔名上的建立時間，備份與還原前保留的資料都認得
+pub fn time_in_name(file_name: &str) -> Option<NaiveDateTime> {
+    parse_after_prefix(file_name, PREFIX)
+        .or_else(|| parse_after_prefix(file_name, BEFORE_RESTORE_PREFIX))
+        .map(|(created, _)| created)
+}
+
+fn parse_after_prefix(file_name: &str, prefix: &str) -> Option<(NaiveDateTime, u32)> {
+    let rest = file_name.strip_prefix(prefix)?;
     let stem = rest
         .strip_suffix(".tndb")
         .or_else(|| rest.strip_suffix(".db"))?;
@@ -116,22 +134,94 @@ pub fn summary(backups_dir: &Path) -> io::Result<Summary> {
 }
 
 /// 只留最新的 `keep` 份，其餘刪除，回傳刪掉的檔案。`keep` 至少視為 1。
-pub fn prune(backups_dir: &Path, keep: u32) -> io::Result<Vec<PathBuf>> {
+///
+/// `just_created` 是剛完成的那一份，一定留下。新舊看的是檔名上的時間，電腦的時間調整過
+/// （或到了較晚的時區）時，剛完成的那一份反而可能排在後面。
+pub fn prune(backups_dir: &Path, keep: u32, just_created: &Path) -> io::Result<Vec<PathBuf>> {
     let keep = clamp_keep_count(keep) as usize;
+    let mut backups = list(backups_dir)?;
+    // 穩定排序：剛完成的移到最前面，其餘維持由新到舊
+    backups.sort_by_key(|backup| backup.path != just_created);
     let mut removed = Vec::new();
-    for backup in list(backups_dir)?.into_iter().skip(keep) {
+    for backup in backups.into_iter().skip(keep) {
         fs::remove_file(&backup.path)?;
         removed.push(backup.path);
     }
     Ok(removed)
 }
 
+/// 超過這個時間的暫存檔，視為先前中斷的備份留下的
+const STALE_TMP: Duration = Duration::from_secs(60 * 60);
+
+/// 移除中途被強制結束（例如關閉時略過備份）而留下的暫存檔。清不掉不影響備份。
+fn remove_stale_tmp(backups_dir: &Path) {
+    let Ok(entries) = fs::read_dir(backups_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let is_tmp = name
+            .to_str()
+            .and_then(|name| name.strip_suffix(".tmp"))
+            .is_some_and(|name| time_in_name(name).is_some());
+        let is_stale = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age > STALE_TMP));
+        if is_tmp && is_stale {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// 為 `db` 建一份備份，放進 `backups_dir`（不存在時建立），回傳備份檔的位置。
+/// 上一層資料夾必須已經存在：外接磁碟沒接時要失敗，不能在本機另建一個同名的資料夾。
 ///
 /// 以寫暫存檔、落盤、逐位元組比對、改名的方式完成，途中失敗不會留下不完整的備份。
-/// 呼叫端要確保複製期間沒有寫入資料庫（例如持有資料庫連線的鎖）。
+/// 呼叫端要確保複製期間沒有寫入資料庫；使用中的資料庫請用 [`create_while_open`]。
 pub fn create(db: &Path, backups_dir: &Path, now: NaiveDateTime) -> io::Result<PathBuf> {
-    fs::create_dir_all(backups_dir)?;
+    let path = next_path(db, backups_dir, PREFIX, now)?;
+    convert::copy_verified(db, &path)?;
+    Ok(path)
+}
+
+/// 同 [`create`]，但備份期間仍可讀寫資料庫，過程中以（已完成，全部）回報進度。
+pub fn create_while_open(
+    db: &Path,
+    backups_dir: &Path,
+    now: NaiveDateTime,
+    while_idle: convert::WhileIdle,
+    progress: &mut dyn FnMut(u64, u64),
+) -> io::Result<PathBuf> {
+    let path = next_path(db, backups_dir, PREFIX, now)?;
+    convert::copy_open_database(db, &path, while_idle, progress)?;
+    Ok(path)
+}
+
+/// 還原前保留目前的資料庫，檔名與一般備份不同，不會被自動清理。
+/// 與 [`create`] 相同，但資料庫上次沒有正常關閉、旁邊留有日誌檔時不拒絕，而是一起保留。
+pub fn create_before_restore(
+    db: &Path,
+    backups_dir: &Path,
+    now: NaiveDateTime,
+) -> io::Result<PathBuf> {
+    let path = next_path(db, backups_dir, BEFORE_RESTORE_PREFIX, now)?;
+    convert::copy_with_pending_writes(db, &path)?;
+    Ok(path)
+}
+
+/// 新備份的位置。會先建立資料夾，並清掉先前中斷的備份留下的暫存檔。
+fn next_path(
+    db: &Path,
+    backups_dir: &Path,
+    prefix: &str,
+    now: NaiveDateTime,
+) -> io::Result<PathBuf> {
+    match fs::create_dir(backups_dir) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+        _ => {}
+    }
+    remove_stale_tmp(backups_dir);
     let extension = if convert::has_tndb_extension(db) {
         "tndb"
     } else {
@@ -139,18 +229,16 @@ pub fn create(db: &Path, backups_dir: &Path, now: NaiveDateTime) -> io::Result<P
     };
     let timestamp = now.format(TIMESTAMP_FORMAT).to_string();
     let mut sequence = 1;
-    let path = loop {
+    loop {
         let name = if sequence == 1 {
-            format!("{PREFIX}{timestamp}.{extension}")
+            format!("{prefix}{timestamp}.{extension}")
         } else {
-            format!("{PREFIX}{timestamp}_{sequence}.{extension}")
+            format!("{prefix}{timestamp}_{sequence}.{extension}")
         };
         let candidate = backups_dir.join(name);
         if !candidate.exists() {
-            break candidate;
+            return Ok(candidate);
         }
         sequence += 1;
-    };
-    convert::copy_verified(db, &path)?;
-    Ok(path)
+    }
 }

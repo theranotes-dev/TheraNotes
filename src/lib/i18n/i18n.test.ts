@@ -32,15 +32,15 @@ describe('語言切換', () => {
 
 describe('文字代入', () => {
   it('依語言選單複數，數字加千分位', () => {
-    expect(plural('backupSettings.usage.summary', 3, { size: '1.5 MB' })).toBe(
-      '目前 3 份，共 1.5 MB'
+    expect(plural('settings.backup.usage', 3, { size: '1.5 MB' })).toBe(
+      '目前保留 3 份備份，共占用 1.5 MB。'
     );
     setLocale('en');
-    expect(plural('backupSettings.usage.summary', 1, { size: '1.5 MB' })).toBe(
-      '1 backup, 1.5 MB in total'
+    expect(plural('settings.backup.usage', 1, { size: '1.5 MB' })).toBe(
+      '1 backup kept, using 1.5 MB.'
     );
-    expect(plural('backupSettings.usage.summary', 1200, { size: '2 GB' })).toBe(
-      '1,200 backups, 2 GB in total'
+    expect(plural('settings.backup.usage', 1200, { size: '2 GB' })).toBe(
+      '1,200 backups kept, using 2 GB.'
     );
   });
 

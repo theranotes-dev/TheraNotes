@@ -8,6 +8,7 @@
   import { isAuthenticated } from '#lib/stores/authStore.ts';
   import AuthScreen from '#lib/auth/AuthScreen.svelte';
   import AppShell from '#lib/shell/AppShell.svelte';
+  import ClosingBackup from '#lib/shell/ClosingBackup.svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
   import {
     focusCaseSearch,
@@ -23,10 +24,6 @@
 
   const shortcutsDialogTitleId = `shortcuts-dialog-title-${Math.random().toString(36).slice(2)}`;
 
-  import { invoke } from '@tauri-apps/api/core';
-  import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { exit } from '@tauri-apps/plugin-process';
-
   // 登入後，把舊版留在 localStorage 的明文草稿移進加密資料庫並清除
   // 舊版放在資料庫旁的明文附件移入資料庫時的進度
   let attachmentMoveProgress = $state<LegacyAttachmentProgress | null>(null);
@@ -38,10 +35,6 @@
     }
   });
 
-  // 關閉時備份狀態
-  let isBackingUp = $state(false);
-  let backupProgress = $state('');
-
   onMount(() => {
     // 介面縮放、紀錄字級、減少動態效果（存在這台電腦，登入前就套用）
     loadDisplay();
@@ -51,48 +44,6 @@
       showShortcutsHelp = !showShortcutsHelp;
     }
     window.addEventListener('toggle-shortcuts-help', handleToggleShortcuts);
-
-    // 儲存 unlisten 函數的變數（初始化為 undefined）
-    let unlisten: (() => void) | undefined;
-
-    // 監聽視窗關閉事件，執行「每次關閉時」的備份（非阻塞初始化）
-    getCurrentWindow()
-      .onCloseRequested(async (event) => {
-        // 如果已經在備份中，不要重複處理
-        if (isBackingUp) {
-          event.preventDefault();
-          return;
-        }
-
-        try {
-          // 檢查是否需要執行關閉時備份
-          const result = await invoke<string[] | null>('check_and_auto_backup_on_exit');
-
-          if (result && result.length > 0) {
-            // 阻止視窗關閉，顯示備份進度
-            event.preventDefault();
-            isBackingUp = true;
-            backupProgress = '正在執行關閉時備份...';
-
-            // 等待一小段時間讓使用者看到訊息
-            await new Promise((resolve) => setTimeout(resolve, 800));
-
-            backupProgress = '備份完成！';
-            await new Promise((resolve) => setTimeout(resolve, 500));
-
-            // 備份完成，退出應用程式
-            await exit(0);
-          }
-          // 如果不需要備份，視窗會自動關閉
-        } catch (error) {
-          console.error('關閉時備份失敗:', error);
-          // 即使備份失敗也允許關閉視窗
-          await exit(1);
-        }
-      })
-      .then((unlistenFn) => {
-        unlisten = unlistenFn;
-      });
 
     // Ctrl + 滑鼠滾輪：在設定頁的幾個縮放級距間切換。觸控板一次會送出很多事件，
     // 換一級後稍等一下才接受下一次，免得一下子跳到底
@@ -108,6 +59,24 @@
 
     // 全域快捷鍵處理
     function handleKeyboard(event: KeyboardEvent) {
+      // Windows 的 WebView 預設按 F5 或 Ctrl+R 會重新載入，還沒保存的內容會消失。開發時保留
+      const reload =
+        event.key === 'F5' || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'r');
+      if (reload && import.meta.env.PROD) {
+        event.preventDefault();
+        return;
+      }
+
+      // 對話框開著時不換頁也不觸發背景的功能：還原碼只顯示一次，還原也不能中途離開
+      if (document.querySelector('dialog[open]')) {
+        const shortcut =
+          event.key === 'F1' ||
+          (event.altKey && ['1', '2', '3', 'n', 'f'].includes(event.key)) ||
+          ((event.ctrlKey || event.metaKey) && ['s', '/'].includes(event.key));
+        if (shortcut) event.preventDefault();
+        return;
+      }
+
       // Ctrl+S 或 Cmd+S - 快速存檔
       if ((event.ctrlKey || event.metaKey) && event.key === 's') {
         event.preventDefault();
@@ -165,8 +134,6 @@
       window.removeEventListener('wheel', handleZoom);
       window.removeEventListener('keydown', handleKeyboard);
       window.removeEventListener('toggle-shortcuts-help', handleToggleShortcuts);
-      // 使用可選鏈調用，因為組件卸載時 unlisten 可能還未初始化完成
-      unlisten?.();
     };
   });
 
@@ -240,7 +207,7 @@
   </div>
 {/if}
 
-<!-- 關閉時備份進度 -->
+<!-- 舊版附件移入資料庫的進度 -->
 {#if attachmentMoveProgress && attachmentMoveProgress.total > 0}
   <div
     class="fixed inset-0 bg-black bg-opacity-70 z-50 flex items-center justify-center"
@@ -264,29 +231,7 @@
   </div>
 {/if}
 
-{#if isBackingUp}
-  <div class="fixed inset-0 bg-black bg-opacity-70 z-50 flex items-center justify-center">
-    <div class="bg-cream-50 rounded-xl shadow-2xl p-8 border border-warm-gray-300 text-center">
-      <div class="mb-4">
-        <svg
-          class="w-16 h-16 mx-auto text-brand-primary animate-spin"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-          ></path>
-        </svg>
-      </div>
-      <h2 class="text-xl font-bold text-warm-gray-900 mb-2">{backupProgress}</h2>
-      <p class="text-sm text-warm-gray-600">請稍候，不要關閉應用程式...</p>
-    </div>
-  </div>
-{/if}
+<ClosingBackup />
 
 <!-- 快捷鍵說明彈窗 -->
 {#if showShortcutsHelp}

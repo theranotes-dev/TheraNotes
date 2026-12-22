@@ -13,11 +13,21 @@
     error?: string;
     /** 資料庫有還原資料時才顯示「忘記密碼」 */
     onforgot?: () => void;
+    /** 無法登入時才提供「由備份還原」：檔案可能損毀，或剛還原了密碼不同的備份 */
+    onrestore?: () => void;
     onsubmit: (password: string) => void;
     onchangelocation: () => void;
   };
 
-  let { path, busy = false, error = '', onforgot, onsubmit, onchangelocation }: Props = $props();
+  let {
+    path,
+    busy = false,
+    error = '',
+    onforgot,
+    onrestore,
+    onsubmit,
+    onchangelocation
+  }: Props = $props();
 
   let password = $state('');
   let field = $state<PasswordField>();
@@ -61,6 +71,11 @@
   {#if onforgot}
     <Button variant="ghost" class="auth-link forgot" disabled={busy} onclick={onforgot}>
       {t('auth.login.forgot')}
+    </Button>
+  {/if}
+  {#if onrestore}
+    <Button variant="ghost" class="auth-link forgot" disabled={busy} onclick={onrestore}>
+      {t('notFound.restore')}
     </Button>
   {/if}
   <div class="auth-location">

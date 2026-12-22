@@ -2,6 +2,12 @@
 pub mod calendar;
 // 備份檔的格式、命名與依份數清理
 pub mod backups;
+// 自動備份的設定檔與時機判斷
+pub mod backup_settings;
+// 從備份檔還原資料庫
+pub mod restore;
+// 變更資料庫位置時的複製
+pub mod relocate;
 // 附件存入加密資料庫
 pub mod attachments;
 // 表單草稿存入加密資料庫

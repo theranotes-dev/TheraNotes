@@ -3,6 +3,7 @@
   同時負責整個程式只需要一份的東西：操作訊息、關於、贊助提示、使用導覽，以及登入後的自動備份檢查。
 -->
 <script lang="ts">
+  import { BACKUP_FINISHED } from '#lib/settings/backup.ts';
   import { onMount, type Snippet } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { page } from '$app/state';
@@ -95,11 +96,12 @@
       }
 
       try {
-        const result = await invoke<string[] | null>('check_and_auto_backup');
-        if (result && result.length > 0) console.log('自動備份完成:', result);
+        await invoke<boolean>('check_and_auto_backup');
       } catch (error) {
-        console.error('自動備份檢查失敗:', error);
+        // 後端會記下來，今日頁與設定頁會說明
+        console.error('自動備份失敗:', error);
       }
+      window.dispatchEvent(new CustomEvent(BACKUP_FINISHED));
     })();
 
     const refresh = () => {

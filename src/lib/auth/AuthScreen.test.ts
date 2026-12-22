@@ -96,6 +96,16 @@ describe('登入', () => {
     expect(get(isAuthenticated)).toBe(false);
   });
 
+  it('無法登入後才提供由備份還原', async () => {
+    render(AuthScreen);
+    await typeInto('資料庫密碼', 'nope');
+    expect(screen.queryByRole('button', { name: '由備份還原' })).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: '解鎖資料庫' }));
+
+    await fireEvent.click(await screen.findByRole('button', { name: '由備份還原' }));
+    expect(screen.getByRole('dialog', { name: '還原資料庫' })).toBeInTheDocument();
+  });
+
   it('顯示資料庫位置；沒有還原資料的資料庫不顯示「忘記密碼」', async () => {
     backend.recoveryAvailable = false;
     render(AuthScreen);

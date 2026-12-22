@@ -15,9 +15,11 @@
     type RecoveryCodeInfo
   } from '#lib/auth/recoveryCode.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
+  import { withoutClosing } from '#lib/shell/closeGuard.ts';
   import Button from '#lib/ui/Button.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
   import Loader from '#lib/ui/Loader.svelte';
+  import ProgressBar from '#lib/ui/ProgressBar.svelte';
 
   type Props = {
     open?: boolean;
@@ -64,10 +66,12 @@
 
     phase = 'working';
     try {
-      const code = await invoke<string | null>('change_database_password', {
-        oldPassword: current,
-        newPassword: next
-      });
+      const code = await withoutClosing(() =>
+        invoke<string | null>('change_database_password', {
+          oldPassword: current,
+          newPassword: next
+        })
+      );
       onchanged?.();
       if (code) {
         codeInfo = { code, path, date: today(), kind: 'updated' };
@@ -95,6 +99,7 @@
     : phase === 'code'
       ? t('recoveryCode.saveNew.title')
       : undefined}
+  label={t('changePassword.progress.title')}
   width={phase === 'code' ? 520 : 440}
   closeOnBackdrop={false}
   dismissible={phase === 'form'}
@@ -133,9 +138,8 @@
   {:else if phase === 'working'}
     <Loader class="centered" label={t('changePassword.progress.title')} />
     <p class="centered-text">{t('changePassword.progress.help')}</p>
-    <div class="progress" role="progressbar" aria-label={t('changePassword.progress.title')}>
-      <div></div>
-    </div>
+    <!-- 重新加密沒有可靠的進度可回報 -->
+    <ProgressBar label={t('changePassword.progress.title')} />
     <span class="auth-cap centered-text">{t('changePassword.progress.after')}</span>
   {:else if codeInfo}
     <p class="auth-cap">{t('recoveryCode.saveNew.help.passwordChanged')}</p>
@@ -167,34 +171,5 @@
   }
   .centered-text {
     text-align: center;
-  }
-  /* 重新加密沒有可靠的進度可回報，用來回移動的進度條表示仍在進行 */
-  .progress {
-    height: 6px;
-    border-radius: 3px;
-    background: var(--line);
-    overflow: hidden;
-  }
-  .progress div {
-    width: 40%;
-    height: 100%;
-    border-radius: 3px;
-    background: var(--brand);
-    animation: slide 1.6s ease-in-out infinite alternate;
-  }
-  @keyframes slide {
-    from {
-      transform: translateX(0);
-    }
-    to {
-      transform: translateX(150%);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .progress div {
-      width: 100%;
-      animation: none;
-      opacity: 0.5;
-    }
   }
 </style>

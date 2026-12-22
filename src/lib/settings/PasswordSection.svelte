@@ -2,11 +2,13 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { onMount } from 'svelte';
-  import '#lib/auth/auth.css';
+  import '#lib/case/case.css';
+  import { formatYmd } from '#lib/i18n/format.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import ChangePasswordDialog from './ChangePasswordDialog.svelte';
   import RegenerateCodeDialog from './RegenerateCodeDialog.svelte';
+  import SettingsPane from './SettingsPane.svelte';
 
   type SecurityInfo = {
     passwordChangedAt: string | null;
@@ -34,33 +36,32 @@
     if (!info) return '';
     if (!info.hasRecoveryCode) return t('security.recovery.none');
     return info.recoveryIssuedAt
-      ? t('security.recovery.issued', { date: info.recoveryIssuedAt })
+      ? t('security.recovery.issued', { date: formatYmd(info.recoveryIssuedAt) })
       : t('security.recovery.present');
   });
 </script>
 
-<section class="pane" aria-labelledby="security-title">
-  <h2 id="security-title">{t('security.title')}</h2>
+<SettingsPane title={t('security.title')}>
   {#if info}
-    <div class="row">
+    <div class="cp-row wrap set-row">
       <span class="text">
         {info.passwordChangedAt
-          ? t('security.passwordChanged', { date: info.passwordChangedAt })
+          ? t('security.passwordChanged', { date: formatYmd(info.passwordChangedAt) })
           : t('security.passwordChanged.unknown')}
       </span>
       <Button onclick={() => (changing = true)}>{t('changePassword.title')}</Button>
     </div>
-    <div class="row divided">
-      <div class="text">
+    <div class="cp-row wrap set-row">
+      <div class="cp-col text">
         <span>{recoveryLine}</span>
-        <span class="auth-cap">{t('security.recovery.help')}</span>
+        <span class="cp-cap">{t('security.recovery.help')}</span>
       </div>
       <Button onclick={() => (regenerating = true)}>
         {info.hasRecoveryCode ? t('security.recovery.regenerate') : t('security.recovery.generate')}
       </Button>
     </div>
   {/if}
-</section>
+</SettingsPane>
 
 <ChangePasswordDialog bind:open={changing} {path} onchanged={load} />
 <RegenerateCodeDialog
@@ -71,40 +72,11 @@
 />
 
 <style>
-  .pane {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    margin-top: 24px;
-    padding: 18px 22px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
-    color: var(--ink);
-    font-family: var(--font-sans);
-  }
-  h2 {
-    margin: 0;
-    font: var(--text-h3);
-    font-size: 16px;
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  .row.divided {
-    border-top: 1px solid var(--line);
-    padding-top: 14px;
+  .wrap {
+    flex-wrap: wrap;
   }
   .text {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 260px;
     font-size: 14px;
-  }
-  .row :global(.tn-btn) {
-    flex: none;
   }
 </style>

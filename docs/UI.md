@@ -15,7 +15,7 @@ _English summary at the end._
 | `#/cases/12`      | 單一個案                 | `src/routes/cases/[id=integer]/+page.svelte`（`src/lib/case/CasePage.svelte`） | 已完成（#68） |
 | `#/cases/12/records/new`、`#/cases/12/records/34` | 撰寫、編輯紀錄 | `src/routes/cases/[id=integer]/records/`（`src/lib/case/RecordEditor.svelte`） | 已完成（#68） |
 | `#/calendar`      | 行事曆                   | `src/routes/calendar/+page.svelte`（`src/lib/calendar/CalendarPage.svelte`） | 已完成（#70）      |
-| `#/settings/一類` | 設定（一般、外觀與語言、側欄、表單欄位、備份與加密） | `src/routes/settings/[[section=settingsSection]]/+page.svelte`（新的畫面在 `src/lib/settings/`，備份與加密暫用 1.x） | #75 |
+| `#/settings/一類` | 設定（一般、外觀與語言、側欄、表單欄位、備份與加密） | `src/routes/settings/[[section=settingsSection]]/+page.svelte`（畫面在 `src/lib/settings/`） | 已完成（#75） |
 
 - 連結的網址用 `$app/paths` 的 `resolve('/cases')` 產生（lint 會檢查），程式裡換頁用 `src/lib/navigation.ts` 的函式（`openCase(id)`、`goToCalendar()` 等）。
 - 新增頁面時，在 `src/routes/` 加資料夾，側欄項目在 `src/lib/shell/Sidebar.svelte`。
@@ -26,6 +26,16 @@ _English summary at the end._
 - 側欄中間的釘選、自訂群組與最近開啟在 `src/lib/shell/SidebarGroups.svelte`，資料與修改在 `sidebarData.svelte.ts`（側欄與個案頁共用），後端是 `src-tauri/src/sidebar.rs`（釘選是 `cases.pin_order`，群組是 `case_groups`、`case_group_members`，最近開啟是 `cases.last_opened_at`）。個案要釘選或加入群組，從個案頁的「更多操作」。群組的拖曳排序用指標事件自己做（Tauri 在 Windows 會攔下瀏覽器內建的拖放），鍵盤則用「更多操作」的上移、下移。區塊的上下順序、哪些不顯示、最近開啟幾位、名稱顯示姓名或個案代號，依設定頁「側欄」（`src/lib/settings/SidebarSettings.svelte`，存在 `preferences.rs` 的 `SidebarPreferences`）；區塊順序的規則在 `sidebarLayout.ts`：設定存區塊的位置，群組彼此的先後仍以群組本身的順序為準，兩邊一起存。同一個資料夾裡，元件的測試與規則的測試檔名不可只差大小寫（Windows 與 macOS 會當成同一個檔案），規則的測試一律命名為 `名稱.logic.test.ts`。
 - 行事曆在 `src/lib/calendar/`：`CalendarPage`（一週的格子、本週調整、時間不固定的個案）、`RescheduleDialog`（本週改期或排定）、`EventDialog`（其他行程）、`PopupMenu`（點晤談出現的選單）。格子上每一格放什麼、重疊時怎麼並排、改期與請假要寫回哪些資料，規則在 `week.ts`（只做計算，有測試）；個案每週的調整沿用 1.x 的 `appointments`（一位個案一週一筆），由後端 `calendar.rs` 的 `replace_week_appointments` 整週換掉，所以每個動作都能用「復原」寫回原本的資料。
 - 設定頁的新畫面在 `src/lib/settings/`：每個分類由幾個 `SettingsPane`（標題加幾列）組成，一列用 `SettingRow`（左邊名稱與說明，右邊控制項）。設定改了就存，沒有「儲存」按鈕，存不了時在上方說明、控制項回到原本的值。一次改掉許多設定的按鈕（例如表單欄位的「快速套用」），操作訊息附「復原」。表單欄位的分類與快速套用的內容在 `settings/formFields.ts`，新增個案欄位時要一併加上。跟著資料庫走的設定在後端 `preferences.rs`（存在 `app_meta`），前端從 `src/lib/preferences.svelte.ts` 讀寫。開啟程式後先顯示哪一頁由 `AppShell` 在登入後決定，「上次離開的畫面」記在這台電腦（`settings/startPage.ts`）。
+- 備份與還原在 `src/lib/settings/`：`BackupSettings`（設定頁）、`BackupDialog`（立即備份）、`RestoreDialog`（還原，登入前「找不到資料庫」也用它），關閉程式時的備份畫面是 `src/lib/shell/ClosingBackup.svelte`。設定存在這台電腦的 `system/backup_settings.json`，由後端 `backup_settings.rs` 讀寫，前端只送使用者能選的項目，時間紀錄由後端自己記。規則：
+  - 備份放在所選資料夾底下的 `backups/`。所選的資料夾不存在時回報 `BACKUP_FOLDER_MISSING`，不會自己建立，以免外接磁碟沒接時備份到別處。
+  - 備份期間不擋住其他操作：先整份複製，再與資料庫逐位元組比對，中途有人寫入就重來，試過三次才擋住寫入（`tndb/convert.rs` 的 `copy_open_database`）。備份、匯出、還原、修改密碼一次只進行一項（`main.rs` 的 `WHOLE_FILE_WORK`）。
+  - 自動備份失敗會記在設定裡，今日頁與設定頁都會說明；下一次自動或手動備份成功後清除。
+  - 還原（`restore.rs`）先檢查檔案、備份目前的資料，再把備份複製到資料庫旁邊並比對內容，最後才換掉資料庫檔案。任何一步失敗，目前的資料都不變。
+  - 還原前的資料存成 `TheraNotes_before_restore_…`，不算在保留份數內，也不會自動清理。備份資料夾無法使用時改放在資料庫旁，並告訴使用者位置。
+  - 登入前看不到備份的內容。登入失敗後，登入畫面會多出「由備份還原」，所以還原了密碼不同或損毀的備份，仍可換回還原前的資料。
+  - 變更資料庫位置：先複製並比對（`relocate.rs`），成功才改設定、關閉連線；失敗時不在新位置留下檔案，目前的資料庫照常使用。
+  - 不能做到一半的工作（備份、匯出、還原、修改密碼、變更資料庫位置）用 `src/lib/shell/closeGuard.ts` 的 `withoutClosing()` 包起來，期間不接受關閉視窗。
+  - macOS 按 Command+Q 不會經過關閉視窗，「每次關閉時」的備份改在程式結束的事件裡執行（沒有畫面）。
 - 介面縮放、紀錄內文字級、減少動態效果記在這台電腦（`src/lib/appearance/display.svelte.ts`，登入前的畫面也套用），日期格式跟著資料庫。縮放用 webview 本身的縮放（後端指令 `set_interface_zoom`），macOS 11 以前不支援時改用 CSS 縮放。顯示諮商紀錄內文的地方，字級寫成 `calc(原本的字級 + var(--record-text-step))`。程式捲動畫面時用 `scrollBehavior()`，開了減少動態效果就不做平滑捲動。
 - 畫面上年月日都寫出來的日期用 `formatYmd()`，依設定頁的日期格式（2026-12-19、2026/12/19、115/12/19）。日期欄位一律用 `DateField`，不用系統內建的 `type="date"`。
 - 「一週」從設定的每週起始日（週一或週日）算起：要找某天所在那一週用 `today/schedule.ts` 的 `startOfWeek()`，不要自己寫死週一；固定時段（`recurr_day_of_week`，1 是週一、7 是週日）在某一週的日期用 `weekdayDate()`，星期按鈕的排列用 `weekdaysInOrder()`。個案每週一筆的調整也以這一週為單位，所以改到週日或從週日改出的改期，換起始日後會歸到相鄰的一週，設定頁會提醒使用者確認。
@@ -44,7 +54,7 @@ _English summary at the end._
 | 保存還原碼 | `SaveRecoveryCode.svelte` | A25、A31 |
 
 - 外框用 `AuthLayout.svelte`，共用的文字樣式在 `auth.css`。密碼欄位用 `PasswordField.svelte`（顯示／隱藏、強度條）。
-- 還原碼本體（複製、下載文字檔、列印、勾選已保存）是 `RecoveryCodePanel.svelte`，設定頁的修改密碼與重新產生還原碼對話框（`src/lib/components/settings/`）也用它。
+- 還原碼本體（複製、下載文字檔、列印、勾選已保存）是 `RecoveryCodePanel.svelte`，設定頁的修改密碼與重新產生還原碼對話框（`src/lib/settings/`）也用它。
 - 還原碼只在發放當下顯示一次，前端不保存。複製後由後端在 60 秒後清除剪貼簿（仍是還原碼時才清）；下載文字檔的預設位置由後端決定，會避開資料庫所在的資料夾。
 - 還沒有還原碼的資料庫（例如由 1.6.x 升級的）在登入後會先發放一組，保存後才進入程式。
 - 後端以代碼回報可預期的錯誤（`WRONG_PASSWORD`、`RECOVERY_CODE_INCORRECT`、`DB_FILE_NOT_FOUND`、`UPGRADE_CONFIRMATION_REQUIRED`），文字由前端依語言顯示。
@@ -64,11 +74,13 @@ _English summary at the end._
 | `Button` | 按鈕。`variant`：`default`、`primary`（一個畫面最多一個）、`ghost`、`danger`（只用於無法復原的動作）；`size="lg"`；給 `href` 變成外觀相同的連結。預設 `type="button"`，不會誤送出表單。 |
 | `TextField` | 標籤加輸入框。`hint` 是說明，`error` 是錯誤訊息（輸入框會標成無效並由螢幕閱讀器念出）。`bind:value`。 |
 | `DateField` | 日期欄位，用法與 `TextField` 相同，`bind:value` 一律是 `YYYY-MM-DD`。依設定的日期格式顯示，也認得其他寫法（民國年、不同分隔、連著打）；右邊的按鈕開月曆。打了無法辨識的日期時 value 維持原本的值，表單儲存前要用 `dateGrid.ts` 的 `firstInvalidDate()` 擋下。 |
-| `Dialog` | 對話框，用瀏覽器內建的 `<dialog>`：開啟時背景不能操作，按 Esc 關閉。刪除這類無法復原的確認用 `role="alertdialog"`，點背景不會關閉。按鈕放在 `actions`，取消在左、主要動作在右。 |
+| `Dialog` | 對話框，用瀏覽器內建的 `<dialog>`：開啟時背景不能操作，按 Esc 關閉。沒有標題的進行中畫面用 `label` 給螢幕閱讀器名稱。開著時全域快捷鍵（Alt+1、Alt+N 等）不作用。刪除這類無法復原的確認用 `role="alertdialog"`，點背景不會關閉。按鈕放在 `actions`，取消在左、主要動作在右。 |
 | `showToast()`、`Toaster` | 操作完成的訊息（畫布 A44）：右下角出現，數秒後或點畫面其他地方時消失。可以反悔的操作傳 `action: { label: '復原', run }`。`Toaster` 已放在外框，任何地方呼叫 `showToast()` 即可。 |
 | `Alert` | 留在畫面上直到關閉的提示。操作失敗用 `tone="danger"`：標題寫結果，內文寫下一步，`actions` 放可以接著做的按鈕。 |
 | `Loader` | 等待圖示（TheraNotes 標誌的鎖頭打開、鑰匙孔轉一圈）。`label` 寫正在做什麼；`size` 為 `sm`、`md`、`lg`；`inline` 讓文字放右邊。 |
 | `DeleteButton` | 圓形的刪除鈕，只用在無法復原的動作；`label` 是給螢幕閱讀器的說明。 |
+| `PathField` | 檔案或資料夾的路徑：可以直接輸入，也可以按「瀏覽」（`onbrowse` 裡開系統的檔案視窗）。 |
+| `ProgressBar` | 進度條，`value` 是 0 到 100，沒給時表示不知道進度。放在 `Loader` 下方。 |
 
 ```svelte
 <script lang="ts">

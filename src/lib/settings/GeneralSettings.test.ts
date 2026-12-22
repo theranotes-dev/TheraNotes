@@ -228,6 +228,30 @@ describe('變更資料庫位置', () => {
     );
   });
 
+  it('輸入路徑後直接送出，也會先說明那裡已有資料庫', async () => {
+    folderHasDatabase = '/media/usb/TheraNotes.tndb';
+    const dialog = await openMove();
+    await fireEvent.input(within(dialog).getByLabelText('新的資料夾'), {
+      target: { value: '/media/usb' }
+    });
+    const submit = within(dialog).getByRole('button', { name: '變更並重新啟動' });
+    await fireEvent.click(submit);
+    expect(
+      await within(dialog).findByText(
+        '此資料夾已有資料庫，變更後將改用該資料庫，目前的資料庫不會複製過去。'
+      )
+    ).toBeInTheDocument();
+    expect(invoke).not.toHaveBeenCalledWith('set_custom_db_dir', expect.anything());
+
+    await fireEvent.click(submit);
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('set_custom_db_dir', {
+        newDir: '/media/usb',
+        moveExisting: false
+      })
+    );
+  });
+
   it('變更失敗時說明原因，不重新啟動', async () => {
     invoke.mockImplementation(async (command: string) => {
       if (command === 'database_location') return { path: DB };
