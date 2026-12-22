@@ -9,10 +9,12 @@ const page = vi.hoisted(() => ({
 vi.mock('$app/state', () => ({ page }));
 
 import Sidebar from './Sidebar.svelte';
+import { sidebarSettings } from './sidebarData.svelte.ts';
 
 beforeEach(() => {
   page.route.id = '/';
   page.params = {};
+  sidebarSettings.showCounts = true;
 });
 
 describe('Sidebar', () => {
@@ -48,6 +50,12 @@ describe('Sidebar', () => {
   it('有個案數量時顯示在個案旁', () => {
     render(Sidebar, { caseCount: 27 });
     expect(screen.getByRole('link', { name: '個案 27' })).toBeInTheDocument();
+  });
+
+  it('設定頁關掉數字時不顯示', () => {
+    sidebarSettings.showCounts = false;
+    render(Sidebar, { caseCount: 27 });
+    expect(screen.getByRole('link', { name: '個案' })).toBeInTheDocument();
   });
 
   it('按關於會通知外框開啟關於', async () => {

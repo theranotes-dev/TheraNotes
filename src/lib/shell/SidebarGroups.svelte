@@ -2,6 +2,7 @@
   側欄中間的個案捷徑（畫布 A1）：釘選、自訂群組、最近開啟。
   群組可以收合、重新命名、調整順序（拖曳右側的握把，或用「更多操作」的上移、下移）與刪除。
   個案要釘選或加入群組，是在個案頁右上角的「更多操作」。
+  區塊的上下順序、哪些不顯示、最近開啟幾位、名稱怎麼顯示，依設定頁「側欄」（畫布 A17）。
 -->
 <script lang="ts">
   import { tick } from 'svelte';
@@ -15,14 +16,15 @@
     deleteGroup,
     GROUP_NAME_MAX,
     groupErrorText,
-    moveTo,
-    RECENT_SHOWN,
     renameGroup,
     reorderGroups,
     setGroupCollapsed,
     sidebar,
+    sidebarSettings,
+    type SidebarCase,
     type SidebarGroup
   } from './sidebarData.svelte.ts';
+  import { arrangeBlocks, moveAmong, visibleBlocks } from './sidebarLayout.ts';
 
   type Props = {
     /** 是否顯示「新增群組」（還沒有個案時不顯示） */
@@ -58,7 +60,26 @@
 
   let pinnedOpen = $derived(!folded.includes('pinned'));
   let recentOpen = $derived(!folded.includes('recent'));
-  let recent = $derived(sidebar.recent.slice(0, RECENT_SHOWN));
+  let recent = $derived(sidebar.recent.slice(0, sidebarSettings.recentCount));
+
+  // 區塊依設定排列，關閉的不顯示
+  let blocks = $derived(arrangeBlocks(sidebarSettings.order, sidebar.groups));
+  let shown = $derived(visibleBlocks(blocks, sidebarSettings.hidden));
+  let visibleGroups = $derived(
+    shown.flatMap((block) => (block.kind === 'group' ? [block.group] : []))
+  );
+  /** 「新增群組」接在哪個區塊之後：最後一個群組，沒有群組時是釘選（與預設的群組位置相同）；null 是最上面 */
+  let addAfter = $derived.by(() => {
+    let anchor = blocks.findIndex((block) => block.key === 'pinned');
+    blocks.forEach((block, index) => {
+      if (block.kind === 'group') anchor = index;
+    });
+    for (let index = anchor; index >= 0; index -= 1) {
+      const key = blocks[index].key;
+      if (shown.some((block) => block.key === key)) return key;
+    }
+    return null;
+  });
 
   // --- 新增與重新命名 ---
   let adding = $state(false);
@@ -149,8 +170,8 @@
   async function move(group: SidebarGroup, step: -1 | 1) {
     menuFor = null;
     const ids = sidebar.groups.map((item) => item.id);
-    const index = ids.indexOf(group.id);
-    await saveOrder(moveTo(ids, group.id, index + step));
+    const visible = visibleGroups.map((item) => item.id);
+    await saveOrder(moveAmong(ids, visible, group.id, visible.indexOf(group.id) + step));
   }
 
   async function saveOrder(ids: number[]) {
@@ -189,7 +210,8 @@
   let dropIndex = $state<number | null>(null);
   let groupsEl = $state<HTMLElement | null>(null);
 
-  let others = $derived(sidebar.groups.filter((group) => group.id !== dragId));
+  // 看得到的其他群組（關閉的群組不在畫面上，不參與拖曳）
+  let others = $derived(visibleGroups.filter((group) => group.id !== dragId));
 
   function onGripDown(event: PointerEvent, group: SidebarGroup) {
     if (event.button !== 0) return;
@@ -215,7 +237,8 @@
   function onGripUp() {
     if (dragId === null) return;
     const ids = sidebar.groups.map((group) => group.id);
-    const next = dropIndex === null ? ids : moveTo(ids, dragId, dropIndex);
+    const visible = visibleGroups.map((group) => group.id);
+    const next = dropIndex === null ? ids : moveAmong(ids, visible, dragId, dropIndex);
     dragId = null;
     dropIndex = null;
     if (next.join() !== ids.join()) void saveOrder(next);
@@ -231,8 +254,11 @@
     return dragId !== null && dropIndex !== null && others[dropIndex]?.id === group.id;
   }
 
-  let dropsAtEnd = $derived(
+  /** 拖曳到最後時，插入線畫在這個群組下方 */
+  let dropsAfter = $derived(
     dragId !== null && dropIndex !== null && dropIndex >= others.length && others.length > 0
+      ? others[others.length - 1].id
+      : null
   );
 </script>
 
@@ -264,145 +290,159 @@
   </div>
 {/snippet}
 
-{#if sidebar.pinned.length > 0}
-  <button
-    type="button"
-    class="grp"
-    aria-expanded={pinnedOpen ? 'true' : 'false'}
-    onclick={() => toggleBlock('pinned')}
-  >
-    {@render chevron(pinnedOpen)}{t('sidebar.pinned')}
-    {#if !pinnedOpen}
-      <span class="sp"></span><span class="tn-badge">{sidebar.pinned.length}</span>
-    {/if}
-  </button>
-  {#if pinnedOpen}
-    {#each sidebar.pinned as item (item.id)}
-      <a class="tn-nav" href={resolve('/cases/[id=integer]', { id: item.id })}>
-        <svg class="i pin" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" />
-        </svg><span class="name">{item.name}</span>
-      </a>
-    {/each}
+{#snippet caseName(item: SidebarCase)}
+  {#if sidebarSettings.names === 'code'}
+    <span class="name code">{item.client_id || '—'}</span>
+  {:else}
+    <span class="name">{item.name}</span>
+    {#if sidebarSettings.names === 'both'}<span class="code">{item.client_id}</span>{/if}
   {/if}
-{/if}
+{/snippet}
 
-<div class="groups" bind:this={groupsEl}>
-  {#each sidebar.groups as group, index (group.id)}
-    <div class="group" class:dragging={dragId === group.id} class:drop-before={dropsBefore(group)}>
-      {#if renamingId === group.id}
-        {@render nameField(t('sidebar.group.renameLabel', { name: group.name }))}
-      {:else}
-        <div class="head" data-group-head={group.id}>
+{#snippet addButton()}
+  {#if adding}
+    {@render nameField(t('sidebar.group.new'))}
+  {:else if canAddGroup}
+    <button type="button" class="tn-nav add" onclick={() => void startAdding()}>
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+      {t('sidebar.group.new')}
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet groupBlock(group: SidebarGroup, visibleIndex: number)}
+  <div class="group" class:dragging={dragId === group.id} class:drop-before={dropsBefore(group)}>
+    {#if renamingId === group.id}
+      {@render nameField(t('sidebar.group.renameLabel', { name: group.name }))}
+    {:else}
+      <div class="head" data-group-head={group.id}>
+        <button
+          type="button"
+          class="grp"
+          aria-expanded={group.is_collapsed ? 'false' : 'true'}
+          onclick={() => void setGroupCollapsed(group.id, !group.is_collapsed)}
+        >
+          {@render chevron(!group.is_collapsed)}<span class="name">{group.name}</span>
+          {#if group.is_collapsed}
+            <span class="sp"></span><span class="tn-badge">{group.members.length}</span>
+          {/if}
+        </button>
+        <div class="actions" class:shown={menuFor === group.id || dragId === group.id}>
           <button
             type="button"
-            class="grp"
-            aria-expanded={group.is_collapsed ? 'false' : 'true'}
-            onclick={() => void setGroupCollapsed(group.id, !group.is_collapsed)}
+            class="mini"
+            aria-label={t('sidebar.group.more', { name: group.name })}
+            aria-haspopup="menu"
+            aria-expanded={menuFor === group.id ? 'true' : 'false'}
+            onclick={() => (menuFor = menuFor === group.id ? null : group.id)}
           >
-            {@render chevron(!group.is_collapsed)}<span class="name">{group.name}</span>
-            {#if group.is_collapsed}
-              <span class="sp"></span><span class="tn-badge">{group.members.length}</span>
-            {/if}
+            <svg class="i dots" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12h.01M12 12h.01M19 12h.01" />
+            </svg>
           </button>
-          <div class="actions" class:shown={menuFor === group.id || dragId === group.id}>
+          {#if visibleGroups.length > 1}
             <button
               type="button"
-              class="mini"
-              aria-label={t('sidebar.group.more', { name: group.name })}
-              aria-haspopup="menu"
-              aria-expanded={menuFor === group.id ? 'true' : 'false'}
-              onclick={() => (menuFor = menuFor === group.id ? null : group.id)}
+              class="mini grip"
+              tabindex="-1"
+              aria-label={t('sidebar.group.drag')}
+              title={t('sidebar.group.drag')}
+              onpointerdown={(event) => onGripDown(event, group)}
+              onpointermove={onGripMove}
+              onpointerup={onGripUp}
+              onpointercancel={onGripCancel}
             >
               <svg class="i dots" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5 12h.01M12 12h.01M19 12h.01" />
+                <path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" />
               </svg>
             </button>
-            {#if sidebar.groups.length > 1}
-              <button
-                type="button"
-                class="mini grip"
-                tabindex="-1"
-                aria-label={t('sidebar.group.drag')}
-                title={t('sidebar.group.drag')}
-                onpointerdown={(event) => onGripDown(event, group)}
-                onpointermove={onGripMove}
-                onpointerup={onGripUp}
-                onpointercancel={onGripCancel}
-              >
-                <svg class="i dots" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" />
-                </svg>
+          {/if}
+          {#if menuFor === group.id}
+            <div class="menu" role="menu">
+              <button type="button" role="menuitem" onclick={() => void startRenaming(group)}>
+                {t('sidebar.group.rename')}
               </button>
-            {/if}
-            {#if menuFor === group.id}
-              <div class="menu" role="menu">
-                <button type="button" role="menuitem" onclick={() => void startRenaming(group)}>
-                  {t('sidebar.group.rename')}
+              {#if visibleIndex > 0}
+                <button type="button" role="menuitem" onclick={() => void move(group, -1)}>
+                  {t('sidebar.group.moveUp')}
                 </button>
-                {#if index > 0}
-                  <button type="button" role="menuitem" onclick={() => void move(group, -1)}>
-                    {t('sidebar.group.moveUp')}
-                  </button>
-                {/if}
-                {#if index < sidebar.groups.length - 1}
-                  <button type="button" role="menuitem" onclick={() => void move(group, 1)}>
-                    {t('sidebar.group.moveDown')}
-                  </button>
-                {/if}
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="danger"
-                  onclick={() => askDelete(group)}
-                >
-                  {t('sidebar.group.delete')}
+              {/if}
+              {#if visibleIndex < visibleGroups.length - 1}
+                <button type="button" role="menuitem" onclick={() => void move(group, 1)}>
+                  {t('sidebar.group.moveDown')}
                 </button>
-              </div>
-            {/if}
-          </div>
+              {/if}
+              <button type="button" role="menuitem" class="danger" onclick={() => askDelete(group)}>
+                {t('sidebar.group.delete')}
+              </button>
+            </div>
+          {/if}
         </div>
+      </div>
+    {/if}
+    {#if !group.is_collapsed}
+      {#each group.members as item (item.id)}
+        <a class="tn-nav sub" href={resolve('/cases/[id=integer]', { id: item.id })}>
+          {@render caseName(item)}
+        </a>
+      {:else}
+        <p class="hint">{t('sidebar.group.empty')}</p>
+      {/each}
+    {/if}
+  </div>
+  {#if dropsAfter === group.id}<div class="drop-end"></div>{/if}
+{/snippet}
+
+<div class="blocks" bind:this={groupsEl}>
+  {#if addAfter === null}{@render addButton()}{/if}
+  {#each shown as block (block.key)}
+    {#if block.kind === 'pinned'}
+      {#if sidebar.pinned.length > 0}
+        <button
+          type="button"
+          class="grp"
+          aria-expanded={pinnedOpen ? 'true' : 'false'}
+          onclick={() => toggleBlock('pinned')}
+        >
+          {@render chevron(pinnedOpen)}{t('sidebar.pinned')}
+          {#if !pinnedOpen}
+            <span class="sp"></span><span class="tn-badge">{sidebar.pinned.length}</span>
+          {/if}
+        </button>
+        {#if pinnedOpen}
+          {#each sidebar.pinned as item (item.id)}
+            <a class="tn-nav" href={resolve('/cases/[id=integer]', { id: item.id })}>
+              <svg class="i pin" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" />
+              </svg>{@render caseName(item)}
+            </a>
+          {/each}
+        {/if}
       {/if}
-      {#if !group.is_collapsed}
-        {#each group.members as item (item.id)}
-          <a class="tn-nav sub" href={resolve('/cases/[id=integer]', { id: item.id })}>
-            <span class="name">{item.name}</span>
-          </a>
-        {:else}
-          <p class="hint">{t('sidebar.group.empty')}</p>
-        {/each}
+    {:else if block.kind === 'recent'}
+      {#if recent.length > 0}
+        <button
+          type="button"
+          class="grp"
+          aria-expanded={recentOpen ? 'true' : 'false'}
+          onclick={() => toggleBlock('recent')}
+        >
+          {@render chevron(recentOpen)}{t('sidebar.recent')}
+        </button>
+        {#if recentOpen}
+          {#each recent as item (item.id)}
+            <a class="tn-nav sub" href={resolve('/cases/[id=integer]', { id: item.id })}>
+              {@render caseName(item)}
+            </a>
+          {/each}
+        {/if}
       {/if}
-    </div>
+    {:else}
+      {@render groupBlock(block.group, visibleGroups.indexOf(block.group))}
+    {/if}
+    {#if addAfter === block.key}{@render addButton()}{/if}
   {/each}
-  {#if dropsAtEnd}<div class="drop-end"></div>{/if}
 </div>
-
-{#if adding}
-  {@render nameField(t('sidebar.group.new'))}
-{:else if canAddGroup}
-  <button type="button" class="tn-nav add" onclick={() => void startAdding()}>
-    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-    {t('sidebar.group.new')}
-  </button>
-{/if}
-
-{#if recent.length > 0}
-  <button
-    type="button"
-    class="grp"
-    aria-expanded={recentOpen ? 'true' : 'false'}
-    onclick={() => toggleBlock('recent')}
-  >
-    {@render chevron(recentOpen)}{t('sidebar.recent')}
-  </button>
-  {#if recentOpen}
-    {#each recent as item (item.id)}
-      <a class="tn-nav sub" href={resolve('/cases/[id=integer]', { id: item.id })}>
-        <span class="name">{item.name}</span>
-      </a>
-    {/each}
-  {/if}
-{/if}
 
 <Dialog
   bind:open={deleteOpen}
@@ -487,9 +527,22 @@
     color: var(--ink-muted);
   }
 
-  .groups {
+  .blocks {
     display: flex;
     flex-direction: column;
+  }
+  .code {
+    flex: none;
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  .name.code {
+    flex: 0 1 auto;
+    margin-left: 0;
+    font-size: 13px;
+    color: inherit;
   }
   .group {
     position: relative;

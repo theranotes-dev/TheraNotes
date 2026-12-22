@@ -261,3 +261,102 @@ mod format {
         assert_eq!(load_format(&conn).week_start, WeekStart::Monday);
     }
 }
+
+mod sidebar {
+    use super::db;
+    use rusqlite::params;
+    use theranotes_lib::preferences::{
+        load_sidebar, save_sidebar, SidebarNames, SidebarPreferences, SIDEBAR_ORDER_KEY,
+        SIDEBAR_RECENT_COUNT_KEY,
+    };
+
+    fn tokens(items: &[&str]) -> Vec<String> {
+        items.iter().map(|item| item.to_string()).collect()
+    }
+
+    #[test]
+    fn defaults_show_every_block_with_names_and_counts() {
+        let preferences = load_sidebar(&db());
+        assert_eq!(preferences, SidebarPreferences::default());
+        assert!(preferences.order.is_empty());
+        assert!(preferences.hidden.is_empty());
+        assert_eq!(preferences.recent_count, 5);
+        assert_eq!(preferences.names, SidebarNames::Name);
+        assert!(preferences.show_counts);
+    }
+
+    #[test]
+    fn saved_preferences_are_read_back() {
+        let conn = db();
+        let preferences = SidebarPreferences {
+            order: tokens(&["recent", "group:3", "pinned"]),
+            hidden: tokens(&["group:3"]),
+            recent_count: 8,
+            names: SidebarNames::Code,
+            show_counts: false,
+        };
+        assert_eq!(
+            save_sidebar(&conn, preferences.clone()).unwrap(),
+            preferences
+        );
+        assert_eq!(load_sidebar(&conn), preferences);
+    }
+
+    #[test]
+    fn unknown_blocks_and_duplicates_are_dropped() {
+        let conn = db();
+        let saved = save_sidebar(
+            &conn,
+            SidebarPreferences {
+                order: tokens(&[
+                    "pinned", "group:x", "group:-1", "inbox", "pinned", "group:7",
+                ]),
+                hidden: tokens(&["recent", "recent"]),
+                ..SidebarPreferences::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(saved.order, tokens(&["pinned", "group:7"]));
+        assert_eq!(saved.hidden, tokens(&["recent"]));
+    }
+
+    #[test]
+    fn recent_count_stays_within_what_is_recorded() {
+        let conn = db();
+        let saved = save_sidebar(
+            &conn,
+            SidebarPreferences {
+                recent_count: 20,
+                ..SidebarPreferences::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(saved.recent_count, 8);
+        conn.execute(
+            "UPDATE app_meta SET value = '0' WHERE key = ?1",
+            params![SIDEBAR_RECENT_COUNT_KEY],
+        )
+        .unwrap();
+        assert_eq!(load_sidebar(&conn).recent_count, 1);
+    }
+
+    #[test]
+    fn unreadable_order_falls_back_to_default() {
+        let conn = db();
+        conn.execute(
+            "INSERT INTO app_meta (key, value) VALUES (?1, 'not json')",
+            params![SIDEBAR_ORDER_KEY],
+        )
+        .unwrap();
+        assert!(load_sidebar(&conn).order.is_empty());
+    }
+
+    #[test]
+    fn serialises_with_camel_case_names() {
+        let json = serde_json::to_string(&SidebarPreferences::default()).unwrap();
+        assert_eq!(
+            json,
+            r#"{"order":[],"hidden":[],"recentCount":5,"names":"name","showCounts":true}"#
+        );
+    }
+}

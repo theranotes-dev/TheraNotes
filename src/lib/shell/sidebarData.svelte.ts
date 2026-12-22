@@ -3,6 +3,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
+import { arrangeBlocks, groupIdsIn, withGroupOrder } from './sidebarLayout.ts';
 
 export type SidebarCase = { id: number; name: string; client_id: string };
 export type SidebarGroup = {
@@ -18,8 +19,56 @@ export type SidebarData = {
 };
 export type CasePlacement = { pinned: boolean; group_ids: number[] };
 
-/** 最近開啟顯示幾位（之後在設定可調，#75） */
-export const RECENT_SHOWN = 5;
+/** 側欄中個案名稱的顯示方式：姓名、個案代號、姓名與代號 */
+export type SidebarNames = 'name' | 'code' | 'both';
+export const SIDEBAR_NAMES: readonly SidebarNames[] = ['name', 'code', 'both'];
+/** 最近開啟可選的顯示筆數 */
+export const RECENT_COUNTS = [3, 5, 8] as const;
+
+/** 設定頁「側欄」（畫布 A17），跟著資料庫（後端 preferences.rs 的 SidebarPreferences） */
+export type SidebarSettings = {
+  /** 區塊的上下順序，見 sidebarLayout.ts；空的表示預設順序 */
+  order: string[];
+  /** 關閉、不顯示的區塊 */
+  hidden: string[];
+  recentCount: number;
+  names: SidebarNames;
+  /** 「今日」與「個案」旁是否顯示數字 */
+  showCounts: boolean;
+};
+
+export const DEFAULT_SIDEBAR_SETTINGS: SidebarSettings = {
+  order: [],
+  hidden: [],
+  recentCount: 5,
+  names: 'name',
+  showCounts: true
+};
+
+export const sidebarSettings = $state<SidebarSettings>({ ...DEFAULT_SIDEBAR_SETTINGS });
+
+function applySettings(saved: SidebarSettings) {
+  sidebarSettings.order = saved.order;
+  sidebarSettings.hidden = saved.hidden;
+  sidebarSettings.recentCount = saved.recentCount;
+  sidebarSettings.names = saved.names;
+  sidebarSettings.showCounts = saved.showCounts;
+}
+
+/** 讀取側欄的設定；失敗時保留目前的值 */
+export async function loadSidebarSettings(): Promise<void> {
+  try {
+    applySettings(await invoke<SidebarSettings>('get_sidebar_preferences'));
+  } catch (error) {
+    console.error('讀取側欄設定失敗:', error);
+  }
+}
+
+/** 儲存側欄的設定。失敗時畫面上的值不變，錯誤交給呼叫的地方處理 */
+export async function saveSidebarSettings(changes: Partial<SidebarSettings>): Promise<void> {
+  const preferences = { ...$state.snapshot(sidebarSettings), ...changes };
+  applySettings(await invoke<SidebarSettings>('save_sidebar_preferences', { preferences }));
+}
 /** 群組名稱最多幾個字（與後端相同） */
 export const GROUP_NAME_MAX = 30;
 
@@ -75,16 +124,41 @@ export async function setGroupCollapsed(groupId: number, collapsed: boolean): Pr
   }
 }
 
-export async function reorderGroups(groupIds: number[]): Promise<void> {
-  // 先照新的順序排，再存入
+/** 先照新的先後排列畫面上的群組，存入之後再重新讀取 */
+function arrangeGroups(groupIds: readonly number[]) {
   const ordered = groupIds
     .map((id) => sidebar.groups.find((group) => group.id === id))
     .filter((group) => group !== undefined);
   if (ordered.length === sidebar.groups.length) sidebar.groups = ordered;
+}
+
+export async function reorderGroups(groupIds: number[]): Promise<void> {
+  arrangeGroups(groupIds);
   try {
     await invoke('reorder_case_groups', { groupIds });
+    // 設定過區塊順序時，群組的位置不變，換成新的先後
+    if (sidebarSettings.order.length > 0) {
+      const blocks = arrangeBlocks(sidebarSettings.order, sidebar.groups);
+      await saveSidebarSettings({ order: withGroupOrder(blocks, groupIds) });
+    }
   } finally {
     await loadSidebar();
+  }
+}
+
+/**
+ * 設定頁調整區塊的上下順序（keys 見 sidebarLayout.ts）。
+ * 群組彼此的先後跟著變時，群組本身的順序也一併存入，側欄上的群組順序因此相同。
+ */
+export async function reorderBlocks(keys: string[]): Promise<void> {
+  const groupIds = groupIdsIn(keys);
+  const changed = groupIds.join() !== sidebar.groups.map((group) => group.id).join();
+  if (changed) arrangeGroups(groupIds);
+  try {
+    await saveSidebarSettings({ order: keys });
+    if (changed) await invoke('reorder_case_groups', { groupIds });
+  } finally {
+    if (changed) await loadSidebar();
   }
 }
 

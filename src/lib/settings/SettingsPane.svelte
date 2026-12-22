@@ -1,16 +1,23 @@
 <!--
-  設定頁的一個區塊（畫布 A15 的 pane）：標題加上幾列設定，列與列之間有分隔線。
+  設定頁的一個區塊（畫布 A15 的 pane）：標題（可附一句說明）加上幾列設定，列與列之間有分隔線。
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  type Props = { title: string; children: Snippet };
-  let { title, children }: Props = $props();
+  type Props = { title: string; hint?: string; children: Snippet };
+  let { title, hint, children }: Props = $props();
   const uid = $props.id();
 </script>
 
 <section class="cp-pane set-pane" aria-labelledby="set-pane-{uid}">
-  <h2 id="set-pane-{uid}">{title}</h2>
+  {#if hint}
+    <div class="head">
+      <h2 id="set-pane-{uid}">{title}</h2>
+      <span class="cp-cap">{hint}</span>
+    </div>
+  {:else}
+    <h2 id="set-pane-{uid}">{title}</h2>
+  {/if}
   {@render children()}
 </section>
 
@@ -20,6 +27,10 @@
     flex-direction: column;
     gap: 14px;
     padding: 18px 22px;
+  }
+  .head {
+    display: flex;
+    flex-direction: column;
   }
   h2 {
     margin: 0;

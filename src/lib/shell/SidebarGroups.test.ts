@@ -7,10 +7,12 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(
 import { toasts } from '#lib/ui/toast.svelte.ts';
 import SidebarGroups from './SidebarGroups.svelte';
 import {
+  DEFAULT_SIDEBAR_SETTINGS,
   groupErrorText,
   loadSidebar,
   moveTo,
   sidebar,
+  sidebarSettings,
   type SidebarData
 } from './sidebarData.svelte.ts';
 
@@ -22,6 +24,7 @@ let nextGroupId: number;
 beforeEach(async () => {
   localStorage.clear();
   toasts.length = 0;
+  Object.assign(sidebarSettings, { ...DEFAULT_SIDEBAR_SETTINGS, order: [], hidden: [] });
   nextGroupId = 10;
   data = {
     pinned: [person(1, '測試甲')],
@@ -197,6 +200,61 @@ describe('SidebarGroups', () => {
     await loadSidebar();
     render(SidebarGroups);
     expect(screen.queryByRole('button', { name: '拖曳排序' })).toBeNull();
+  });
+});
+
+describe('SidebarGroups 依設定頁「側欄」顯示', () => {
+  /** 側欄上區塊標題與群組標題的先後 */
+  function headings() {
+    return screen
+      .getAllByRole('button')
+      .filter((button) => button.classList.contains('grp'))
+      .map((button) => button.textContent?.replace(/\d+$/, '').trim());
+  }
+
+  it('照設定的順序排列區塊', () => {
+    sidebarSettings.order = ['recent', 'group:2', 'pinned', 'group:1', 'group:3'];
+    render(SidebarGroups);
+    expect(headings()).toEqual(['最近開啟', '週六個案', '釘選', '督導討論', '空的群組']);
+  });
+
+  it('關閉的區塊不顯示', () => {
+    sidebarSettings.hidden = ['recent', 'group:1'];
+    render(SidebarGroups);
+    expect(headings()).toEqual(['釘選', '督導討論', '空的群組']);
+    expect(screen.queryByRole('link', { name: '最近1' })).toBeNull();
+  });
+
+  it('最近開啟的筆數', () => {
+    sidebarSettings.recentCount = 3;
+    render(SidebarGroups);
+    expect(screen.getByRole('link', { name: '最近3' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '最近4' })).toBeNull();
+  });
+
+  it('個案名稱可改為個案代號，或姓名與代號', async () => {
+    sidebarSettings.names = 'code';
+    const view = render(SidebarGroups);
+    // 釘選與最近開啟各一
+    expect(screen.getAllByRole('link', { name: '115001' })).toHaveLength(2);
+    expect(screen.queryByText('測試甲')).toBeNull();
+
+    sidebarSettings.names = 'both';
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: '測試甲 115001' })).toBeInTheDocument()
+    );
+    view.unmount();
+  });
+
+  it('關閉部分群組時，上移與下移只看顯示的群組', async () => {
+    sidebarSettings.hidden = ['group:2'];
+    render(SidebarGroups);
+    await fireEvent.click(screen.getByRole('button', { name: '「週六個案」的更多操作' }));
+    const menu = screen.getByRole('menu');
+    expect(within(menu).queryByRole('menuitem', { name: '上移' })).toBeNull();
+    await fireEvent.click(within(menu).getByRole('menuitem', { name: '下移' }));
+    // 關閉的「督導討論」留在原本的位置
+    await waitFor(() => expect(groupNames()).toEqual(['督導討論', '空的群組', '週六個案']));
   });
 });
 
