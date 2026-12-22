@@ -1083,6 +1083,7 @@ fn delete_case(id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
     theranotes_lib::drafts::discard_for_case(conn, id).map_err(|e| e.to_string())?;
     theranotes_lib::attachments::delete_for_case(conn, id).map_err(|e| e.to_string())?;
     theranotes_lib::today::forget_case(conn, id).map_err(|e| e.to_string())?;
+    theranotes_lib::sidebar::forget_case(conn, id).map_err(|e| e.code())?;
 
     // 先刪除關聯的諮商紀錄
     conn.execute(
@@ -1416,6 +1417,107 @@ fn native_zoom_supported() -> bool {
 #[cfg(not(target_os = "macos"))]
 fn native_zoom_supported() -> bool {
     true
+}
+
+// --- 側欄：釘選、自訂群組、最近開啟 ---
+// 失敗時回傳代碼（例如 GROUP_NAME_TAKEN），由前端對應成文字。
+
+/// 側欄要顯示的釘選、群組與最近開啟
+#[tauri::command]
+fn sidebar_data(
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::sidebar::SidebarData, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::sidebar::load(conn).map_err(|e| e.code())
+}
+
+#[tauri::command]
+fn set_case_pinned(case_id: i64, pinned: bool, db_conn: State<DbConnection>) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::sidebar::set_pinned(conn, case_id, pinned).map_err(|e| e.code())
+}
+
+/// 新增群組並回傳編號
+#[tauri::command]
+fn create_case_group(name: String, db_conn: State<DbConnection>) -> Result<i64, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::sidebar::create_group(conn, &name).map_err(|e| e.code())
+}
+
+#[tauri::command]
+fn rename_case_group(
+    group_id: i64,
+    name: String,
+    db_conn: State<DbConnection>,
+) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::sidebar::rename_group(conn, group_id, &name).map_err(|e| e.code())
+}
+
+/// 刪除群組；群組裡的個案不受影響
+#[tauri::command]
+fn delete_case_group(group_id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::sidebar::delete_group(conn, group_id).map_err(|e| e.code())
+}
+
+#[tauri::command]
+fn set_case_group_collapsed(
+    group_id: i64,
+    collapsed: bool,
+    db_conn: State<DbConnection>,
+) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::sidebar::set_group_collapsed(conn, group_id, collapsed).map_err(|e| e.code())
+}
+
+#[tauri::command]
+fn reorder_case_groups(group_ids: Vec<i64>, db_conn: State<DbConnection>) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::sidebar::reorder_groups(conn, &group_ids).map_err(|e| e.code())
+}
+
+/// 這位個案是否釘選、屬於哪些群組
+#[tauri::command]
+fn case_placement(
+    case_id: i64,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::sidebar::CasePlacement, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::sidebar::placement_of(conn, case_id).map_err(|e| e.code())
+}
+
+#[tauri::command]
+fn set_case_groups(
+    case_id: i64,
+    group_ids: Vec<i64>,
+    db_conn: State<DbConnection>,
+) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::sidebar::set_case_groups(conn, case_id, &group_ids).map_err(|e| e.code())
+}
+
+#[tauri::command]
+fn record_recent_case(case_id: i64, db_conn: State<DbConnection>) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::sidebar::record_recent(conn, case_id).map_err(|e| e.code())
+}
+
+#[tauri::command]
+fn clear_recent_cases(db_conn: State<DbConnection>) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::sidebar::clear_recent(conn).map_err(|e| e.code())
 }
 
 // --- 預約管理 CRUD Commands ---
@@ -4155,6 +4257,17 @@ fn main() {
             today_data,
             dismiss_pending_record,
             get_schedule_preferences,
+            sidebar_data,
+            set_case_pinned,
+            create_case_group,
+            rename_case_group,
+            delete_case_group,
+            set_case_group_collapsed,
+            reorder_case_groups,
+            case_placement,
+            set_case_groups,
+            record_recent_case,
+            clear_recent_cases,
             save_schedule_preferences,
             get_general_preferences,
             save_general_preferences,
