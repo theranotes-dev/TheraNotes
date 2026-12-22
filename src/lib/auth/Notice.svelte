@@ -21,6 +21,11 @@
   .tn-alert {
     max-width: none;
   }
+  /* 內容可能有很長的檔案路徑 */
+  .tn-alert > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   svg {
     width: 18px;
     height: 18px;

@@ -15,6 +15,7 @@
   import { withoutClosing } from '#lib/shell/closeGuard.ts';
   import '#lib/case/case.css';
   import { backupErrorText } from './backup.ts';
+  import { forgetRoute } from './startPage.ts';
 
   type Props = {
     open?: boolean;
@@ -43,9 +44,10 @@
     busy = false;
   });
 
-  /** 去掉結尾的斜線，Windows 與 macOS、Linux 的分隔符號都算 */
+  /** 去掉結尾的斜線，Windows 與 macOS、Linux 的分隔符號都算。磁碟的最上層（E:\）要留著斜線 */
   function trimSeparators(path: string): string {
-    return path.trim().replace(/[\\/]+$/, '');
+    const trimmed = path.trim().replace(/[\\/]+$/, '');
+    return /^[A-Za-z]:$/.test(trimmed) ? `${trimmed}\\` : trimmed;
   }
 
   /** 檔案所在的資料夾 */
@@ -124,6 +126,7 @@
       busy = false;
       return;
     }
+    if (existing) forgetRoute();
     // 連線已經關閉，重新啟動後從登入畫面開始
     try {
       await relaunch();

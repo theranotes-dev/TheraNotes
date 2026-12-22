@@ -311,3 +311,36 @@ fn a_failed_commit_keeps_the_journal() {
     assert_eq!(fs::read_to_string(&journal).unwrap(), "日誌");
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
 }
+
+/// 外接硬碟損壞、原本的資料夾不在時，仍要能由備份還原
+#[test]
+fn a_restore_goes_to_the_default_folder_when_the_original_one_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let default_dir = dir.path().join("預設");
+    fs::create_dir(&default_dir).unwrap();
+    let gone = dir.path().join("外接硬碟").join("工作用.tndb");
+    let default_file = default_dir.join("TheraNotes.tndb");
+
+    assert_eq!(
+        restore::destination(&gone, false, &default_dir).unwrap(),
+        default_file
+    );
+    // 登入中才不見的，目前的資料還沒有備份
+    let refused = restore::destination(&gone, true, &default_dir).unwrap_err();
+    assert_eq!(refused.code(), "DATABASE_FOLDER_MISSING");
+    // 預設的資料夾已有資料庫時不取代
+    fs::write(default_dir.join("TheraNotes.db"), "其他資料").unwrap();
+    let refused = restore::destination(&gone, false, &default_dir).unwrap_err();
+    assert_eq!(refused.code(), "DATABASE_FOLDER_MISSING");
+
+    // 資料夾還在時就是原本的位置，舊版的 .db 還原後是 .tndb
+    fs::create_dir(gone.parent().unwrap()).unwrap();
+    assert_eq!(
+        restore::destination(&gone, false, &default_dir).unwrap(),
+        gone
+    );
+    assert_eq!(
+        restore::destination(&gone.with_extension("db"), true, &default_dir).unwrap(),
+        gone
+    );
+}

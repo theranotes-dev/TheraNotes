@@ -1,13 +1,13 @@
 //! 備份檔的命名、列出、依份數清理與建立（#62）
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use chrono::{NaiveDate, NaiveDateTime};
 use theranotes_lib::backups::{self, BackupFile, Summary};
-use theranotes_lib::tndb;
+use theranotes_lib::tndb::{self, header::Header};
 
 fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> NaiveDateTime {
     NaiveDate::from_ymd_opt(y, mo, d)
@@ -120,21 +120,34 @@ fn missing_folder_is_empty() {
         .is_empty());
 }
 
+/// 內容只有識別碼的假備份：`database` 相同的視為同一個資料庫
+fn write_backup(dir: &Path, name: &str, database: u8) -> PathBuf {
+    let path = dir.join(name);
+    let mut content = Vec::new();
+    if name.ends_with(".tndb") {
+        content.extend(Header::new().to_bytes());
+    }
+    content.extend([database; 64]);
+    fs::write(&path, content).unwrap();
+    path
+}
+
 #[test]
 fn prune_keeps_newest_copies_only() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     for day in 1..=10 {
-        write(
+        write_backup(
             dir,
             &format!("TheraNotes_backup_202612{day:02}_120000.tndb"),
             1,
         );
     }
-    write(dir, "TheraNotes_backup_20261101_120000.db", 1);
-    write(dir, "其他檔案.tndb", 1);
+    write_backup(dir, "TheraNotes_backup_20261101_120000.db", 1);
+    write_backup(dir, "其他檔案.tndb", 1);
+    let newest = dir.join("TheraNotes_backup_20261210_120000.tndb");
 
-    let removed = backups::prune(dir, 7, Path::new("")).unwrap();
+    let removed = backups::prune(dir, 7, &newest).unwrap();
     assert_eq!(removed.len(), 4);
     let kept = names(&backups::list(dir).unwrap());
     assert_eq!(kept.len(), 7);
@@ -144,17 +157,45 @@ fn prune_keeps_newest_copies_only() {
     assert!(dir.join("其他檔案.tndb").exists());
 
     // 份數已在範圍內時不刪
-    assert!(backups::prune(dir, 7, Path::new("")).unwrap().is_empty());
+    assert!(backups::prune(dir, 7, &newest).unwrap().is_empty());
+}
+
+#[test]
+fn prune_leaves_backups_of_other_databases() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let other = write_backup(dir, "TheraNotes_backup_20261201_120000.tndb", 2);
+    write_backup(dir, "TheraNotes_backup_20261202_120000.tndb", 1);
+    write_backup(dir, "TheraNotes_backup_20261203_120000.db", 1);
+    let newest = write_backup(dir, "TheraNotes_backup_20261204_120000.tndb", 1);
+    // 損毀到分辨不出是哪個資料庫的，也不刪
+    write(dir, "TheraNotes_backup_20261130_120000.tndb", 3);
+
+    let removed = backups::prune(dir, 1, &newest).unwrap();
+    assert_eq!(removed.len(), 2);
+    assert!(other.exists());
+    assert_eq!(
+        names(&backups::list(dir).unwrap()),
+        [
+            "TheraNotes_backup_20261204_120000.tndb",
+            "TheraNotes_backup_20261201_120000.tndb",
+            "TheraNotes_backup_20261130_120000.tndb",
+        ]
+    );
+
+    // 剛完成的那一份讀不到時什麼都不刪
+    let missing = dir.join("TheraNotes_backup_20261205_120000.tndb");
+    assert!(backups::prune(dir, 1, &missing).unwrap().is_empty());
 }
 
 #[test]
 fn prune_never_removes_every_copy() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    write(dir, "TheraNotes_backup_20261220_080000.tndb", 1);
-    write(dir, "TheraNotes_backup_20261221_080000.tndb", 1);
+    write_backup(dir, "TheraNotes_backup_20261220_080000.tndb", 1);
+    let newest = write_backup(dir, "TheraNotes_backup_20261221_080000.tndb", 1);
 
-    backups::prune(dir, 0, Path::new("")).unwrap();
+    backups::prune(dir, 0, &newest).unwrap();
     assert_eq!(
         names(&backups::list(dir).unwrap()),
         ["TheraNotes_backup_20261221_080000.tndb"]
@@ -322,7 +363,7 @@ fn prune_always_keeps_the_backup_just_made() {
         "TheraNotes_backup_20261230_080000.tndb",
         "TheraNotes_backup_20261222_080000.tndb",
     ] {
-        write(dir, name, 1);
+        write_backup(dir, name, 1);
     }
     let created = dir.join("TheraNotes_backup_20261222_080000.tndb");
 
@@ -346,7 +387,8 @@ fn prune_always_keeps_the_backup_just_made() {
 fn data_kept_before_a_restore_is_never_pruned() {
     let tmp = tempfile::tempdir().unwrap();
     let db = tmp.path().join("TheraNotes.tndb");
-    fs::write(&db, b"current data").unwrap();
+    write_backup(tmp.path(), "TheraNotes.tndb", 1);
+    let current = fs::read(&db).unwrap();
     let dir = tmp.path().join(backups::SUBDIR);
 
     let kept = backups::create_before_restore(&db, &dir, at(2026, 12, 1, 8, 0, 0)).unwrap();
@@ -362,7 +404,7 @@ fn data_kept_before_a_restore_is_never_pruned() {
         let created = backups::create(&db, &dir, at(2026, 12, day, 8, 0, 0)).unwrap();
         backups::prune(&dir, 1, &created).unwrap();
     }
-    assert_eq!(fs::read(&kept).unwrap(), b"current data");
+    assert_eq!(fs::read(&kept).unwrap(), current);
     assert_eq!(backups::summary(&dir).unwrap().count, 1);
 }
 

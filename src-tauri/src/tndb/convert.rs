@@ -48,6 +48,64 @@ pub fn locate(dir: &Path) -> PathBuf {
     tndb
 }
 
+/// 使用者選過的檔名（不一定是 [`FILE_NAME`]）。舊版的 `.db` 已經升級過時用旁邊的 `.tndb`。
+/// 檔案不在時仍回傳這個路徑，介面才能說明找不到哪一個檔案。
+pub fn locate_named(dir: &Path, name: &str) -> PathBuf {
+    let path = dir.join(name);
+    if has_tndb_extension(&path) {
+        return path;
+    }
+    let upgraded = path.with_extension("tndb");
+    if upgraded.exists() {
+        upgraded
+    } else {
+        path
+    }
+}
+
+/// 設定裡記的資料庫位置。`file` 是舊設定沒有記的檔名，這時用預設的檔名。
+/// 使用者選過資料夾時，即使資料夾暫時不在（例如外接硬碟沒接）也回傳那裡的路徑，
+/// 不可改用 `default_dir` 裡的資料庫：那可能是搬移前留下的舊資料。
+///
+/// 每次都要重新判斷，不可只在啟動時算一次：硬碟晚一點才接上時，那裡可能是舊版的 `.db`。
+pub fn saved_path(dir: Option<&str>, file: Option<&str>, default_dir: &Path) -> PathBuf {
+    match (dir, file) {
+        (Some(dir), Some(name)) => locate_named(Path::new(dir), name),
+        (Some(dir), None) => locate(Path::new(dir)),
+        (None, _) => locate(default_dir),
+    }
+}
+
+/// 資料夾路徑只有磁碟代號（`E:`）時補上斜線。少了斜線，Windows 會當成「E 槽目前的資料夾」，
+/// 而從檔案總管開啟檔案時，那會是被開啟的檔案所在的資料夾，不是磁碟的最上層。
+pub fn folder_path(dir: &str) -> String {
+    let dir = dir.trim();
+    match dir.as_bytes() {
+        [letter, b':'] if letter.is_ascii_alphabetic() => format!("{dir}\\"),
+        _ => dir.to_owned(),
+    }
+}
+
+/// 資料庫的識別碼，用來分辨兩個檔案是不是同一個資料庫。不需要密碼。
+///
+/// 用的是 SQLCipher 建立資料庫時隨機產生、存在開頭的 salt。備份、升級、修改密碼之後都不變。
+/// 檔案不在、讀不到或不是加密的資料庫時回傳 `None`。
+pub fn database_id(path: &Path) -> Option<String> {
+    let offset = if is_tndb_file(path).ok()? {
+        HEADER_SIZE as u64
+    } else {
+        0
+    };
+    let mut file = File::open(path).ok()?;
+    file.seek(SeekFrom::Start(offset)).ok()?;
+    let mut salt = [0u8; 16];
+    file.read_exact(&mut salt).ok()?;
+    if &salt == b"SQLite format 3\0" {
+        return None;
+    }
+    Some(salt.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
 /// 依副檔名選擇讀寫層開啟資料庫檔（不存在則建立）。尚未套用密碼。
 pub fn open_file(path: &Path) -> rusqlite::Result<Connection> {
     if has_tndb_extension(path) {

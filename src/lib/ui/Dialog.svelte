@@ -87,6 +87,8 @@
 
   // 按 Esc 時瀏覽器會自己關掉 <dialog> 並觸發 close 事件，這裡把狀態同步回來
   function handleClose() {
+    // close 事件晚一步才到。外層關閉後立刻又開啟時，這是上一次關閉的事件，不可把新開的關掉
+    if (dialog?.open) return;
     if (!dismissible && open) {
       // 不能關閉的對話框被瀏覽器關掉時（例如連按兩次 Esc），重新開啟
       if (dialog && typeof dialog.showModal === 'function') dialog.showModal();

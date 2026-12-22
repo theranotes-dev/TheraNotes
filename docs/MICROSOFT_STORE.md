@@ -87,7 +87,7 @@ pwsh packaging/msix/build-msix.ps1
 
 ### 在本機測試套件
 
-未簽章的套件不能直接安裝。要測試的話，用 `packaging/msix/smoke-test.ps1`：它會把套件解開，以開發人員模式註冊並啟動一次，結束後移除。
+未簽章的套件不能直接安裝。要測試的話，用 `packaging/msix/smoke-test.ps1`：它會把套件解開，以開發人員模式註冊並啟動一次，再以一個 `.tndb` 檔案啟動一次，確認檔案路徑有交給程式，結束後移除。
 
 ```powershell
 # 以系統管理員身分執行

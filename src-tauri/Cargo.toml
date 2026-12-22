@@ -43,6 +43,7 @@ hkdf = "0.13"
 pbkdf2 = "0.13"
 getrandom = "0.4"
 zeroize = "1"
+tauri-plugin-single-instance = "~2.5"
 
 
 [lints.clippy]

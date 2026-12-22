@@ -55,6 +55,24 @@
       "icons/icon.ico"
     ],
     "externalBin": [],
+    "fileAssociations": [
+      {
+        "ext": [
+          "tndb"
+        ],
+        "name": "TheraNotes.Database",
+        "description": "TheraNotes 資料庫",
+        "role": "Editor",
+        "rank": "Owner",
+        "mimeType": "application/vnd.theranotes.database",
+        "exportedType": {
+          "identifier": "com.orilee.theranotes.tndb",
+          "conformsTo": [
+            "public.data"
+          ]
+        }
+      }
+    ],
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"

@@ -3,8 +3,10 @@
   首次設定、以還原碼重設、修改密碼、重新產生還原碼都用這一塊。
 -->
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
+  import { holdScreen } from './authFlow.svelte.ts';
   import Notice from './Notice.svelte';
   import {
     copyRecoveryCode,
@@ -20,6 +22,8 @@
   };
 
   let { info, saved = $bindable(false) }: Props = $props();
+
+  onMount(holdScreen);
 
   let status = $state<{ text: string; failed: boolean } | null>(null);
   let working = $state(false);

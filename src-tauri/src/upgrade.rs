@@ -30,6 +30,9 @@ pub fn pending_upgrade(conn: &Connection) -> Result<Option<u32>, MigrationError>
     Ok((has_data > 0).then_some(version))
 }
 
+/// 升級前的備份，檔名裡都有這一段（後面接版本號）
+pub const BACKUP_MARK: &str = ".before-upgrade-v";
+
 /// 升級前備份的路徑：與資料庫同資料夾，`TheraNotes.before-upgrade-v8.tndb` 這樣的檔名。
 pub fn backup_path(db: &Path, from_version: u32) -> PathBuf {
     let stem = db.file_stem().unwrap_or_default().to_string_lossy();
@@ -37,7 +40,7 @@ pub fn backup_path(db: &Path, from_version: u32) -> PathBuf {
         .extension()
         .map(|e| e.to_string_lossy().into_owned())
         .unwrap_or_else(|| "tndb".to_string());
-    db.with_file_name(format!("{stem}.before-upgrade-v{from_version}.{extension}"))
+    db.with_file_name(format!("{stem}{BACKUP_MARK}{from_version}.{extension}"))
 }
 
 /// 升級沒有完成的原因。任何一種情況下，資料庫的內容都與升級前相同。

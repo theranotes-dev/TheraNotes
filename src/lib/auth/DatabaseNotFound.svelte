@@ -1,17 +1,23 @@
 <!-- 找不到資料庫（畫布 A23）。 -->
 <script lang="ts">
+  import { formatDateTime } from '#lib/i18n/format.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
+  import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
   import AuthLayout from './AuthLayout.svelte';
 
   type Props = {
     path: string;
+    /** 預設的資料夾裡另有資料庫（畫布沒有這一塊） */
+    fallback?: { path: string; modified: string | null } | null;
+    onusefallback?: () => void;
+    error?: string;
     onretry: () => void;
     onchoose: () => void;
     onrestore: () => void;
   };
 
-  let { path, onretry, onchoose, onrestore }: Props = $props();
+  let { path, fallback, onusefallback, error = '', onretry, onchoose, onrestore }: Props = $props();
 </script>
 
 <AuthLayout>
@@ -31,6 +37,22 @@
     <Button onclick={onchoose}>{t('auth.chooseLocation')}</Button>
     <Button onclick={onrestore}>{t('notFound.restore')}</Button>
   </div>
+  {#if fallback}
+    <div class="original">
+      <span>{t('notFound.fallback')}</span>
+      <span class="auth-mono path">{fallback.path}</span>
+      {#if fallback.modified}
+        <span class="auth-cap">
+          {t('notFound.fallback.modified', { time: formatDateTime(fallback.modified) })}
+        </span>
+      {/if}
+      <span class="auth-cap">{t('notFound.fallback.help')}</span>
+      {#if error}
+        <Alert tone="danger" title={t('openFile.failed')}>{error}</Alert>
+      {/if}
+      <Button class="use" onclick={onusefallback}>{t('openFile.ask.submit')}</Button>
+    </div>
+  {/if}
   <p class="auth-cap note">{t('notFound.note')}</p>
 </AuthLayout>
 
@@ -54,6 +76,10 @@
     padding: 10px 14px;
     border-radius: var(--radius-md);
     background: var(--bg-subtle);
+  }
+  .original :global(.tn-btn.use) {
+    margin-top: 6px;
+    justify-content: center;
   }
   .path {
     color: var(--ink);
