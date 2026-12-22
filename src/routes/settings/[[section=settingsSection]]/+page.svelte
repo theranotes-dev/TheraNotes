@@ -1,6 +1,6 @@
 <!--
   設定（畫布 A15）：左邊是分類，右邊是該分類的內容。
-  「一般」「外觀與語言」「側欄」已換成新的畫面；表單欄位、備份與加密仍沿用 1.x，隨後換新（#75）。
+  備份與加密仍沿用 1.x，隨後換新（#75）；其他分類已是新的畫面。
 -->
 <script lang="ts">
   import { page } from '$app/state';
@@ -10,7 +10,7 @@
   import GeneralSettings from '#lib/settings/GeneralSettings.svelte';
   import AppearanceSettings from '#lib/settings/AppearanceSettings.svelte';
   import SidebarSettings from '#lib/settings/SidebarSettings.svelte';
-  import FormSettings from '#lib/components/settings/FormSettings.svelte';
+  import FormFieldSettings from '#lib/settings/FormFieldSettings.svelte';
   import BackupSettings from '#lib/components/settings/BackupSettings.svelte';
   import PasswordSection from '#lib/components/settings/PasswordSection.svelte';
 
@@ -55,7 +55,7 @@
       {:else if section === 'sidebar'}
         <SidebarSettings />
       {:else if section === 'form'}
-        <FormSettings />
+        <FormFieldSettings />
       {:else}
         <BackupSettings />
         <PasswordSection />
