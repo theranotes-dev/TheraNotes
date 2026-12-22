@@ -13,7 +13,7 @@ use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use theranotes_lib::migrations::{run_migrations, CURRENT_SCHEMA_VERSION};
 use theranotes_lib::tndb::convert::{
-    db_to_tndb, has_tndb_extension, is_tndb_file, locate, open_file, tndb_to_db, upgrade_legacy,
+    convert_legacy, db_to_tndb, has_tndb_extension, is_tndb_file, locate, open_file, tndb_to_db,
     UpgradeError, FILE_NAME, LEGACY_FILE_NAME,
 };
 use theranotes_lib::tndb::header::{Header, HEADER_SIZE};
@@ -170,6 +170,13 @@ fn names_in(dir: &Path) -> Vec<String> {
 
 // ---------- 升級與轉回 ----------
 
+/// 轉換成同資料夾、同檔名的 .tndb
+fn convert(db: &Path, password: &str) -> Result<PathBuf, UpgradeError> {
+    let tndb = db.with_extension("tndb");
+    convert_legacy(db, &tndb, password)?;
+    Ok(tndb)
+}
+
 #[test]
 fn legacy_db_upgrades_with_identical_data_and_converts_back_byte_for_byte() {
     let dir = tempfile::tempdir().unwrap();
@@ -179,7 +186,7 @@ fn legacy_db_upgrades_with_identical_data_and_converts_back_byte_for_byte() {
     let db_hash = file_hash(&db);
     let db_len = std::fs::metadata(&db).unwrap().len();
 
-    let tndb_path = upgrade_legacy(&db, &pw).unwrap();
+    let tndb_path = convert(&db, &pw).unwrap();
     assert_eq!(tndb_path, dir.path().join(FILE_NAME));
     assert_eq!(file_hash(&db), db_hash, "原本的 .db 不得被改動");
     assert_eq!(
@@ -219,7 +226,7 @@ fn real_v1_fixture_upgrades_with_identical_data() {
     drop(conn);
     assert!(before.1 > 0, "測試資料庫應該有資料");
 
-    let tndb_path = upgrade_legacy(&db, &pw).unwrap();
+    let tndb_path = convert(&db, &pw).unwrap();
     assert_eq!(file_hash(&db), db_hash);
     let conn = tndb::open(&tndb_path, &pw).unwrap();
     assert_healthy(&conn);
@@ -237,7 +244,7 @@ fn export_after_writing_opens_with_the_old_reader() {
     let db = dir.path().join(LEGACY_FILE_NAME);
     let pw = new_password();
     make_legacy_db(&db, &pw);
-    let tndb_path = upgrade_legacy(&db, &pw).unwrap();
+    let tndb_path = convert(&db, &pw).unwrap();
 
     // 在 .tndb 上新增、修改、刪除，並在檔頭放資料
     let conn = open_file(&tndb_path).unwrap();
@@ -285,36 +292,13 @@ fn wrong_password_stops_before_converting() {
     make_legacy_db(&db, &pw);
     let db_hash = file_hash(&db);
 
-    let error = upgrade_legacy(&db, &new_password()).unwrap_err();
+    let error = convert(&db, &new_password()).unwrap_err();
     assert!(
         matches!(error, UpgradeError::WrongPasswordOrCorrupt),
         "{error:?}"
     );
     assert_eq!(names_in(dir.path()), [LEGACY_FILE_NAME]);
     assert_eq!(file_hash(&db), db_hash);
-}
-
-#[test]
-fn an_existing_tndb_is_kept_and_not_overwritten() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join(LEGACY_FILE_NAME);
-    let pw = new_password();
-    make_legacy_db(&db, &pw);
-    let tndb_path = upgrade_legacy(&db, &pw).unwrap();
-
-    let conn = tndb::open(&tndb_path, &pw).unwrap();
-    conn.execute(
-        "INSERT INTO cases(client_id, name) VALUES('KEEP', '升級後新增')",
-        [],
-    )
-    .unwrap();
-    drop(conn);
-    let upgraded_hash = file_hash(&tndb_path);
-
-    // 舊檔還在；再次升級不可以拿舊檔蓋掉已經在用的新檔
-    assert_eq!(upgrade_legacy(&db, &pw).unwrap(), tndb_path);
-    assert_eq!(file_hash(&tndb_path), upgraded_hash);
-    assert_eq!(locate(dir.path()), tndb_path);
 }
 
 #[test]

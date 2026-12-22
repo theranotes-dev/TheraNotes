@@ -1116,6 +1116,23 @@ pub const KEEP_LEGACY_ORIGINALS_KEY: &str = "legacy_attachments.keep_originals";
 /// 預設關閉：移入後，程式與留在磁碟上的原檔就不再有關聯，只刪除資料庫裡的附件
 const SYNC_LEGACY_DELETION_KEY: &str = "legacy_attachments.sync_deletion";
 
+/// 上次告訴使用者「有幾個檔案沒有移入」時的數量
+const UNMOVED_REPORTED_KEY: &str = "legacy_attachments.unmoved_reported";
+
+/// 記下沒有移入的檔案數，回傳是否要告訴使用者。
+///
+/// 沒有移入的檔案每次登入都會再試一次（例如使用者把附件資料夾補回來了），
+/// 數量沒有變多時就不必每次登入都說。
+pub fn note_unmoved(conn: &Connection, count: usize) -> Result<bool> {
+    let reported = meta_get(conn, UNMOVED_REPORTED_KEY)?
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(0);
+    if count != reported {
+        meta_set(conn, UNMOVED_REPORTED_KEY, &count.to_string())?;
+    }
+    Ok(count > reported)
+}
+
 pub fn deletes_originals(conn: &Connection) -> Result<bool> {
     Ok(meta_get(conn, SYNC_LEGACY_DELETION_KEY)?.as_deref() == Some("1"))
 }

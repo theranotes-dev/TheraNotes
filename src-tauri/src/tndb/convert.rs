@@ -83,7 +83,7 @@ fn pending_writes(path: &Path) -> Vec<&'static str> {
 
 /// 來源旁邊若留有未完成寫入的日誌檔，直接複製會得到不一致的資料庫，所以拒絕。
 /// 以密碼正常開啟一次（SQLite 會自動回復）之後日誌檔就會消失。
-fn ensure_no_pending_writes(path: &Path) -> io::Result<()> {
+pub(crate) fn ensure_no_pending_writes(path: &Path) -> io::Result<()> {
     match pending_writes(path).first() {
         Some(suffix) => Err(io::Error::other(format!(
             "{} 有尚未完成的寫入（{}），請先正常開啟一次資料庫",
@@ -126,7 +126,7 @@ fn same_content(
 }
 
 /// 改名後把資料夾也落盤，改名本身才不會在斷電時遺失。Windows 上沒有對應做法。
-fn sync_parent_dir(path: &Path) {
+pub(crate) fn sync_parent_dir(path: &Path) {
     #[cfg(unix)]
     if let Some(dir) = path.parent() {
         if let Ok(d) = File::open(dir) {
@@ -376,6 +376,17 @@ impl fmt::Display for UpgradeError {
 
 impl std::error::Error for UpgradeError {}
 
+impl UpgradeError {
+    /// 系統回報的原因，不含畫面上已有的說明
+    pub fn detail(&self) -> Option<String> {
+        match self {
+            Self::WrongPasswordOrCorrupt => None,
+            Self::Database(e) | Self::Verify(e) => Some(e.to_string()),
+            Self::Io(e) => Some(e.to_string()),
+        }
+    }
+}
+
 fn is_not_a_database(e: &rusqlite::Error) -> bool {
     matches!(
         e,
@@ -417,26 +428,21 @@ pub fn copy_with_pending_writes(src: &Path, dst: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// 把 v1.6.x 的 `.db` 升級成同資料夾、同檔名的 `.tndb`，回傳新檔的路徑。
+/// 把 v1.6.x 的 `.db` 轉換成 `tndb`，資料庫的結構不變。升級結構見 `upgrade::upgrade_legacy`。
 ///
 /// 1. 先以密碼開啟舊檔：確認密碼正確，也讓 SQLite 回復上次沒寫完的交易。
 /// 2. 加上檔頭轉成 `.tndb`（寫暫存檔、比對、改名）。
 /// 3. 以同一組密碼開啟新檔確認可用；不行就移除新檔。
 ///
-/// 原本的 `.db` 會原封不動留在原處。旁邊已經有 `.tndb` 時視為升級過，直接回傳它。
-pub fn upgrade_legacy(db: &Path, password: &str) -> Result<PathBuf, UpgradeError> {
-    let tndb = db.with_extension("tndb");
-    if tndb.exists() {
-        return Ok(tndb);
-    }
-
+/// 原本的 `.db` 會原封不動留在原處。
+pub fn convert_legacy(db: &Path, tndb: &Path, password: &str) -> Result<(), UpgradeError> {
     check_legacy_password(db, password)?;
 
-    db_to_tndb(db, &tndb).map_err(UpgradeError::Io)?;
+    db_to_tndb(db, tndb).map_err(UpgradeError::Io)?;
 
-    if let Err(e) = super::open(&tndb, password) {
-        let _ = fs::remove_file(&tndb);
+    if let Err(e) = super::open_existing(tndb, password) {
+        let _ = fs::remove_file(tndb);
         return Err(UpgradeError::Verify(e));
     }
-    Ok(tndb)
+    Ok(())
 }

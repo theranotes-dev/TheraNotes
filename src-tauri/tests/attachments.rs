@@ -1003,3 +1003,14 @@ fn large_attachments_survive_writing_reading_and_a_password_change() {
     )
     .unwrap();
 }
+
+#[test]
+fn unmoved_files_are_reported_once_until_there_are_more() {
+    let conn = database();
+    assert!(!attachments::note_unmoved(&conn, 0).unwrap());
+    assert!(attachments::note_unmoved(&conn, 2).unwrap());
+    assert!(!attachments::note_unmoved(&conn, 2).unwrap());
+    // 補回一個後不必再說；之後又少一個時再說一次
+    assert!(!attachments::note_unmoved(&conn, 1).unwrap());
+    assert!(attachments::note_unmoved(&conn, 2).unwrap());
+}

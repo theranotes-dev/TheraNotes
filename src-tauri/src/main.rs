@@ -490,14 +490,53 @@ fn spawn_background_reclaim(app_handle: AppHandle) {
 // --- Tauri Commands ---
 
 /// 密碼不正確時回傳給前端的代碼，畫面上的文字由前端依語言顯示。
-const WRONG_PASSWORD: &str = "WRONG_PASSWORD";
+const WRONG_PASSWORD: &str = theranotes_lib::upgrade::WRONG_PASSWORD;
 /// 還原碼不正確時回傳給前端的代碼。
 const RECOVERY_CODE_INCORRECT: &str = "RECOVERY_CODE_INCORRECT";
 
-fn legacy_error(e: dbfile::UpgradeError) -> String {
-    match e {
-        dbfile::UpgradeError::WrongPasswordOrCorrupt => WRONG_PASSWORD.to_string(),
-        other => other.to_string(),
+/// 資料庫需要升級，但還沒有經過使用者確認。
+const UPGRADE_CONFIRMATION_REQUIRED: &str = "UPGRADE_CONFIRMATION_REQUIRED";
+/// 找不到資料庫檔案。
+const DB_FILE_NOT_FOUND: &str = "DB_FILE_NOT_FOUND";
+/// 其他無法開啟資料庫的原因，說明在 detail。
+const UNLOCK_FAILED: &str = "UNLOCK_FAILED";
+
+/// 無法解鎖資料庫。畫面上的文字由前端依代碼與語言顯示。
+#[derive(Debug, Serialize)]
+struct UnlockFailure {
+    code: &'static str,
+    /// 升級沒有完成時，升級前的資料保留在哪裡（原本的 .db 或升級前的備份）
+    kept: Option<String>,
+    /// 系統回報的原因
+    detail: Option<String>,
+}
+
+impl UnlockFailure {
+    fn new(code: &'static str) -> Self {
+        Self {
+            code,
+            kept: None,
+            detail: None,
+        }
+    }
+
+    fn other(error: impl std::fmt::Display) -> Self {
+        Self {
+            detail: Some(error.to_string()),
+            ..Self::new(UNLOCK_FAILED)
+        }
+    }
+}
+
+impl From<theranotes_lib::upgrade::UpgradeFailure> for UnlockFailure {
+    fn from(failure: theranotes_lib::upgrade::UpgradeFailure) -> Self {
+        Self {
+            code: failure.code(),
+            kept: failure
+                .kept()
+                .map(|path| path.to_string_lossy().to_string()),
+            detail: failure.detail(),
+        }
     }
 }
 
@@ -535,7 +574,10 @@ fn database_location(db_path: State<DbPath>) -> DatabaseLocation {
     }
 }
 
-#[tauri::command]
+/// 以密碼開啟（或建立）資料庫，需要時升級到最新的結構。
+///
+/// 升級大的資料庫需要一段時間，所以不在主執行緒上執行，畫面才能顯示進行中。
+#[tauri::command(async)]
 fn unlock_database(
     password: String,
     app_handle: AppHandle,
@@ -543,11 +585,12 @@ fn unlock_database(
     db_conn: State<DbConnection>,
     create_if_not_exists: Option<bool>,
     confirm_upgrade: Option<bool>,
-) -> Result<(), String> {
+) -> Result<(), UnlockFailure> {
     // 升級既有資料庫前需要使用者確認（升級後無法再以舊版開啟）。尚未確認時回傳
     // UPGRADE_CONFIRMATION_REQUIRED，由介面詢問後帶 confirm_upgrade 再呼叫一次。
     let upgrade_confirmed = confirm_upgrade.unwrap_or(false);
-    let mut converted_from_legacy = false;
+    // 開啟與升級的期間不能同時還原、搬移或再登入一次
+    let _work = begin_whole_file_work();
     // 密碼用畢後從記憶體清除
     let password = Zeroizing::new(password);
     let mut current_path = db_path.0.lock().unwrap().clone();
@@ -555,15 +598,19 @@ fn unlock_database(
     // v1.6.x 的 .db：先升級成 .tndb（原檔保留不動），之後都使用 .tndb
     if !dbfile::has_tndb_extension(&current_path) {
         if current_path.exists() {
-            let already_converted = current_path.with_extension("tndb").exists();
+            let original = current_path.clone();
+            let already_converted = original.with_extension("tndb").exists();
             if !already_converted && !upgrade_confirmed {
                 // 先確認密碼正確，才詢問是否升級
-                dbfile::check_legacy_password(&current_path, &password).map_err(legacy_error)?;
-                return Err("UPGRADE_CONFIRMATION_REQUIRED".to_string());
+                dbfile::check_legacy_password(&original, &password).map_err(|e| match e {
+                    dbfile::UpgradeError::WrongPasswordOrCorrupt => {
+                        UnlockFailure::new(WRONG_PASSWORD)
+                    }
+                    other => UnlockFailure::other(other),
+                })?;
+                return Err(UnlockFailure::new(UPGRADE_CONFIRMATION_REQUIRED));
             }
-            current_path =
-                dbfile::upgrade_legacy(&current_path, &password).map_err(legacy_error)?;
-            converted_from_legacy = !already_converted;
+            current_path = theranotes_lib::upgrade::upgrade_legacy(&original, &password, None)?;
             println!("已將舊版資料庫升級為: {}", current_path.display());
         } else {
             current_path = current_path.with_extension("tndb");
@@ -577,16 +624,16 @@ fn unlock_database(
 
     // 如果檔案不存在且不允許創建,返回錯誤
     if !db_exists && !should_create {
-        return Err("DB_FILE_NOT_FOUND".to_string());
+        return Err(UnlockFailure::new(DB_FILE_NOT_FOUND));
     }
 
-    let conn = dbfile::open_file(&current_path).map_err(|e| e.to_string())?;
+    let conn = dbfile::open_file(&current_path).map_err(UnlockFailure::other)?;
     conn.pragma_update(None, "key", password.as_str())
-        .map_err(|e| e.to_string())?;
+        .map_err(UnlockFailure::other)?;
     if !db_exists {
         // 新資料庫：漸進式回收必須在建立第一張資料表之前設定
         theranotes_lib::tndb::maintenance::prepare_new_database(&conn)
-            .map_err(|e| e.to_string())?;
+            .map_err(UnlockFailure::other)?;
     }
 
     // 如果是新創建的資料庫,需要驗證密碼是否設定成功
@@ -596,19 +643,20 @@ fn unlock_database(
                 || e.to_string().contains("file is not a database")
             {
                 if db_exists {
-                    WRONG_PASSWORD.to_string()
+                    UnlockFailure::new(WRONG_PASSWORD)
                 } else {
-                    "密碼設定失敗".to_string()
+                    UnlockFailure::other("密碼設定失敗")
                 }
             } else {
-                e.to_string()
+                UnlockFailure::other(e)
             }
         })?;
 
     if db_exists && !upgrade_confirmed {
-        let pending = theranotes_lib::upgrade::pending_upgrade(&conn).map_err(|e| e.to_string())?;
+        let pending =
+            theranotes_lib::upgrade::pending_upgrade(&conn).map_err(UnlockFailure::other)?;
         if pending.is_some() {
-            return Err("UPGRADE_CONFIRMATION_REQUIRED".to_string());
+            return Err(UnlockFailure::new(UPGRADE_CONFIRMATION_REQUIRED));
         }
     }
 
@@ -626,15 +674,17 @@ fn unlock_database(
     }
 
     // 執行資料庫遷移 (自動升級到最新版本)
-    // 升級前先留一份備份；剛由 .db 轉換出來的檔案不必（原本的 .db 就是備份）。
-    // 任何一步失敗都整體退回，資料庫維持升級前的樣子。
-    let backup = theranotes_lib::upgrade::migrate_with_backup(
-        &conn,
-        &current_path,
-        !converted_from_legacy,
-        None,
-    )
-    .map_err(|e| e.to_string())?;
+    // 升級前先留一份備份。任何一步失敗都整體退回，資料庫維持升級前的樣子。
+    // （剛由 .db 升級的檔案已經是最新的結構，原本的 .db 就是備份。）
+    let backup = theranotes_lib::upgrade::migrate_with_backup(&conn, &current_path, true, None)
+        .map_err(|failure| {
+            if db_exists {
+                failure.into()
+            } else {
+                // 建立新資料庫，沒有要升級的資料
+                UnlockFailure::other(failure.detail().unwrap_or_else(|| failure.to_string()))
+            }
+        })?;
     if let Some(path) = backup {
         println!("升級前的備份: {}", path.display());
     }
@@ -1953,6 +2003,9 @@ fn set_existing_db_path(
     if !dbfile::has_tndb_extension(&db_file_buf) && !is_legacy_db {
         return Err("請選擇 .tndb 或 .db 檔案".to_string());
     }
+    if theranotes_lib::upgrade::is_staging_file(&db_file_buf) {
+        return Err("此檔案是未完成升級的暫存檔，請改選原本的資料庫".to_string());
+    }
 
     // 取得檔案所在的資料夾路徑
     let parent_dir = db_file_buf.parent().ok_or("無法取得檔案所在資料夾")?;
@@ -3002,10 +3055,14 @@ struct LegacyAttachmentReport {
     imported: usize,
     missing: usize,
     failed: usize,
-    /// 已移入、原檔仍在磁碟上的數量
+    /// 已移入、原檔仍在磁碟上的數量（使用者已選擇保留時不計算，為 0）
     originals: usize,
     /// 是否要詢問使用者刪除原檔
     ask_to_delete: bool,
+    /// 有檔案沒有移入，且這個數量還沒有告訴過使用者
+    report_unmoved: bool,
+    /// 舊版附件資料夾的位置
+    folder: String,
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -3057,6 +3114,11 @@ fn import_legacy_attachments_now(app_handle: &AppHandle) -> Result<LegacyAttachm
         failed: 0,
         originals: 0,
         ask_to_delete: false,
+        report_unmoved: false,
+        folder: db_dir
+            .join(attachments::LEGACY_DIR)
+            .to_string_lossy()
+            .to_string(),
     };
     let progress = |done: usize| {
         if total > 0 {
@@ -3086,13 +3148,24 @@ fn import_legacy_attachments_now(app_handle: &AppHandle) -> Result<LegacyAttachm
     }
 
     with_connection(app_handle, |conn| {
-        report.originals = attachments::legacy_originals(conn, &db_dir)
-            .map_err(|e| e.to_string())?
-            .len();
         let keep = attachments::meta_get(conn, attachments::KEEP_LEGACY_ORIGINALS_KEY)
             .map_err(|e| e.to_string())?
             .is_some_and(|value| value == "1");
-        report.ask_to_delete = report.originals > 0 && !keep;
+        // 計算原檔要逐一比對內容。已選擇保留的人不會再被詢問，不必每次登入都讀一遍
+        if !keep {
+            // 比對失敗（例如檔案正被其他程式使用）時不詢問，下次登入再說；其他結果仍要回報
+            report.originals = match attachments::legacy_originals(conn, &db_dir) {
+                Ok(originals) => originals.len(),
+                Err(_) => {
+                    eprintln!("無法比對舊版附件的原檔，下次登入時再詢問");
+                    0
+                }
+            };
+        }
+        report.ask_to_delete = report.originals > 0;
+        // 記不下來時寧可多說一次
+        report.report_unmoved =
+            attachments::note_unmoved(conn, report.missing + report.failed).unwrap_or(true);
         Ok(())
     })?;
     println!(
@@ -3102,8 +3175,9 @@ fn import_legacy_attachments_now(app_handle: &AppHandle) -> Result<LegacyAttachm
     Ok(report)
 }
 
-/// 刪除已移入資料庫的舊版附件原檔，回傳刪除的數量
-#[tauri::command]
+/// 刪除已移入資料庫的舊版附件原檔，回傳刪除的數量。
+/// 要逐一比對檔案內容，附件多時需要一段時間，所以不在主執行緒上執行。
+#[tauri::command(async)]
 fn delete_legacy_attachment_originals(
     app_handle: AppHandle,
     db_conn: State<DbConnection>,
@@ -3124,6 +3198,8 @@ fn delete_legacy_attachment_originals(
 struct LegacyAttachmentFolder {
     path: String,
     count: usize,
+    /// 檔案還在，但沒有移入資料庫的附件數
+    not_moved: usize,
     /// 刪除附件或個案時是否一併刪除原檔
     sync_deletion: bool,
 }
@@ -3139,7 +3215,15 @@ fn legacy_attachment_folder(
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
     let originals = attachments::legacy_originals(conn, &db_dir).map_err(|e| e.to_string())?;
+    let not_moved = attachments::pending_legacy(conn)
+        .map_err(|e| e.to_string())?
+        .iter()
+        .filter(|slot| {
+            attachments::resolve_legacy_path(&db_dir, &slot.path).is_some_and(|path| path.is_file())
+        })
+        .count();
     Ok(LegacyAttachmentFolder {
+        not_moved,
         path: db_dir
             .join(attachments::LEGACY_DIR)
             .to_string_lossy()

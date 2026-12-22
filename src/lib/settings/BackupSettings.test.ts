@@ -24,7 +24,7 @@ import BackupSettings from './BackupSettings.svelte';
 
 let stored: Settings;
 let summary: BackupSummary;
-let legacy: { path: string; count: number; syncDeletion: boolean };
+let legacy: { path: string; count: number; notMoved: number; syncDeletion: boolean };
 let fail: Record<string, unknown>;
 
 beforeEach(() => {
@@ -41,7 +41,7 @@ beforeEach(() => {
     last_failure: null
   };
   summary = { count: 7, totalBytes: 612 * 1024 * 1024, folderExists: true };
-  legacy = { path: 'D:\\TheraNotes\\attachments', count: 0, syncDeletion: false };
+  legacy = { path: 'D:\\TheraNotes\\attachments', count: 0, notMoved: 0, syncDeletion: false };
   fail = {};
   openDialog.mockReset();
   saveDialog.mockReset();
@@ -331,6 +331,16 @@ describe('舊版附件資料夾', () => {
       expect(toasts.map((toast) => toast.message)).toEqual(['已清除 38 個舊檔案'])
     );
     await waitFor(() => expect(screen.queryByText('舊版附件資料夾')).not.toBeInTheDocument());
+  });
+
+  it('還有附件沒移入時，不說舊資料夾內的檔案都不再需要', async () => {
+    legacy = { ...legacy, count: 38, notMoved: 1 };
+    await open();
+    // 設定頁的說明與（還沒開啟的）清除視窗各一處
+    expect(
+      await screen.findAllByText('1 個附件未能移入，仍留在舊資料夾，清除時不會刪除。')
+    ).toHaveLength(2);
+    expect(screen.queryByText(/檔案已不再需要/)).not.toBeInTheDocument();
   });
 
   it('「同步刪除舊檔案」預設關閉，存不了時回到原本的設定', async () => {

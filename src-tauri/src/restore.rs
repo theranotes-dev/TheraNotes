@@ -222,7 +222,8 @@ fn move_sidecars_away(target: &Path, moved: &mut Vec<(PathBuf, PathBuf)>) -> io:
     Ok(())
 }
 
-fn replace(staged: &Path, target: &Path) -> io::Result<()> {
+/// 以準備好的檔案取代 `target`
+pub(crate) fn replace(staged: &Path, target: &Path) -> io::Result<()> {
     // Windows 上防毒軟體或索引服務可能短暫佔用檔案，稍等再試
     let mut attempt = 0;
     loop {
