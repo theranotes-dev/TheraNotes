@@ -1,14 +1,13 @@
 <!--
   設定（畫布 A15）：左邊是分類，右邊是該分類的內容。
-  骨架只有 1.x 已有的三類，內容也先沿用 1.x 的畫面；新的設定頁與其他分類在 #75 加入。
+  「一般」已換成新的畫面；表單欄位、備份與加密仍沿用 1.x，其他分類（外觀與語言、側欄）隨後加入（#75）。
 -->
 <script lang="ts">
   import { page } from '$app/state';
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import { resolve } from '$app/paths';
   import { SETTINGS_SECTIONS, type SettingsSection } from '#lib/navigation.ts';
-  import GeneralSettings from '#lib/components/settings/GeneralSettings.svelte';
-  import ScheduleSettings from '#lib/components/settings/ScheduleSettings.svelte';
+  import GeneralSettings from '#lib/settings/GeneralSettings.svelte';
   import FormSettings from '#lib/components/settings/FormSettings.svelte';
   import BackupSettings from '#lib/components/settings/BackupSettings.svelte';
   import PasswordSection from '#lib/components/settings/PasswordSection.svelte';
@@ -46,7 +45,6 @@
     </nav>
     <div class="panel settings-panel settings-panel-{section}">
       {#if section === 'general'}
-        <ScheduleSettings />
         <GeneralSettings />
       {:else if section === 'form'}
         <FormSettings />

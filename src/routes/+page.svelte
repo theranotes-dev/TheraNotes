@@ -9,12 +9,16 @@
   import { t } from '#lib/i18n/index.svelte.ts';
   import { formatDayHeading, formatTime, formatWeekday, toDate } from '#lib/i18n/format.ts';
   import { goToCalendar, openCase, startNewCase, startRecord } from '#lib/navigation.ts';
-  import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
+  import {
+    generalPreferences,
+    loadGeneralPreferences,
+    loadSchedulePreferences,
+    schedulePreferences
+  } from '#lib/preferences.svelte.ts';
   import {
     addDays,
     buildToday,
     excerpt,
-    HIDE_HOURS,
     mondayOf,
     todayRange,
     toLocalStamp,
@@ -55,7 +59,10 @@
 
   async function load() {
     try {
-      const preferences = await loadSchedulePreferences();
+      const [preferences] = await Promise.all([
+        loadSchedulePreferences(),
+        loadGeneralPreferences()
+      ]);
       const range = todayRange(new Date(), preferences.pendingDays);
       const [caseList, appointmentList, todayData] = await Promise.all([
         invoke<Case[]>('list_cases'),
@@ -178,14 +185,16 @@
 
   async function hide(slot: Slot) {
     if (!model) return;
-    const until = new Date(Date.now() + HIDE_HOURS * 3_600_000);
+    // 永久隱藏時不設期限
+    const { hideForever, hideHours } = generalPreferences;
+    const until = hideForever ? null : new Date(Date.now() + hideHours * 3_600_000);
     try {
       await invoke('dismiss_pending_record', {
         caseId: slot.caseId,
         sessionDate: model.date,
-        hiddenUntil: toLocalStamp(until)
+        hiddenUntil: until && toLocalStamp(until)
       });
-      showToast(t('today.hidden'));
+      showToast(hideForever ? t('today.hiddenForever') : t('today.hidden', { hours: hideHours }));
       await load();
     } catch (error) {
       console.error('隱藏待補紀錄失敗:', error);
@@ -347,10 +356,12 @@
                     {t('today.slot.viewRecord')}
                   </Button>
                 {:else if slot.state === 'pending' || slot.state === 'hidden'}
-                  {#if slot.state === 'pending'}
+                  {#if slot.state === 'pending' && generalPreferences.showHideButton}
                     <Button
                       variant="ghost"
-                      title={t('today.slot.hide.title')}
+                      title={generalPreferences.hideForever
+                        ? t('today.slot.hide.titleForever')
+                        : t('today.slot.hide.title', { hours: generalPreferences.hideHours })}
                       onclick={() => hide(slot)}
                     >
                       {t('today.slot.hide')}

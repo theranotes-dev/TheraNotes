@@ -1343,6 +1343,27 @@ fn save_schedule_preferences(
     .map_err(|e| e.to_string())
 }
 
+/// 設定頁「一般」：開啟程式後的頁面、待補紀錄的「隱藏」按鈕
+#[tauri::command]
+fn get_general_preferences(
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::preferences::GeneralPreferences, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    Ok(theranotes_lib::preferences::load_general(conn))
+}
+
+/// 儲存後回傳實際存入的值（超出範圍的會收回範圍內）
+#[tauri::command]
+fn save_general_preferences(
+    preferences: theranotes_lib::preferences::GeneralPreferences,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::preferences::GeneralPreferences, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or("資料庫未連接或未解鎖")?;
+    theranotes_lib::preferences::save_general(conn, preferences).map_err(|e| e.to_string())
+}
+
 // --- 預約管理 CRUD Commands ---
 
 #[tauri::command]
@@ -2827,6 +2848,35 @@ fn get_default_db_dirs(app_handle: AppHandle) -> Result<Vec<String>, String> {
     Ok(dirs)
 }
 
+/// 把資料庫旁 system 資料夾裡的設定檔（備份、表單欄位、介面狀態）複製到新位置。
+/// 新位置已經有同名的檔案時保留新位置的。
+fn copy_system_settings(from: &Path, to: &Path) -> std::io::Result<()> {
+    if !from.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_file() && !target.exists() {
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+/// 變更資料庫位置前查看新資料夾：已經有資料庫時回傳該檔案的完整路徑。
+/// 變更後會改用那個資料庫，目前的資料庫不會複製過去。
+#[tauri::command]
+fn database_in_folder(dir: String) -> Option<String> {
+    let dir = PathBuf::from(dir.trim());
+    if dir.as_os_str().is_empty() || !dir.is_dir() {
+        return None;
+    }
+    let path = dbfile::locate(&dir);
+    path.exists().then(|| path.to_string_lossy().to_string())
+}
+
 #[tauri::command]
 fn set_custom_db_dir(
     app_handle: AppHandle,
@@ -2878,6 +2928,11 @@ fn set_custom_db_dir(
                 fs::copy(&old_path, &new_db_path)
                     .map_err(|e| format!("複製資料庫檔案失敗: {}", e))?;
                 println!("已複製資料庫檔案到: {}", new_db_path.display());
+                // 備份、表單欄位等設定放在資料庫旁的 system 資料夾，一起帶過去
+                if let Some(old_dir) = old_path.parent() {
+                    copy_system_settings(&old_dir.join("system"), &new_dir_buf.join("system"))
+                        .map_err(|e| format!("複製設定檔失敗: {}", e))?;
+                }
             }
         } else {
             // 不遷移現有資料庫,只關閉連線
@@ -4047,6 +4102,8 @@ fn main() {
             dismiss_pending_record,
             get_schedule_preferences,
             save_schedule_preferences,
+            get_general_preferences,
+            save_general_preferences,
             add_appointment,
             list_appointments_by_date_range,
             get_case_appointments,
@@ -4062,6 +4119,7 @@ fn main() {
             get_case_count,
             get_current_db_dir,
             get_default_db_dirs,
+            database_in_folder,
             set_custom_db_dir,
             set_existing_db_path,
             reset_to_default_path,

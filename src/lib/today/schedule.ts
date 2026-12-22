@@ -12,8 +12,6 @@ import type { Appointment, Case } from '#lib/types.ts';
 export const DEFAULT_DURATION = 50;
 /** 待補紀錄預設看今天與過去幾天。使用者可以在設定調整 */
 export const DEFAULT_PENDING_DAYS = 14;
-/** 「隱藏」待補紀錄的時間（小時） */
-export const HIDE_HOURS = 12;
 
 const INACTIVE_STATUSES = new Set(['結案', '取消', '轉介']);
 
