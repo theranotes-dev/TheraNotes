@@ -24,7 +24,7 @@ export interface FormSection {
   rows: string[][];
 }
 
-/** 分類的順序照畫布左邊的清單；畫布沒列出的三類接在其他資訊之前 */
+/** 分類的順序照畫布左邊的清單；畫布沒列出的兩類接在其他資訊之前 */
 export const FORM_SECTIONS: FormSection[] = [
   {
     id: 'basic',
@@ -68,7 +68,6 @@ export const FORM_SECTIONS: FormSection[] = [
   },
   { id: 'family', title: 'casePanel.family', rows: [['family_situation'], ['family_genogram']] },
   { id: 'background', title: 'casePanel.background', rows: [['occupation', 'education_level']] },
-  { id: 'service', title: 'casePanel.service', rows: [['service_plan']] },
   {
     id: 'related',
     title: 'casePanel.related',
@@ -77,7 +76,14 @@ export const FORM_SECTIONS: FormSection[] = [
   {
     id: 'other',
     title: 'casePanel.other',
-    rows: [['case_tags'], ['remarks'], ['attachment_1'], ['attachment_2'], ['attachment_3']]
+    rows: [
+      ['case_tags'],
+      ['remarks'],
+      ['service_plan'],
+      ['attachment_1'],
+      ['attachment_2'],
+      ['attachment_3']
+    ]
   }
 ];
 

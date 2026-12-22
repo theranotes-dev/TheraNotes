@@ -311,6 +311,22 @@ impl Default for FieldVisibilitySettings {
     }
 }
 
+impl FieldVisibilitySettings {
+    /// 2.0 把固定時段的兩個設定、附件的三個設定各合成一個（畫布 A18）。
+    /// 1.x 存下的設定只開其中一部分時，視為整組都開，才不會少顯示原本看得到的欄位。
+    fn merged(mut self) -> Self {
+        let schedule = self.show_recurr_day_of_week || self.show_recurr_start_time;
+        self.show_recurr_day_of_week = schedule;
+        self.show_recurr_start_time = schedule;
+        let attachments =
+            self.show_attachment_1 || self.show_attachment_2 || self.show_attachment_3;
+        self.show_attachment_1 = attachments;
+        self.show_attachment_2 = attachments;
+        self.show_attachment_3 = attachments;
+        self
+    }
+}
+
 // --- 輔助函式：設定檔管理 ---
 fn get_settings_path(app_handle: &AppHandle) -> PathBuf {
     let config_dir = app_handle.path().app_config_dir().unwrap();
@@ -403,7 +419,9 @@ fn load_field_visibility_settings(app_handle: &AppHandle) -> FieldVisibilitySett
 
     if field_visibility_path.exists() {
         let content = fs::read_to_string(&field_visibility_path).unwrap_or_default();
-        serde_json::from_str(&content).unwrap_or_default()
+        serde_json::from_str::<FieldVisibilitySettings>(&content)
+            .unwrap_or_default()
+            .merged()
     } else {
         FieldVisibilitySettings::default()
     }
@@ -4603,5 +4621,36 @@ mod docx_export_tests {
             .unwrap_or_else(|_| std::env::temp_dir().join("theranotes-export-test.pdf"));
         generate_pdf_export(Some(&case), None, &sessions, path.to_str().unwrap()).unwrap();
         assert!(std::fs::read(&path).unwrap().starts_with(b"%PDF"));
+    }
+}
+
+#[cfg(test)]
+mod field_visibility_tests {
+    use super::*;
+
+    #[test]
+    fn default_settings_do_not_change_when_merged() {
+        let defaults = FieldVisibilitySettings::default();
+        assert_eq!(
+            serde_json::to_value(defaults.clone()).unwrap(),
+            serde_json::to_value(defaults.merged()).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_partly_enabled_group_counts_as_enabled() {
+        let old = FieldVisibilitySettings {
+            show_recurr_day_of_week: true,
+            show_recurr_start_time: false,
+            show_attachment_1: false,
+            show_attachment_2: true,
+            show_attachment_3: false,
+            show_phone: false,
+            ..FieldVisibilitySettings::default()
+        };
+        let merged = old.merged();
+        assert!(merged.show_recurr_day_of_week && merged.show_recurr_start_time);
+        assert!(merged.show_attachment_1 && merged.show_attachment_2 && merged.show_attachment_3);
+        assert!(!merged.show_phone);
     }
 }

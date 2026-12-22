@@ -46,8 +46,7 @@ export const BASIC_PANELS: Panel[] = [
     }
   },
   { id: 'background', fields: ['occupation', 'education_level'] },
-  { id: 'service', fields: ['service_plan'] },
-  { id: 'other', fields: ['case_tags', 'remarks'] }
+  { id: 'other', fields: ['case_tags', 'remarks', 'service_plan'] }
 ];
 
 /** 臨床資訊分頁：左邊較寬的一欄與右邊一欄（畫布 A11） */
