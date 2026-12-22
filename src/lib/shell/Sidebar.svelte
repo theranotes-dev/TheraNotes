@@ -1,5 +1,5 @@
 <!--
-  側欄（畫布 A0）。釘選、自訂群組、最近開啟（#67）與語言切換、鎖定按鈕之後再加。
+  側欄（畫布 A0、A1）。釘選、自訂群組與最近開啟在 SidebarGroups；語言切換與鎖定按鈕之後再加。
   個案旁的數字是全部個案的數量。
 -->
 <script lang="ts">
@@ -7,6 +7,7 @@
   import { resolve } from '$app/paths';
   import { activeNavItem, type NavItem } from '#lib/navigation.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
+  import SidebarGroups from './SidebarGroups.svelte';
 
   type Props = {
     caseCount?: number | null;
@@ -45,6 +46,8 @@
       <path d="M3.5 10h17M8 3v4M16 3v4" />
     </svg>{t('nav.calendar')}
   </a>
+
+  <SidebarGroups canAddGroup={(caseCount ?? 0) > 0} />
 
   <div class="tn-group">{t('nav.system')}</div>
   <a

@@ -61,7 +61,7 @@ beforeEach(() => {
       case 'today_data':
         return { sessions: [], counts_before_today: [], dismissals: [] };
       case 'get_schedule_preferences':
-        return { pending_days: 14, session_minutes: 50 };
+        return { pendingDays: 14, sessionMinutes: 50 };
       default:
         return null;
     }
@@ -122,6 +122,27 @@ describe('ClientList', () => {
     expect(screen.getByText('搜尋全部個案')).toBeTruthy();
     await fireEvent.keyDown(search, { key: 'Enter' });
     expect(goto).toHaveBeenCalledWith(expect.stringMatching(/cases\/4$/));
+  });
+
+  it('搜尋框有焦點時列出常用標籤，點選後搜尋該標籤', async () => {
+    cases[0].case_tags = '#睡眠 #家庭';
+    cases[1].case_tags = '#睡眠';
+    render(ClientList);
+    await ready();
+    expect(screen.queryByRole('group', { name: '常用標籤' })).toBeNull();
+    const search = screen.getByRole('searchbox', { name: '搜尋個案' });
+    await fireEvent.focusIn(search);
+    const row = screen.getByRole('group', { name: '常用標籤' });
+    expect(
+      within(row)
+        .getAllByRole('button')
+        .map((button) => button.textContent)
+    ).toEqual(['#睡眠', '#家庭']);
+    await fireEvent.click(within(row).getByRole('button', { name: '#家庭' }));
+    expect(search).toHaveValue('#家庭');
+    expect(names()).toEqual(['測試甲']);
+    await fireEvent.focusOut(search, { relatedTarget: document.body });
+    expect(screen.queryByRole('group', { name: '常用標籤' })).toBeNull();
   });
 
   it('找不到時顯示說明', async () => {
