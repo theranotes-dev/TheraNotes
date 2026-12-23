@@ -128,7 +128,8 @@
   }
   section {
     break-inside: avoid;
-    margin-bottom: 16px;
+    /* 不用 margin：WebKit 會把它留到下一欄的開頭，兩欄標題就不齊 */
+    padding-bottom: 16px;
   }
   h4 {
     margin: 0 0 4px;

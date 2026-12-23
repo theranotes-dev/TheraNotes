@@ -914,9 +914,10 @@
     {#if blockState(block) && span === block}
       {span.time} {blockState(block)}
     {:else}
-      {span.time}{#if !isShort(span)}<span class="until">
-          – {endTime(span.time, span.duration)}
-        </span>{/if}
+      {span.time}
+      {#if !isShort(span)}
+        <span class="until">– {endTime(span.time, span.duration)}</span>
+      {/if}
     {/if}
   </span>
 {/snippet}

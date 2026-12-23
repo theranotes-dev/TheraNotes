@@ -460,6 +460,10 @@
     overflow-y: auto;
     gap: 2px;
   }
+  /* 清單會捲動，框線畫在外側時左右會被裁掉 */
+  .item:focus-visible {
+    outline-offset: -2px;
+  }
   .item.dragged {
     opacity: 0.45;
   }

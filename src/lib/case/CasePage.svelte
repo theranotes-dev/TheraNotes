@@ -48,7 +48,6 @@
     CASE_TABS,
     CLINICAL_MAIN,
     CLINICAL_SIDE,
-    fieldLabel,
     hasValue,
     isVisible,
     newestFirst,
