@@ -479,6 +479,8 @@ struct DatabaseLocation {
     path: String,
     /// 檔案是否存在（找不到時畫面改為引導重新指定位置）
     exists: bool,
+    /// 檔案在，但裡面沒有資料庫（例如同步沒有完成），無法登入
+    empty: bool,
     /// 檔案內是否有還原資料，也就是能不能用還原碼重設密碼
     recovery_available: bool,
     /// 檔案不在時，預設的資料夾裡若另有資料庫就告訴使用者。1.x 在所選的資料夾不見之後
@@ -495,7 +497,7 @@ struct FallbackDatabase {
 
 fn fallback_database(app_handle: &AppHandle, current: &Path) -> Option<FallbackDatabase> {
     let path = dbfile::locate(&app_handle.path().app_data_dir().ok()?);
-    if path == current || !path.exists() {
+    if path == current || !path.exists() || is_empty_database(&path) {
         return None;
     }
     let modified = fs::metadata(&path).and_then(|m| m.modified()).ok();
@@ -527,16 +529,24 @@ fn refresh_database_path(app_handle: &AppHandle) -> PathBuf {
     saved
 }
 
+/// 檔案裡沒有資料庫。讀不到時當作有內容，由開啟資料庫的步驟回報原因。
+fn is_empty_database(path: &Path) -> bool {
+    dbfile::is_empty_database(path).unwrap_or(false)
+}
+
 /// 目前設定的資料庫位置。不需要登入，也不會開啟資料庫。
 #[tauri::command(async)]
 fn database_location(app_handle: AppHandle) -> DatabaseLocation {
     let path = refresh_database_path(&app_handle);
-    let recovery_available = dbfile::has_tndb_extension(&path)
+    let exists = path.exists();
+    let empty = exists && is_empty_database(&path);
+    let recovery_available = !empty
+        && dbfile::has_tndb_extension(&path)
         && recovery::read_header_file(&path)
             .is_ok_and(|(header, _)| header.slots.iter().any(Option::is_some));
-    let exists = path.exists();
     DatabaseLocation {
         exists,
+        empty,
         fallback: if exists {
             None
         } else {
@@ -567,6 +577,22 @@ fn unlock_database(
     // 密碼用畢後從記憶體清除
     let password = Zeroizing::new(password);
     let mut current_path = db_path.0.lock().unwrap().clone();
+    let should_create = create_if_not_exists.unwrap_or(false);
+
+    // 檔案在但沒有內容：SQLite 會當成新的資料庫，任何密碼都能開啟。使用者沒有要建立新的
+    // 資料庫時不能開啟，否則看起來像是資料全部不見了
+    let settle_empty = |path: &Path| {
+        if !path.exists() || !is_empty_database(path) {
+            return Ok(());
+        }
+        if !should_create {
+            return Err(UnlockFailure::new(dbfile::DATABASE_EMPTY));
+        }
+        dbfile::discard_empty_database(path)
+            .map(|_| ())
+            .map_err(UnlockFailure::other)
+    };
+    settle_empty(&current_path)?;
 
     // v1.6.x 的 .db：先升級成 .tndb（原檔保留不動），之後都使用 .tndb
     if !dbfile::has_tndb_extension(&current_path) {
@@ -588,12 +614,13 @@ fn unlock_database(
         } else {
             current_path = current_path.with_extension("tndb");
         }
+        // .db 旁邊可能已有同名的 .tndb
+        settle_empty(&current_path)?;
         *db_path.0.lock().unwrap() = current_path.clone();
     }
 
     // 檢查資料庫檔案是否存在
     let db_exists = current_path.exists();
-    let should_create = create_if_not_exists.unwrap_or(false);
 
     // 如果檔案不存在且不允許創建,返回錯誤
     if !db_exists && !should_create {
@@ -624,6 +651,11 @@ fn unlock_database(
                 UnlockFailure::other(e)
             }
         })?;
+
+    // 上次建立到一半就中斷的資料庫：SQLite 剛才已退回，裡面沒有任何內容
+    if db_exists && !should_create && dbfile::has_no_content(&conn).map_err(UnlockFailure::other)? {
+        return Err(UnlockFailure::new(dbfile::DATABASE_EMPTY));
+    }
 
     if db_exists && !upgrade_confirmed {
         let pending =
@@ -2752,7 +2784,7 @@ fn restore_database(
     // 2. 從這裡開始不讓其他指令讀寫資料庫，備份目前的資料
     let mut connection = db_conn.0.lock().unwrap();
     let mut safety = None;
-    if current.exists() {
+    if current.exists() && !is_empty_database(&current) {
         match backup_before_restore(&app_handle, &current) {
             Ok(moved) => safety = moved,
             Err(e) => {

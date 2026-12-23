@@ -35,6 +35,7 @@
     type RecoveryCodeInfo
   } from './recoveryCode.ts';
   import {
+    DATABASE_EMPTY,
     DB_NEWER_THAN_APP,
     isUpgradeFailure,
     toUnlockFailure,
@@ -44,6 +45,8 @@
   type DatabaseLocation = {
     path: string;
     exists: boolean;
+    /** 檔案在，但裡面沒有資料庫 */
+    empty?: boolean;
     recoveryAvailable: boolean;
     /** 檔案不在時，預設的資料夾裡另有的資料庫 */
     fallback?: { path: string; modified: string | null } | null;
@@ -122,6 +125,13 @@
     recoveryCode = '';
     await refreshLocation();
     view = location.exists ? 'login' : 'notFound';
+    if (location.exists && location.empty) explainEmpty();
+  }
+
+  /** 檔案沒有內容，輸入密碼也無法登入：先說明，並提供「由備份還原」 */
+  function explainEmpty() {
+    signInFailed = true;
+    problem = () => t('auth.login.empty');
   }
 
   async function openFallback() {
@@ -179,6 +189,8 @@
       } else if (failure.code === WRONG_PASSWORD) {
         signInFailed = true;
         problem = () => t('auth.login.wrongPassword');
+      } else if (failure.code === DATABASE_EMPTY) {
+        explainEmpty();
       } else if (failure.code === DB_NEWER_THAN_APP) {
         signInFailed = true;
         problem = () => t('auth.login.newerThanApp');
@@ -363,7 +375,11 @@
   />
 {/if}
 
-<RestoreDialog bind:open={showRestore} signedIn={false} hasCurrent={location.exists} />
+<RestoreDialog
+  bind:open={showRestore}
+  signedIn={false}
+  hasCurrent={location.exists && !location.empty}
+/>
 
 <style>
   .loading {

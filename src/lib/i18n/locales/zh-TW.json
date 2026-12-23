@@ -93,6 +93,7 @@
   "auth.login.forgot": "忘記密碼",
   "auth.login.wrongPassword": "密碼不正確，請再輸入一次。",
   "auth.login.failed": "無法開啟資料庫：{detail}",
+  "auth.login.empty": "資料庫檔案沒有內容，可能尚未同步完成或已損毀。請待同步完成後再試，或由備份還原。",
   "auth.location": "資料庫位置",
   "auth.location.change": "變更",
   "auth.chooseLocation": "選擇資料庫位置",
