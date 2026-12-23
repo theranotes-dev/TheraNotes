@@ -1140,5 +1140,11 @@
   "calendar.scope.all.weekly": "每週都改至新的時間。",
   "calendar.scope.all.monthly": "每月都改至新的時間。",
   "calendar.scope.apply": "套用",
-  "event.adjusted": "這一次已單獨改至 {slot}。"
+  "event.adjusted": "這一次已單獨改至 {slot}。",
+  "columns.hint": "拖曳調整寬度，點兩下恢復原本的寬度",
+  "columns.sidebar": "調整側欄的寬度",
+  "columns.clientList": "調整個案清單的寬度",
+  "columns.summary": "調整個案摘要的寬度",
+  "columns.reference": "調整參考資料的寬度",
+  "columns.calendarSide": "調整行事曆右欄的寬度"
 }

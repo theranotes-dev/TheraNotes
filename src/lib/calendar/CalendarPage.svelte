@@ -20,6 +20,8 @@
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Loader from '#lib/ui/Loader.svelte';
+  import ColumnResizer from '#lib/ui/ColumnResizer.svelte';
+  import { columnCss } from '#lib/ui/columnWidths.svelte.ts';
   import {
     closeMenu,
     contextMenu,
@@ -1091,7 +1093,12 @@
         </div>
       </div>
 
-      <aside class="cp-col side" aria-label={t('calendar.summary')}>
+      <ColumnResizer column="calendarSide" label={t('columns.calendarSide')} />
+      <aside
+        class="cp-col side"
+        aria-label={t('calendar.summary')}
+        style:--column-width={columnCss('calendarSide')}
+      >
         <section class="cp-pane cp-col pane">
           <h2 class="cp-lbl">{t('calendar.adjustments')}</h2>
           {#each model.adjustments as entry (entry.caseId)}
@@ -1488,7 +1495,7 @@
     cursor: ns-resize !important;
   }
   .side {
-    width: 280px;
+    width: var(--column-width);
     flex: none;
     gap: 12px;
     padding: 0 24px 16px 20px;

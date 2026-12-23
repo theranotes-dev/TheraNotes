@@ -1169,5 +1169,11 @@
   "calendar.scope.all.weekly": "Every week moves to the new time.",
   "calendar.scope.all.monthly": "Every month moves to the new time.",
   "calendar.scope.apply": "Apply",
-  "event.adjusted": "This one was moved separately to {slot}."
+  "event.adjusted": "This one was moved separately to {slot}.",
+  "columns.hint": "Drag to change the width. Double-click to reset.",
+  "columns.sidebar": "Sidebar width",
+  "columns.clientList": "Client list width",
+  "columns.summary": "Client summary width",
+  "columns.reference": "Reference panel width",
+  "columns.calendarSide": "Calendar side panel width"
 }

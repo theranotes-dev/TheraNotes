@@ -9,6 +9,7 @@
   import { t } from '#lib/i18n/index.svelte.ts';
   import { sidebarSettings } from './sidebarData.svelte.ts';
   import LanguageSwitch from '#lib/ui/LanguageSwitch.svelte';
+  import { columnCss } from '#lib/ui/columnWidths.svelte.ts';
   import SidebarGroups from './SidebarGroups.svelte';
 
   type Props = {
@@ -24,7 +25,7 @@
   }
 </script>
 
-<nav class="tn-sidebar side" aria-label={t('nav.main')}>
+<nav class="tn-sidebar side" aria-label={t('nav.main')} style:--column-width={columnCss('sidebar')}>
   <a class="tn-brand" href={resolve('/')}>
     <img src="/logo.png" width="28" height="28" alt="" />TheraNotes
   </a>
@@ -97,6 +98,7 @@
     display: flex;
     flex-direction: column;
     flex: none;
+    width: var(--column-width);
     height: 100%;
     overflow-y: auto;
   }

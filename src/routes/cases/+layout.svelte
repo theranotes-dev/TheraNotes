@@ -9,6 +9,8 @@
   import { t } from '#lib/i18n/index.svelte.ts';
   import { startNewCase } from '#lib/navigation.ts';
   import Button from '#lib/ui/Button.svelte';
+  import ColumnResizer from '#lib/ui/ColumnResizer.svelte';
+  import { columnCss } from '#lib/ui/columnWidths.svelte.ts';
 
   let { children }: { children: Snippet } = $props();
 
@@ -27,9 +29,12 @@
   class:open={onCase}
   role={onIndex ? 'main' : undefined}
 >
-  <div class="list" hidden={!onIndex && !onCase}>
+  <div class="list" hidden={!onIndex && !onCase} style:--column-width={columnCss('clientList')}>
     <ClientList {activeId} onloaded={(count) => (total = count)} />
   </div>
+  {#if onIndex || onCase}
+    <ColumnResizer column="clientList" label={t('columns.clientList')} />
+  {/if}
   <div class="main">
     {#if onIndex}
       {#if total === 0}
@@ -73,7 +78,8 @@
     height: 100%;
   }
   .list {
-    width: 340px;
+    width: var(--column-width);
+    box-sizing: border-box;
     flex: none;
     height: 100%;
     border-right: 1px solid var(--line);

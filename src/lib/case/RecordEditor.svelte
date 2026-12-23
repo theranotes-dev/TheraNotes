@@ -27,6 +27,8 @@
   import Button from '#lib/ui/Button.svelte';
   import DateField from '#lib/ui/DateField.svelte';
   import { firstInvalidDate } from '#lib/ui/dateGrid.ts';
+  import ColumnResizer from '#lib/ui/ColumnResizer.svelte';
+  import { columnCss } from '#lib/ui/columnWidths.svelte.ts';
   import TextField from '#lib/ui/TextField.svelte';
   import Loader from '#lib/ui/Loader.svelte';
   import { isMenuOpen, toggleMenu, type MenuEntry } from '#lib/ui/menu.svelte.ts';
@@ -614,7 +616,12 @@
         {/if}
       </section>
 
-      <aside class="cp-col aside" aria-label={t('record.aside')}>
+      <ColumnResizer column="reference" label={t('columns.reference')} />
+      <aside
+        class="cp-col aside"
+        aria-label={t('record.aside')}
+        style:--column-width={columnCss('reference')}
+      >
         <div class="tn-tabs" role="tablist">
           {#each ASIDE_TABS as id (id)}
             <button
@@ -819,7 +826,8 @@
   @media (min-width: 1180px) {
     .aside {
       flex: none;
-      width: 380px;
+      width: var(--column-width);
+      box-sizing: border-box;
     }
   }
   .aside-panel {

@@ -12,6 +12,8 @@
   import Sidebar from './Sidebar.svelte';
   import { groupPicking, pickGroups } from '#lib/case/caseActions.svelte.ts';
   import GroupPicker from '#lib/case/GroupPicker.svelte';
+  import ColumnResizer from '#lib/ui/ColumnResizer.svelte';
+  import { t } from '#lib/i18n/index.svelte.ts';
   import Toaster from '#lib/ui/Toaster.svelte';
   import DonationReminder from '#lib/about/DonationReminder.svelte';
   import Tour from '#lib/tour/Tour.svelte';
@@ -101,6 +103,7 @@
 
 <div class="shell">
   <Sidebar {caseCount} />
+  <ColumnResizer column="sidebar" label={t('columns.sidebar')} />
   <div class="page">
     {@render children()}
   </div>

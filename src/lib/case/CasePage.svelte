@@ -784,6 +784,7 @@
     flex-wrap: wrap;
     align-items: flex-start;
     gap: 24px;
+    container: records / inline-size;
   }
   .list {
     flex: 999 1 420px;
