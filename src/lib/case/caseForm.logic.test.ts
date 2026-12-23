@@ -34,13 +34,13 @@ function makeCase(overrides: Partial<Case> = {}): Case {
 }
 
 describe('新個案的預設值', () => {
-  it('性別未填、晤談中、危機程度低、未通報，開案日期為今天', () => {
+  it('性別未填、晤談中、危機程度低、通報狀況不適用，開案日期為今天', () => {
     const form = emptyForm('2026-12-21', '115009');
     expect(form.client_id).toBe('115009');
     expect(form.text.gender).toBe('');
     expect(form.text.case_status).toBe('晤談中');
     expect(form.text.risk_level).toBe('低');
-    expect(form.text.report_status).toBe('未通報');
+    expect(form.text.report_status).toBe('不適用');
     expect(form.text.case_open_date).toBe('2026-12-21');
   });
 

@@ -1,6 +1,6 @@
 <!--
   登入前的所有畫面與它們之間的流程：
-  首次設定、登入、找不到資料庫、以還原碼重設密碼、保存還原碼。解鎖成功後把 isAuthenticated 設為 true。
+  首次設定、登入、找不到資料庫、以還原碼重設密碼、保存還原碼、首次設定最後的自動備份。解鎖成功後把 isAuthenticated 設為 true。
 
   還原碼的發放時機：
   - 建立新資料庫後。
@@ -11,6 +11,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { onDestroy, onMount } from 'svelte';
   import { errorText } from '#lib/errors.ts';
+  import type { BackupSettings } from '#lib/settings/backup.ts';
   import RestoreDialog from '#lib/settings/RestoreDialog.svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { withoutClosing } from '#lib/shell/closeGuard.ts';
@@ -24,6 +25,7 @@
   import RecoverCodeStep from './RecoverCodeStep.svelte';
   import RecoverPasswordStep from './RecoverPasswordStep.svelte';
   import SaveRecoveryCode from './SaveRecoveryCode.svelte';
+  import SetupBackup from './SetupBackup.svelte';
   import SetupWizard from './SetupWizard.svelte';
   import UpgradeDialog from './UpgradeDialog.svelte';
   import {
@@ -52,7 +54,14 @@
     fallback?: { path: string; modified: string | null } | null;
   };
   type View =
-    'loading' | 'setup' | 'login' | 'notFound' | 'recoverCode' | 'recoverPassword' | 'saveCode';
+    | 'loading'
+    | 'setup'
+    | 'login'
+    | 'notFound'
+    | 'recoverCode'
+    | 'recoverPassword'
+    | 'saveCode'
+    | 'backup';
 
   let view = $state<View>('loading');
   let location = $state<DatabaseLocation>({ path: '', exists: false, recoveryAvailable: false });
@@ -105,7 +114,7 @@
       busy ||
       showRestore ||
       upgrade !== null ||
-      ['loading', 'recoverPassword', 'saveCode'].includes(view);
+      ['loading', 'recoverPassword', 'saveCode', 'backup'].includes(view);
     authFlow.missing = view === 'notFound';
   });
   onDestroy(() => (authFlow.occupied = authFlow.missing = false));
@@ -150,6 +159,19 @@
 
   function enter() {
     isAuthenticated.set(true);
+  }
+
+  let backupSettings = $state.raw<BackupSettings | null>(null);
+
+  /** 首次設定的最後一步：是否自動備份。讀不到設定時直接進入，之後可在設定頁啟用 */
+  async function offerBackup() {
+    try {
+      backupSettings = await invoke<BackupSettings>('get_backup_settings');
+      view = 'backup';
+    } catch (e) {
+      console.error('讀取備份設定失敗:', e);
+      enter();
+    }
   }
 
   /**
@@ -214,9 +236,11 @@
         info: { code, path: location.path, date: today(), kind: 'created' },
         variant: 'created',
         afterSetup,
-        ondone: enter
+        ondone: afterSetup ? offerBackup : enter
       };
       view = 'saveCode';
+    } else if (afterSetup) {
+      await offerBackup();
     } else {
       enter();
     }
@@ -360,6 +384,8 @@
     afterSetup={codeScreen.afterSetup}
     ondone={codeScreen.ondone}
   />
+{:else if view === 'backup' && backupSettings}
+  <SetupBackup settings={backupSettings} ondone={enter} />
 {/if}
 
 <!-- 對話框移除的當下 upgrade 已是 null，所以用 ?. 讀取 -->

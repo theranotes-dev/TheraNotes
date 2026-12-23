@@ -4,7 +4,7 @@
   篩選與排序的計算在 clientList.ts；下次晤談與待補紀錄沿用今日頁的排程推算。
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { resolve } from '$app/paths';
   import { errorText } from '#lib/errors.ts';
@@ -72,6 +72,7 @@
   let statuses = $state<string[]>([...DEFAULT_STATUSES]);
   let sortBy = $state<SortBy>(readSort());
   let searchInput = $state<HTMLInputElement | null>(null);
+  let itemsEl = $state<HTMLElement | null>(null);
 
   function readSort(): SortBy {
     try {
@@ -147,6 +148,23 @@
   });
 
   let shown = $derived(sortClients(filterClients(cases ?? [], query, statuses), sortBy, next));
+
+  // 由搜尋、側欄或今日頁開啟的個案，狀態可能不在目前的篩選裡：切換到那個狀態，並捲動到看得見的位置。
+  // 每次開啟只做一次，之後使用者改選其他狀態、或變更這位個案的狀態，都不再切換
+  let revealed: number | null = null;
+  $effect(() => {
+    const item = cases?.find((own) => own.id === activeId);
+    if (!item || item.id === revealed) return;
+    revealed = item.id;
+    untrack(() => {
+      if (!searching && statuses.length > 0 && !statuses.includes(item.case_status)) {
+        statuses = [item.case_status];
+      }
+    });
+    void tick().then(() =>
+      itemsEl?.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest' })
+    );
+  });
 
   async function load() {
     try {
@@ -364,7 +382,7 @@
     {#if searching || !compact}<span>{plural('clientList.count', shown.length)}</span>{/if}
   </div>
 
-  <div class="cp-col items">
+  <div class="cp-col items" bind:this={itemsEl}>
     {#if failed}
       <Alert tone="danger" title={t('clientList.loadFailed')}>
         {failed}

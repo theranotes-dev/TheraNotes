@@ -74,6 +74,10 @@
 
   const sections = $derived(visibleSections(visibility));
   const hasPending = $derived(Object.values(pending).some(Boolean));
+  /** 沒有完整的固定時段，也不是時間不固定：不會排進今日與行事曆 */
+  let unscheduled = $derived(
+    !form.is_flexible_time && !(form.recurr_day_of_week && form.text.recurr_start_time)
+  );
   const conflicts = $derived(
     ready ? slotConflicts(form, others, schedulePreferences.sessionMinutes) : []
   );
@@ -495,6 +499,9 @@
                   {/if}
                 {/each}
               </div>
+              {#if row.includes('recurr_day_of_week') && unscheduled}
+                <p class="cp-cap">{t('caseForm.unscheduled')}</p>
+              {/if}
               {#if row.includes('recurr_day_of_week') && form.recurr_day_of_week}
                 <div class="fields">
                   <div class="tn-field fit">

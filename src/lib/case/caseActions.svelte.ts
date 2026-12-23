@@ -1,11 +1,18 @@
 // 對一位個案的操作：變更狀態、釘選、群組、複製個案代號，以及右鍵選單（畫布 A107 至 A109）。
 // 個案清單、側欄、今日頁與個案頁共用，做完後通知各處重新讀取，並提供「復原」。
 import { invoke } from '@tauri-apps/api/core';
+import { tick } from 'svelte';
 
 import { formatYmd } from '#lib/i18n/format.ts';
 import { t } from '#lib/i18n/index.svelte.ts';
 import { exportCase, newRecord, notifyCasesChanged, openCase } from '#lib/navigation.ts';
-import { setCaseGroups, setPinned, sidebar } from '#lib/shell/sidebarData.svelte.ts';
+import { changesOf, type DragSource } from '#lib/shell/caseDrop.ts';
+import {
+  arrangeSidebar,
+  setCaseGroups,
+  setPinned,
+  sidebar
+} from '#lib/shell/sidebarData.svelte.ts';
 import { shortcutText } from '#lib/shortcuts.ts';
 import { toYmd } from '#lib/today/schedule.ts';
 import type { MenuContent, MenuEntry } from '#lib/ui/menu.svelte.ts';
@@ -104,6 +111,37 @@ export async function toggleGroup(caseId: number, groupId: number) {
   }
 }
 
+/** 個案在側欄的哪個區塊：釘選，或群組的編號 */
+export type SidebarBlock = 'pinned' | number;
+
+const casesIn = (block: SidebarBlock) =>
+  block === 'pinned'
+    ? sidebar.pinned
+    : (sidebar.groups.find((group) => group.id === block)?.members ?? []);
+
+/** 在釘選或群組裡上移、下移一位，結果與拖曳相同 */
+export async function moveInSidebar(caseId: number, block: SidebarBlock, step: -1 | 1) {
+  const index = casesIn(block).findIndex((own) => own.id === caseId);
+  if (index < 0) return;
+  const place = block === 'pinned' ? { kind: block } : { kind: 'group' as const, id: block };
+  const source: DragSource = place;
+  const blocks = changesOf(sidebar, caseId, source, { ...place, index: index + step });
+  if (!blocks) return;
+  dismissProblem('sidebarDrag.failed');
+  try {
+    const focused = document.activeElement;
+    showUndoable(t('sidebarDrag.done.reorder'), await arrangeSidebar(blocks));
+    // 項目換位置時會失去焦點：放回去，才能用鍵盤接著再移動一次
+    await tick();
+    if (focused instanceof HTMLElement && focused.isConnected) {
+      if (document.activeElement === document.body) focused.focus({ preventScroll: true });
+    }
+  } catch (error) {
+    console.error('調整個案順序失敗:', error);
+    showProblem(t('sidebar.failed'), t('common.tryAgainLater'), 'sidebarDrag.failed');
+  }
+}
+
 export async function copyClientId(clientId: string) {
   dismissProblem('case.copyFailed');
   try {
@@ -139,9 +177,9 @@ export function adjustFields(item: { id: number; name: string } | null) {
   adjusting = item;
 }
 
-/** 個案的右鍵選單。在側欄的群組裡開啟時，groupId 是該群組 */
-export function caseMenu(item: MenuCase, groupId?: number): MenuContent {
-  const group = groupsOf(item.id).find((own) => own.id === groupId);
+/** 個案的右鍵選單。在側欄的釘選或群組裡開啟時，block 是該區塊 */
+export function caseMenu(item: MenuCase, block?: SidebarBlock): MenuContent {
+  const group = groupsOf(item.id).find((own) => own.id === block);
   const pinned = sidebar.pinned.some((own) => own.id === item.id);
   const items: MenuEntry[] = [
     { label: t('caseMenu.open'), run: () => openCase(item.id) },
@@ -167,6 +205,22 @@ export function caseMenu(item: MenuCase, groupId?: number): MenuContent {
       ]
     }
   ];
+  if (block !== undefined) {
+    const order = casesIn(block).map((own) => own.id);
+    const index = order.indexOf(item.id);
+    if (index > 0) {
+      items.push({
+        label: t('sidebar.group.moveUp'),
+        run: () => moveInSidebar(item.id, block, -1)
+      });
+    }
+    if (index >= 0 && index < order.length - 1) {
+      items.push({
+        label: t('sidebar.group.moveDown'),
+        run: () => moveInSidebar(item.id, block, 1)
+      });
+    }
+  }
   if (group) {
     items.push({
       label: t('caseMenu.leaveGroup', { group: group.name }),

@@ -172,13 +172,13 @@ export function suggestClientId(cases: Pick<Case, 'client_id'>[], now: Date): st
   return idOf(serial);
 }
 
-/** 新個案的預設值：性別未填、晤談中、危機程度低、未通報，開案日期為今天 */
+/** 新個案的預設值：性別未填、晤談中、危機程度低、通報狀況不適用，開案日期為今天 */
 export function emptyForm(today: string, clientId = ''): CaseFormValues {
   const text: Record<string, string> = {};
   for (const field of TEXT_FIELDS) text[field] = '';
   text.case_status = '晤談中';
   text.risk_level = '低';
-  text.report_status = '未通報';
+  text.report_status = '不適用';
   text.case_open_date = today;
   return {
     client_id: clientId,

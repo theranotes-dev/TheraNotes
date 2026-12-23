@@ -401,7 +401,10 @@
     href={resolve('/cases/[id=integer]', { id: item.id })}
     data-drop-case={item.id}
     oncontextmenu={contextMenu(() =>
-      caseMenu(item, source.kind === 'group' ? source.id : undefined)
+      caseMenu(
+        item,
+        source.kind === 'group' ? source.id : source.kind === 'pinned' ? 'pinned' : undefined
+      )
     )}
     {@attach draggableCase(item, source)}
   >

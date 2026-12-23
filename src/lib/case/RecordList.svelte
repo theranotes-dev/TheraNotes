@@ -93,6 +93,7 @@
       {/if}
       {#if open && ondelete}
         <DeleteButton
+          quiet
           label={t('case.records.delete', { title: titleOf(session) })}
           onclick={() => ondelete(session)}
         />
