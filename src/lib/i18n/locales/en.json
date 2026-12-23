@@ -1212,7 +1212,7 @@
   "today.backup.turnOn": "Turn on automatic backups",
   "today.backup.notHere": "Not on this computer",
   "today.backup.turnedOn": "Automatic backups are on",
-  "clientList.sort.nextSession.short": "By next session",
-  "clientList.sort.name.short": "By name",
-  "clientList.sort.createdAt.short": "By date created"
+  "clientList.sort.nextSession.short": "Next session",
+  "clientList.sort.name.short": "Name",
+  "clientList.sort.createdAt.short": "Date created"
 }
