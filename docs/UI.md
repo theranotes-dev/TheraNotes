@@ -33,9 +33,10 @@ _English summary at the end._
   - 個案基本資料只匯出有內容、且表單欄位設定為顯示的欄位，名稱用欄位的全名。刪除個案前的匯出例外：隱藏的欄位有內容也匯出，刪除後才不會找不回來。日期依設定的日期格式；檔名的日期一律是 2026-12-19 的寫法。
   - 先在記憶體產生完整的內容才寫檔，失敗時原本的檔案不變。
 - PDF 用 pdf.js 顯示（`src/lib/pdf/`），第一次開啟 PDF 時才載入。它另外需要的字型、文字對照表與解碼器由 `vite-pdf-assets.js` 從 `node_modules` 複製到 `pdfjs/`。內容安全政策不允許 WebAssembly，所以只用純 JavaScript 的解碼器。
+- 個案狀態可以在個案頁、右鍵選單與編輯表單修改。表單開著或留有草稿時，狀態可能已在別處改過：使用者沒有在表單裡動過狀態與結案日期，就跟著最新的內容（`caseForm.ts` 的 `followStatus()`），儲存表單才不會改回去。之後再增加「不開表單就能改」的欄位時，要一併加進 `STATUS_FIELDS`。
 - 個案清單（`ClientList`）由 `src/routes/cases/+layout.svelte` 放在個案頁左邊，`#/cases` 與 `#/cases/12` 都看得到；新增、編輯個案與撰寫紀錄時收起來。視窗寬度在 1180px 以下時一次只顯示一欄。搜尋、狀態篩選與排序的規則在 `clientList.ts`（只做計算，有測試）。搜尋框有焦點時列出常用標籤。
 - 側欄中間的釘選、自訂群組與最近開啟在 `src/lib/shell/SidebarGroups.svelte`，資料與修改在 `sidebarData.svelte.ts`（側欄與個案頁共用），後端是 `src-tauri/src/sidebar.rs`（釘選是 `cases.pin_order`，群組是 `case_groups`、`case_group_members`，最近開啟是 `cases.last_opened_at`）。個案要釘選或加入群組，可以拖到側欄（從個案清單、最近開啟或其他群組），或從右鍵選單與個案頁的「更多操作」；拖到側欄以外放開就移出群組或取消釘選。放在哪裡會有什麼結果，規則在 `caseDrop.ts`（只做計算，有測試），拖曳的狀態在 `caseDrag.svelte.ts`。群組排序也可以用「更多操作」的上移、下移。區塊的上下順序、哪些不顯示、最近開啟幾位、名稱顯示姓名或個案代號，依設定頁「側欄」（`src/lib/settings/SidebarSettings.svelte`，存在 `preferences.rs` 的 `SidebarPreferences`）；區塊順序的規則在 `sidebarLayout.ts`：設定存區塊的位置，群組彼此的先後仍以群組本身的順序為準，兩邊一起存。同一個資料夾裡，元件的測試與規則的測試檔名不可只差大小寫（Windows 與 macOS 會當成同一個檔案），規則的測試一律命名為 `名稱.logic.test.ts`。
-- 行事曆在 `src/lib/calendar/`：`CalendarPage`（一週的格子、本週調整、時間不固定的個案）、`RescheduleDialog`（本週改期或排定）、`EventDialog`（其他行程）、`RepeatScopeDialog`（移動重複的行程時詢問範圍）。格子上每一格放什麼、重疊時怎麼並排、改期與請假要寫回哪些資料，規則在 `week.ts`（只做計算，有測試）；個案每週的調整沿用 1.x 的 `appointments`（一位個案一週一筆），由後端 `calendar.rs` 的 `replace_week_appointments` 整週換掉，所以每個動作都能用「復原」寫回原本的資料。
+- 行事曆在 `src/lib/calendar/`：`CalendarPage`（一週的格子、本週調整、時間不固定的個案）、`RescheduleDialog`（本週改期或排定）、`EventDialog`（其他行程）、`RepeatScopeDialog`（移動重複的行程時詢問範圍）、`AdjustOnceDialog`（不用拖曳，只調整其中一次）。格子上每一格放什麼、重疊時怎麼並排、改期與請假要寫回哪些資料，規則在 `week.ts`（只做計算，有測試）；個案每週的調整沿用 1.x 的 `appointments`（一位個案一週一筆），由後端 `calendar.rs` 的 `replace_week_appointments` 整週換掉，所以每個動作都能用「復原」寫回原本的資料。
   - 拖曳移動、調整上下緣與在空白處新增，會得到什麼時間由 `drag.ts` 計算（每 15 分鐘一格，一場晤談平常的長度也會對齊），滑鼠位置換成日期與時間在 `gridPointer.ts`。請假的晤談不能拖曳。固定時段的晤談拖曳後只改這一週，拖回原本的時段等於還原。
   - 其他行程可以只改重複中的一次：存在 `event_exceptions`（原本是哪一天、改到哪一天幾點），前端是行程的 `exceptions`。每一次落在哪一天、移動整個系列時怎麼一起改，規則在 `repeat.ts`（只做計算，有測試）。`update_event` 會整份換掉 `exceptions`，改寫行程時一律由 `inputOf()` 帶上原本的內容。
 - 關於頁（`#/about`）在 `src/lib/about/`：`AboutPage`、`NoticesDialog`（第三方授權，內容直接取自 `docs/THIRD_PARTY_NOTICES.md`，改那份文件即可）、`DonationReminder`。外部連結集中在 `links.ts`，一律用系統的瀏覽器開啟，開不了時顯示網址。版本號讀 `package.json`，不要另外寫死。贊助提示的規則沿用 1.x：晤談紀錄滿 20 筆後，登入時右下角出現愛心按鈕，按下才開啟對話框；關閉對話框（按鈕或 Esc）後不再出現，之後從關於頁贊助。撰寫紀錄與填寫個案表單時收起來。
@@ -134,7 +135,7 @@ _English summary at the end._
 | `PathField` | 檔案或資料夾的路徑：可以直接輸入，也可以按「瀏覽」（`onbrowse` 裡開系統的檔案視窗）。 |
 | `ProgressBar` | 進度條，`value` 是 0 到 100，沒給時表示不知道進度。放在 `Loader` 下方。 |
 | `toggleMenu()`、`contextMenu()` | 選單，內容是一份 `{ heading, items }`，全程式共用 `MenuHost`（已放在外框）。按鈕用 `onclick={(event) => toggleMenu(event.currentTarget, 內容)}`；右鍵選單用 `oncontextmenu={contextMenu(() => 內容)}`，鍵盤的選單鍵與 Shift F10 也會開啟。項目可以有下一層、勾選、停用與按鍵提示。開啟時焦點在第一項，方向鍵移動，Esc 或 Tab 關閉，之後焦點回到原本的地方。右鍵選單裡的功能，在畫面上也要有另一個入口。輸入框維持系統的選單。 |
-| `trackDrag()` | 拖曳的共同部分（`pointerDrag.ts`）：移動超過一小段距離才算拖曳，按 Esc 或切換視窗時取消，放開後不會觸發點選。用指標事件自己做，因為 Tauri 在 Windows 會攔下瀏覽器內建的拖放。每個拖曳都要另外有按鈕、選單或鍵盤的做法。 |
+| `trackDrag()` | 拖曳的共同部分（`pointerDrag.ts`）：移動超過一小段距離才算拖曳，按 Esc 或切換視窗時取消，放開後不會觸發點選。用指標事件自己做，因為 Tauri 在 Windows 會攔下瀏覽器內建的拖放。拖曳途中換頁也算取消。每個拖曳都要另外有按鈕、選單或鍵盤的做法。 |
 | `ColumnResizer` | 拖曳欄位的邊緣調整寬度，點兩下恢復；鍵盤用左右鍵。各欄的原本寬度、上下限與其他內容至少要留多寬都在 `columnWidths.svelte.ts`，寬度記在這台電腦。視窗變窄時欄位自動縮回，但不會比原本的寬度更窄。 |
 
 ```svelte
@@ -171,7 +172,7 @@ _English summary at the end._
 新增或修改畫面時檢查以下幾點（2.0 beta 前以 axe-core 與鍵盤走過所有畫面，見 #83）：
 
 - 每一頁有一個 `<main>` 與一個 `<h1>`；標題依層級往下，不跳級。畫布上沒有標題的頁面（撰寫紀錄）用 `tn-sr-only` 的 `<h1>`。
-- 所有功能只用鍵盤也能完成。需要拖曳的操作另外提供選單、按鈕或鍵盤的做法。例外：群組裡個案的先後只能拖曳調整。
+- 所有功能只用鍵盤也能完成。需要拖曳的操作另外提供選單、按鈕或鍵盤的做法。例外：釘選與群組裡個案的先後只能拖曳調整。
 - 焦點要看得見；視窗或選單關閉後，焦點回到原本的按鈕。
 - 有文字的按鈕另外加 `aria-label` 時，開頭要包含畫面上看得到的文字，用語音操作的人才能照著念。
 - 文字與底色的對比至少 4.5:1：次要文字用 `--ink-muted`，不要再加 `opacity` 變淡。

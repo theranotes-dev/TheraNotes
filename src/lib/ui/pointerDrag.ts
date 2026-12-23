@@ -1,7 +1,8 @@
 // 拖曳的共同部分：從按下到放開。拖曳個案、行事曆的色塊與各欄的邊緣都用這個。
 // 用指標事件自己做：Tauri 在 Windows 上會攔下瀏覽器內建的拖放。
 //
-// 移動超過一小段距離才算拖曳，否則仍是一般的點選；按 Esc、切換到其他視窗或系統中斷時取消。
+// 移動超過一小段距離才算拖曳，否則仍是一般的點選；按 Esc、切換到其他視窗、系統中斷，
+// 或拖曳途中換頁（被按下的元素不在畫面上了）時取消。
 
 export type PointerDrag = {
   /** 移動多少像素才算拖曳 */
@@ -23,6 +24,7 @@ export function trackDrag(event: PointerEvent, element: HTMLElement, drag: Point
 
   function onMove(moved: PointerEvent) {
     if (moved.pointerId !== pointerId) return;
+    if (!element.isConnected) return stop();
     const { clientX: x, clientY: y } = moved;
     if (!dragging) {
       if (Math.hypot(x - startX, y - startY) < distance) return;
@@ -49,7 +51,7 @@ export function trackDrag(event: PointerEvent, element: HTMLElement, drag: Point
 
   function onUp(released: PointerEvent) {
     if (released.pointerId !== pointerId) return;
-    const dropped = dragging;
+    const dropped = dragging && element.isConnected;
     stop();
     if (!dropped) return;
     ignoreClick(element);

@@ -38,6 +38,12 @@
 
   /** 目前畫面上的寬度。視窗較窄時可能比記住的小 */
   const shownWidth = () => target()?.getBoundingClientRect().width || columnWidth(column);
+  /** 報讀的寬度；記住的寬度或視窗大小改變後，等畫面更新再量 */
+  let reported = $state<number>();
+  $effect(() => {
+    void [columnWidth(column), innerWidth.current];
+    reported = Math.round(shownWidth());
+  });
 
   /** 目前視窗下最寬能到多少 */
   function widest(): number {
@@ -104,7 +110,7 @@
     aria-label={label}
     aria-valuemin={spec.min}
     aria-valuemax={spec.max}
-    aria-valuenow={columnWidth(column)}
+    aria-valuenow={reported ?? columnWidth(column)}
     tabindex="0"
     title={t('columns.hint')}
     onpointerdown={onPointerDown}

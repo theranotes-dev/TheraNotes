@@ -14,6 +14,8 @@ export type MenuAction = {
   disabled?: boolean;
   /** 有給就在前面留打勾的位置：true 是目前的選擇 */
   checked?: boolean;
+  /** 與 checked 一起用：只能選一個（例如狀態），報讀軟體會說明是單選 */
+  single?: boolean;
   /** 下一層選單 */
   items?: MenuEntry[];
 };

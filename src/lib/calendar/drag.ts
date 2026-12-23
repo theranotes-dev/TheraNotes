@@ -22,6 +22,12 @@ export function sameSpan(a: Span, b: Span): boolean {
   return a.date === b.date && startOf(a) === startOf(b) && a.duration === b.duration;
 }
 
+/** 其他行程最晚記到 23:59。拖曳時當作到 24:00，移到別的時間才不會少一分鐘 */
+export function untilMidnight(span: Span): Span {
+  const lastMinute = startOf(span) + span.duration === DAY_MINUTES - 1;
+  return lastMinute ? { ...span, duration: span.duration + 1 } : span;
+}
+
 /** 格線上的位置（px）是從午夜起算的第幾分鐘，沒有對齊 */
 export function minutesAt(offset: number, startHour: number): number {
   return startHour * 60 + (offset * 60) / HOUR_HEIGHT;
@@ -54,14 +60,15 @@ export function resizedSpan(
     const from = clamp(
       near(start + delta, usual ? end - usual : NaN),
       Math.max(0, end - max),
-      end - SNAP_MINUTES
+      Math.min(end, DAY_MINUTES) - SNAP_MINUTES
     );
     return { ...span, time: timeText(from), duration: end - from };
   }
+  // 原本就跨過午夜的（23:30 起 50 分鐘）可以維持，不能再往後延長
   const to = clamp(
     near(end + delta, usual ? start + usual : NaN),
     start + SNAP_MINUTES,
-    Math.min(DAY_MINUTES, start + max)
+    Math.max(end, Math.min(DAY_MINUTES, start + max))
   );
   return { ...span, duration: to - start };
 }

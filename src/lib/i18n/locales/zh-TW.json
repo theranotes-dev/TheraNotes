@@ -1146,5 +1146,9 @@
   "columns.clientList": "調整個案清單的寬度",
   "columns.summary": "調整個案摘要的寬度",
   "columns.reference": "調整參考資料的寬度",
-  "columns.calendarSide": "調整行事曆右欄的寬度"
+  "columns.calendarSide": "調整行事曆右欄的寬度",
+  "case.statusChanged.closedOn": "{name} 的狀態已改為{status}，結案日期為 {date}",
+  "templates.nameKept": "範本名稱維持「{name}」",
+  "event.adjustOnce": "僅調整這一次",
+  "adjustOnce.title": "調整「{title}」這一次的時間"
 }

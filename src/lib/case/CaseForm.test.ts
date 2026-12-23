@@ -272,6 +272,51 @@ describe('編輯個案', () => {
     await waitFor(() => expect(calls('update_case')).toHaveLength(1));
   });
 
+  it('開著表單時從側欄改了狀態，儲存後不會改回去', async () => {
+    render(CaseForm, { caseId: 1 });
+    await screen.findByLabelText(/^姓名\s*\*$/);
+    await fireEvent.click(screen.getByRole('button', { name: '高' }));
+    cases[0] = { ...cases[0], case_status: '結案', case_close_date: '2026-12-19' };
+    window.dispatchEvent(new CustomEvent('cases-changed'));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '結案' })).toHaveAttribute('aria-pressed', 'true')
+    );
+    await fireEvent.click(screen.getByRole('button', { name: '儲存變更' }));
+    await waitFor(() => expect(calls('update_case')).toHaveLength(1));
+    expect(calls('update_case')[0][1]).toMatchObject({
+      caseData: { risk_level: '高', case_status: '結案', case_close_date: '2026-12-19' }
+    });
+  });
+
+  it('表單裡已經改過狀態時，保留使用者選的', async () => {
+    render(CaseForm, { caseId: 1 });
+    await screen.findByLabelText(/^姓名\s*\*$/);
+    await fireEvent.click(screen.getByRole('button', { name: '轉介' }));
+    cases[0] = { ...cases[0], case_status: '結案', case_close_date: '2026-12-19' };
+    window.dispatchEvent(new CustomEvent('cases-changed'));
+    await waitFor(() => expect(calls('get_case_details')).toHaveLength(2));
+    await fireEvent.click(screen.getByRole('button', { name: '儲存變更' }));
+    await waitFor(() => expect(calls('update_case')).toHaveLength(1));
+    expect(calls('update_case')[0][1]).toMatchObject({
+      caseData: { case_status: '轉介', case_close_date: null }
+    });
+  });
+
+  it('留下草稿後在別處改了狀態，帶回草稿時用新的狀態', async () => {
+    const first = render(CaseForm, { caseId: 1 });
+    await screen.findByLabelText(/^姓名\s*\*$/);
+    await fireEvent.click(screen.getByRole('button', { name: '高' }));
+    first.unmount();
+    await waitFor(() => expect(drafts.size).toBe(1));
+
+    cases[0] = { ...cases[0], case_status: '結案', case_close_date: '2026-12-19' };
+    render(CaseForm, { caseId: 1 });
+    expect(await screen.findByText('已帶入先前的草稿')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '高' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '結案' })).toHaveAttribute('aria-pressed', 'true');
+    expect((screen.getByLabelText('結案日期') as HTMLInputElement).value).toBe('2026-12-19');
+  });
+
   it('取消時捨棄草稿並回到個案頁', async () => {
     render(CaseForm, { caseId: 1 });
     await screen.findByLabelText(/^姓名\s*\*$/);

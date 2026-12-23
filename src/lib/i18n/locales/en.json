@@ -1175,5 +1175,9 @@
   "columns.clientList": "Client list width",
   "columns.summary": "Client summary width",
   "columns.reference": "Reference panel width",
-  "columns.calendarSide": "Calendar side panel width"
+  "columns.calendarSide": "Calendar side panel width",
+  "case.statusChanged.closedOn": "{name}'s status is now {status}. The closing date is {date}",
+  "templates.nameKept": "The template name is still “{name}”",
+  "event.adjustOnce": "Change only this one",
+  "adjustOnce.title": "Change the time of this “{title}” event"
 }

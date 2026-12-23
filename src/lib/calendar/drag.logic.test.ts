@@ -8,7 +8,8 @@ import {
   resizedSpan,
   sameSpan,
   spanEnd,
-  type Span
+  type Span,
+  untilMidnight
 } from './drag.ts';
 
 const DAY = '2026-12-16';
@@ -58,6 +59,20 @@ describe('調整上下緣', () => {
     expect(resizedSpan(span('13:00', 60), 'start', -600, { max: 240 })).toEqual(span('10:00', 240));
     expect(resizedSpan(span('23:00', 30), 'end', 600)).toEqual(span('23:00', 60));
   });
+
+  it('原本就跨過午夜的晤談可以縮短，往後拉時長度不變', () => {
+    expect(resizedSpan(span('23:30', 50), 'end', 15)).toEqual(span('23:30', 50));
+    expect(resizedSpan(span('23:30', 50), 'end', -20)).toEqual(span('23:30', 30));
+    expect(resizedSpan(span('23:30', 50), 'start', 40)).toEqual(span('23:45', 35));
+  });
+});
+
+it('到 23:59 的行程當作到午夜，移動後仍是整點', () => {
+  const event = untilMidnight(span('23:00', 59));
+  expect(event).toEqual(span('23:00', 60));
+  expect(spanEnd(event)).toBe('23:59');
+  expect(spanEnd(movedSpan(event, DAY, -60))).toBe('23:00');
+  expect(untilMidnight(span('22:00', 59))).toEqual(span('22:00', 59));
 });
 
 describe('在空白處新增', () => {

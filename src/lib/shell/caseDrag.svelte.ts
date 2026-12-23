@@ -28,6 +28,8 @@ let drag = $state.raw<Drag | null>(null);
 let place = $state.raw<DropPlace | null>(null);
 /** 放在「新增群組」上，等使用者輸入名稱的個案 */
 let waiting = $state.raw<DraggedCase | null>(null);
+/** 放開後正在寫入。結果是照目前的清單算的，寫好以前不接受新的拖曳 */
+let saving = false;
 
 const effect = $derived(drag ? dropEffect(sidebar, drag.item.id, drag.source, place) : null);
 
@@ -104,12 +106,15 @@ async function finish(current: Drag, target: DropPlace | null) {
   const blocks = changesOf(sidebar, current.item.id, current.source, target);
   if (!blocks) return;
   dismissProblem('sidebarDrag.failed');
+  saving = true;
   try {
     const undo = await arrangeSidebar(blocks);
     showToast(done(result, current.item), { action: { label: t('common.undo'), run: undo } });
   } catch (error) {
     console.error('拖曳個案後無法儲存:', error);
     showProblem(t('sidebar.failed'), t('common.tryAgainLater'), 'sidebarDrag.failed');
+  } finally {
+    saving = false;
   }
 }
 
@@ -179,7 +184,7 @@ function start(event: PointerEvent, element: HTMLElement, item: DraggedCase, sou
 export function draggableCase(item: DraggedCase, source: DragSource): Attachment<HTMLElement> {
   return (element) => {
     const onDown = (event: PointerEvent) => {
-      if (!startsDrag(event)) return;
+      if (!startsDrag(event) || saving) return;
       start(event, element, { id: item.id, name: item.name }, source);
     };
     // 連結預設會被瀏覽器當成網址拖走

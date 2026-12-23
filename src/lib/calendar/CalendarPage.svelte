@@ -31,7 +31,7 @@
     type MenuEntry
   } from '#lib/ui/menu.svelte.ts';
   import { startsDrag } from '#lib/ui/pointerDrag.ts';
-  import { dismissToast, showToast } from '#lib/ui/toast.svelte.ts';
+  import { dismissToast, isLatestAction, showToast } from '#lib/ui/toast.svelte.ts';
   import '#lib/case/case.css';
   import {
     addEvent,
@@ -48,12 +48,14 @@
     resizedSpan,
     sameSpan,
     spanEnd,
+    untilMidnight,
     type Edge,
     type Span
   } from './drag.ts';
+  import AdjustOnceDialog from './AdjustOnceDialog.svelte';
   import EventDialog from './EventDialog.svelte';
   import { gridPointer } from './gridPointer.ts';
-  import { adjustOnce, inputOf, moveSeries, restoreOnce } from './repeat.ts';
+  import { adjustOnce, inputOf, moveSeries, restoreOnce, type EventSlot } from './repeat.ts';
   import RepeatScopeDialog, { type Scope } from './RepeatScopeDialog.svelte';
   import RescheduleDialog from './RescheduleDialog.svelte';
   import {
@@ -223,7 +225,8 @@
   }
 
   async function undoLast() {
-    if (!lastUndo) return;
+    // 之後從側欄做了別的操作時，不可復原使用者以為的另一個變更
+    if (!lastUndo || !isLatestAction(lastUndo.toast)) return;
     dismissToast(lastUndo.toast);
     if (await lastUndo.run()) showToast(t('calendar.undone'));
   }
@@ -509,6 +512,27 @@
     });
   }
 
+  /** 正在調整其中一次的重複行程 */
+  let adjusting = $state.raw<{ block: EventBlock; rule: 'weekly' | 'monthly' } | null>(null);
+
+  function openAdjust(block: EventBlock) {
+    const rule = block.event.repeat_rule;
+    if (rule === 'none') return;
+    eventOpen = false;
+    adjusting = { block, rule };
+  }
+
+  function adjustEvent(block: EventBlock, slot: EventSlot) {
+    return rewriteEvent(
+      block.event,
+      adjustOnce(block.event, block.original, slot),
+      t('calendar.toast.eventMoved', {
+        title: block.event.title,
+        slot: slotText(slot.date, normalizeTime(slot.start))
+      })
+    );
+  }
+
   function restoreEvent(block: EventBlock) {
     eventOpen = false;
     return rewriteEvent(
@@ -542,7 +566,10 @@
     startHour: () => model.startHour
   });
 
-  const spanOf = ({ date, time, duration }: Placed): Span => ({ date, time, duration });
+  function spanOf(block: Placed | EventBlock): Span {
+    const span = { date: block.date, time: block.time, duration: block.duration };
+    return block.type === 'event' ? untilMidnight(span) : span;
+  }
   const canDrag = (block: Placed) => block.type === 'event' || block.kind !== 'leave';
 
   function dragCursor(name: 'moving-event' | 'sizing-event', on: boolean) {
@@ -650,20 +677,14 @@
   function moveEvent(block: EventBlock, span: Span, scope: Scope) {
     const { event, original } = block;
     const slot = { date: span.date, start: span.time, end: spanEnd(span) };
-    if (event.repeat_rule !== 'none' && scope === 'once') {
-      return rewriteEvent(
-        event,
-        adjustOnce(event, original, slot),
-        t('calendar.toast.eventMoved', { title: event.title, slot: spanText(span, false) })
-      );
-    }
+    if (event.repeat_rule !== 'none' && scope === 'once') return adjustEvent(block, slot);
     return rewriteEvent(
       event,
       moveSeries(event, original, slot),
       event.repeat_rule === 'none'
         ? t('calendar.toast.eventMoved', {
             title: event.title,
-            slot: spanText(span, span.duration !== block.duration)
+            slot: spanText(span, span.duration !== spanOf(block).duration)
           })
         : t('calendar.toast.seriesMoved', { title: event.title })
     );
@@ -826,14 +847,15 @@
   });
   /** 跟著拖曳顯示的時間 */
   let tip = $derived.by(() => {
-    if (!preview || (preview.mode !== 'move' && preview.mode !== 'resize')) return null;
+    // 新增視窗開著時，時間已寫在視窗裡
+    if (!preview || (preview.mode === 'create' && !creating)) return null;
     const { span, mode } = preview;
     const box = blockBox(span, model.startHour);
     return {
       date: span.date,
       top: box.top + box.height + 6,
       text:
-        mode === 'move'
+        mode === 'move' || mode === 'schedule'
           ? slotText(span.date, span.time)
           : `${span.time} – ${endTime(span.time, span.duration)}`
     };
@@ -1170,9 +1192,23 @@
   <RepeatScopeDialog
     title={asking.block.event.title}
     rule={asking.rule}
-    {...scopeTexts(asking.block, asking.span, asking.rule)}
+    {...scopeTexts(spanOf(asking.block), asking.span, asking.rule)}
     onapply={(scope) => void answer(scope)}
     oncancel={finishSettling}
+  />
+{/if}
+
+{#if adjusting}
+  <AdjustOnceDialog
+    title={adjusting.block.event.title}
+    rule={adjusting.rule}
+    slot={{
+      date: adjusting.block.date,
+      start: adjusting.block.time,
+      end: spanEnd(adjusting.block)
+    }}
+    onapply={(slot) => (adjusting ? adjustEvent(adjusting.block, slot) : Promise.resolve(false))}
+    onclose={() => (adjusting = null)}
   />
 {/if}
 
@@ -1193,6 +1229,7 @@
   adjustedTo={editing?.adjusted ? spanText(editing, true) : null}
   onsave={saveEvent}
   ondelete={(event) => void removeEvent(event)}
+  onadjust={() => editing && openAdjust(editing)}
   onrestore={() => editing && void restoreEvent(editing)}
 />
 

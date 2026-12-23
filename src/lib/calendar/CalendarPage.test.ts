@@ -10,7 +10,7 @@ import { takeRecordRequest } from '#lib/navigation.ts';
 import type { Appointment, Case } from '#lib/types.ts';
 import MenuHost from '#lib/ui/MenuHost.svelte';
 import { closeMenu } from '#lib/ui/menu.svelte.ts';
-import { dismissAllToasts, runToastAction, toasts } from '#lib/ui/toast.svelte.ts';
+import { dismissAllToasts, runToastAction, showToast, toasts } from '#lib/ui/toast.svelte.ts';
 import CalendarPage from './CalendarPage.svelte';
 import type { CalendarEvent } from './week.ts';
 
@@ -487,6 +487,49 @@ describe('在格線上拖曳', () => {
     await fireEvent.click(within(edit).getByRole('button', { name: '還原這一次的時間' }));
     await waitFor(() => expect(block(/^行政會議 13:00，週三，至 14:00$/)).toBeTruthy());
     expect(events[0].exceptions).toEqual([]);
+  });
+
+  it('不用拖曳也能只調整其中一次', async () => {
+    events[0] = { ...events[0], event_date: '2026-12-02', repeat_rule: 'weekly' };
+    await renderPage();
+    await fireEvent.click(block(/^行政會議/));
+    await fireEvent.click(screen.getByRole('button', { name: '僅調整這一次' }));
+    const dialog = screen.getByRole('dialog', { name: '調整「行政會議」這一次的時間' });
+    expect((within(dialog).getByLabelText('日期') as HTMLInputElement).value).toBe('2026-12-16');
+    await fireEvent.input(within(dialog).getByLabelText('結束'), { target: { value: '12:00' } });
+    await fireEvent.click(within(dialog).getByRole('button', { name: '套用' }));
+    expect(within(dialog).getByRole('alert')).toBeTruthy();
+    expect(events[0].exceptions).toEqual([]);
+
+    await fireEvent.input(within(dialog).getByLabelText('結束'), { target: { value: '15:30' } });
+    await fireEvent.click(within(dialog).getByRole('button', { name: '套用' }));
+    await waitFor(() => expect(block(/^行政會議 13:00，週三，至 15:30$/)).toBeTruthy());
+    expect(events[0].exceptions).toMatchObject([
+      { original_date: '2026-12-16', event_date: '2026-12-16', end_time: '15:30' }
+    ]);
+    expect(screen.queryByRole('dialog', { name: /這一次的時間/ })).toBeNull();
+  });
+
+  it('拖曳途中換頁等於取消', async () => {
+    render(MenuHost);
+    const page = render(CalendarPage);
+    const session = await screen.findByRole('button', { name: /^測試甲/ });
+    await fireEvent.pointerDown(session, { button: 0, pointerId: 1, ...at(1, 13.5) });
+    await fireEvent.pointerMove(window, { pointerId: 1, ...at(2, 14.5) });
+    page.unmount();
+    await fireEvent.pointerMove(window, { pointerId: 1, ...at(4, 15.5) });
+    await fireEvent.pointerUp(window, { pointerId: 1, ...at(4, 15.5) });
+    expect(replaced).toEqual([]);
+  });
+
+  it('之後做了別的可復原操作時，Ctrl Z 不復原先前的變更', async () => {
+    await renderPage();
+    await drag(block(/^測試甲/), at(1, 13.5), at(4, 15.5));
+    await waitFor(() => expect(replaced).toHaveLength(1));
+    showToast('已釘選於側欄', { action: { label: '復原', run: () => undefined } });
+    await fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    expect(replaced).toHaveLength(1);
+    expect(block(/^測試甲 15:00 改期/)).toBeTruthy();
   });
 
   it('選擇所有重複的行程時，整個系列一起移動', async () => {

@@ -2,6 +2,7 @@
 // 個案清單、側欄、今日頁與個案頁共用，做完後通知各處重新讀取，並提供「復原」。
 import { invoke } from '@tauri-apps/api/core';
 
+import { formatYmd } from '#lib/i18n/format.ts';
 import { t } from '#lib/i18n/index.svelte.ts';
 import { editCase, exportCase, newRecord, notifyCasesChanged, openCase } from '#lib/navigation.ts';
 import { setCaseGroups, setPinned, sidebar } from '#lib/shell/sidebarData.svelte.ts';
@@ -10,6 +11,9 @@ import { toYmd } from '#lib/today/schedule.ts';
 import type { MenuContent, MenuEntry } from '#lib/ui/menu.svelte.ts';
 import { dismissProblem, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
 import { optionsOf, valueText } from './values.ts';
+
+/** 資料庫存的一律是中文 */
+const CLOSED = '結案';
 
 export type MenuCase = { id: number; name: string; client_id: string; case_status: string };
 
@@ -26,13 +30,16 @@ export async function changeStatus(item: MenuCase, status: string) {
       today: toYmd(new Date())
     });
     notifyCasesChanged();
-    const filled = change.before.close_date !== change.after.close_date;
+    const { before, after } = change;
+    const filled = before.close_date !== after.close_date;
+    // 重新開案後再次結案：日期仍是上一次的，要讓使用者看見
+    const kept = status === CLOSED && !filled && after.close_date;
+    const names = { name: item.name, status: valueText('case_status', status) };
     showToast(
-      t(filled ? 'case.statusChanged.closed' : 'case.statusChanged', {
-        name: item.name,
-        status: valueText('case_status', status)
-      }),
-      { action: { label: t('common.undo'), run: () => restoreStatus(item.id, change.before) } }
+      kept
+        ? t('case.statusChanged.closedOn', { ...names, date: formatYmd(kept) })
+        : t(filled ? 'case.statusChanged.closed' : 'case.statusChanged', names),
+      { action: { label: t('common.undo'), run: () => restoreStatus(item.id, before) } }
     );
   } catch (error) {
     console.error('變更個案狀態失敗:', error);
@@ -55,6 +62,7 @@ export function statusEntries(item: MenuCase): MenuEntry[] {
   return optionsOf('case_status').map((status) => ({
     label: valueText('case_status', status),
     checked: status === item.case_status,
+    single: true,
     run: () => changeStatus(item, status)
   }));
 }
@@ -97,7 +105,7 @@ export async function toggleGroup(caseId: number, groupId: number) {
   }
 }
 
-async function copyClientId(clientId: string) {
+export async function copyClientId(clientId: string) {
   dismissProblem('case.copyFailed');
   try {
     await invoke('copy_text', { text: clientId });

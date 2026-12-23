@@ -41,7 +41,7 @@
   import { deleteErrorText, findByReference, type Attachment } from './attachments.ts';
   import AttachmentsTab from './AttachmentsTab.svelte';
   import AttachmentViewer from './AttachmentViewer.svelte';
-  import { pickGroups, statusEntries, togglePinned } from './caseActions.svelte.ts';
+  import { copyClientId, pickGroups, statusEntries, togglePinned } from './caseActions.svelte.ts';
   import CaseSummary from './CaseSummary.svelte';
   import {
     BASIC_PANELS,
@@ -379,6 +379,7 @@
       items: [
         { label: t(pinned ? 'case.more.unpin' : 'case.more.pin'), run: () => togglePinned(caseId) },
         { label: t('case.more.groups'), run: () => pickGroups(current) },
+        { label: t('caseMenu.copyId'), run: () => copyClientId(current.client_id) },
         'separator',
         { label: t('case.more.delete'), danger: true, run: askDeleteCase }
       ]

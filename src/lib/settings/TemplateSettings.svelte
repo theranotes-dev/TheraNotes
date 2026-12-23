@@ -69,11 +69,13 @@
   // ── 自動儲存 ────────────────────────────────
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pending = false;
-  let queue: Promise<unknown> = Promise.resolve();
+  /** 依序寫入；結果是最後一次有沒有成功 */
+  let queue: Promise<boolean> = Promise.resolve(true);
   const untrack = trackUnwritten({ flush });
   onDestroy(() => {
     void flush().then((saved) => {
       untrack();
+      tellNameKept();
       if (!saved) showProblem(t('templates.saveFailed'), failed, 'templates.saveFailed');
     });
   });
@@ -87,13 +89,12 @@
   /** 立刻寫入還沒存的修改。回傳 false 表示寫不進去 */
   function flush(): Promise<boolean> {
     clearTimeout(timer);
-    if (!pending || !selected) return queue.then(() => true);
+    if (!pending || !selected) return queue;
     pending = false;
     const id = selected.id;
     const text = { ...edit };
-    const result = queue.then(() => write(id, text));
-    queue = result;
-    return result;
+    queue = queue.then(() => write(id, text));
+    return queue;
   }
 
   async function write(id: number, text: TemplateText): Promise<boolean> {
@@ -121,14 +122,21 @@
     }
   }
 
+  /** 改到一半的名稱不能用（空白或重複）就離開這一份時，說明名稱沒有變 */
+  function tellNameKept() {
+    if (nameError && selected) showToast(t('templates.nameKept', { name: selected.name }));
+  }
+
   // ── 新增、切換與刪除 ─────────────────────────
   async function choose(template: RecordTemplate) {
     if (template.id === selectedId || !(await flush())) return;
+    tellNameKept();
     show(templates?.find(({ id }) => id === template.id) ?? null);
   }
 
   async function add() {
     if (!(await flush())) return;
+    tellNameKept();
     failed = '';
     try {
       const name = unusedName(t('templates.newName'), templates ?? []);
@@ -164,10 +172,12 @@
   }
 
   async function undoRemove(deleted: DeletedTemplate) {
-    await flush();
+    const saved = await flush();
     try {
       await restoreTemplate(deleted);
-      await load(deleted.template.id);
+      // 目前這一份還存不進去時留在原處，畫面上的文字才不會被蓋掉
+      if (saved) await load(deleted.template.id);
+      else templates = (await listTemplates()).templates;
     } catch (error) {
       console.error('復原紀錄範本失敗:', error);
       showProblem(t('templates.restoreFailed'), errorText(error));

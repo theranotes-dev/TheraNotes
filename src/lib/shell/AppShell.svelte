@@ -38,6 +38,9 @@
   let caseCount = $state<number | null>(null);
   let reminderShown = $state(false);
 
+  /** 新增與編輯個案：「儲存」在畫面右下角 */
+  const CLIENT_FORM_ROUTES = /^\/cases\/(new|[^/]+\/edit)$/;
+
   // 上次離開的畫面要在記下這次的畫面之前先讀出來
   const lastRoute = readLastRoute();
 
@@ -117,7 +120,7 @@
   caseId={groupPicking.current?.id ?? 0}
   name={groupPicking.current?.name ?? ''}
 />
-<Toaster raised={reminderShown} />
+<Toaster raised={reminderShown || CLIENT_FORM_ROUTES.test(page.route.id ?? '')} />
 <DonationReminder bind:shown={reminderShown} />
 <Tour />
 

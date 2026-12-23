@@ -99,6 +99,11 @@
   });
 
   /** 這一層可以選的項目 */
+  function roleOf(item: MenuAction) {
+    if (item.checked === undefined) return 'menuitem';
+    return item.single ? 'menuitemradio' : 'menuitemcheckbox';
+  }
+
   function itemsOf(level: HTMLElement | undefined): HTMLElement[] {
     return level
       ? [...level.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)')]
@@ -239,7 +244,7 @@
         class="item"
         class:danger={item.danger}
         class:open={level === 'main' && subIndex === index}
-        role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+        role={roleOf(item)}
         tabindex="-1"
         data-index={index}
         disabled={item.disabled}

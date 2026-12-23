@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   adjustOnce,
   isRepeatDate,
-  keptExceptions,
   moveSeries,
   occurrencesOn,
+  realignExceptions,
   restoreOnce
 } from './repeat.ts';
+import { addDays, parseYmd, toYmd } from '#lib/today/schedule.ts';
 import type { CalendarEvent, EventException } from './week.ts';
 
 // 2026-12-14（週一）到 12-20（週日）
@@ -94,10 +95,35 @@ describe('僅調整這一次', () => {
 
   it('改過重複規則後，只留下對得上的調整', () => {
     const kept = [exception('2026-12-16', '2026-12-18')];
-    expect(keptExceptions(kept, event)).toEqual(kept);
-    expect(keptExceptions(kept, { ...event, repeat_rule: 'none' })).toEqual([]);
-    expect(keptExceptions(kept, { ...event, event_date: '2026-11-05' })).toEqual([]);
-    expect(keptExceptions(kept, { ...event, repeat_until: '2026-12-10' })).toEqual([]);
+    const series = { ...event, exceptions: kept };
+    expect(realignExceptions(series, event)).toEqual(kept);
+    expect(realignExceptions(series, { ...event, repeat_rule: 'none' })).toEqual([]);
+    expect(realignExceptions(series, { ...event, repeat_rule: 'monthly' })).toEqual([]);
+    expect(realignExceptions(series, { ...event, repeat_until: '2026-12-10' })).toEqual([]);
+  });
+
+  it('只改系列的日期時，調整跟到同一週的新日期', () => {
+    const series = { ...event, exceptions: [exception('2026-12-16', '2026-12-18')] };
+    const dateAfter = (event_date: string) =>
+      realignExceptions(series, { ...event, event_date }).map((item) => item.original_date);
+    // 週三改成週四、週二；下一週的週四也是同一週的前後一天
+    const first = parseYmd(event.event_date)!;
+    expect(dateAfter(toYmd(addDays(first, 1)))).toEqual(['2026-12-17']);
+    expect(dateAfter(toYmd(addDays(first, -1)))).toEqual(['2026-12-15']);
+    expect(dateAfter(toYmd(addDays(first, 8)))).toEqual(['2026-12-17']);
+    // 延後一週開始，已調整的那一次不變；開始前的不再是其中一次
+    expect(dateAfter(toYmd(addDays(first, 7)))).toEqual(['2026-12-16']);
+    expect(dateAfter('2026-12-23')).toEqual([]);
+  });
+
+  it('每月的系列改日期時，調整跟到同一個月；該月沒有那一天就不留', () => {
+    const monthly = makeEvent({
+      event_date: '2026-10-30',
+      repeat_rule: 'monthly',
+      exceptions: [exception('2026-11-30', '2026-11-27'), exception('2026-12-30', '2026-12-28')]
+    });
+    const next = { ...monthly, event_date: '2026-10-31' };
+    expect(realignExceptions(monthly, next)).toEqual([exception('2026-12-31', '2026-12-28')]);
   });
 });
 

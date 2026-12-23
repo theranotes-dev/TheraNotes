@@ -73,6 +73,13 @@ describe('個案的右鍵選單', () => {
     expect(toasts).toHaveLength(0);
   });
 
+  it('沿用先前的結案日期時，訊息寫出日期', async () => {
+    const closed = (status: string) => ({ status, close_date: '2026-06-30' });
+    invoke.mockResolvedValue({ before: closed('晤談中'), after: closed('結案') });
+    await changeStatus(item, '結案');
+    expect(toasts.at(-1)?.message).toBe('測試甲 的狀態已改為結案，結案日期為 2026-06-30');
+  });
+
   it('選目前的狀態時不做任何事', async () => {
     await changeStatus(item, '晤談中');
     expect(invoke).not.toHaveBeenCalled();

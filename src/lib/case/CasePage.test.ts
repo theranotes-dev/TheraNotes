@@ -417,11 +417,11 @@ describe('個案頁', () => {
     await renderPage();
     await fireEvent.click(screen.getByRole('button', { name: '個案狀態：晤談中，變更狀態' }));
     const menu = screen.getByRole('menu', { name: '變更狀態' });
-    expect(within(menu).getByRole('menuitemcheckbox', { name: /晤談中/ })).toHaveAttribute(
+    expect(within(menu).getByRole('menuitemradio', { name: /晤談中/ })).toHaveAttribute(
       'aria-checked',
       'true'
     );
-    await fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: /結案/ }));
+    await fireEvent.click(within(menu).getByRole('menuitemradio', { name: /結案/ }));
     expect(invoke).toHaveBeenCalledWith(
       'change_case_status',
       expect.objectContaining({ caseId: 1, status: '結案' })

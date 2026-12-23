@@ -1,5 +1,6 @@
 <!--
-  新增行程（畫布 A4），也用來編輯既有的行程。重複的行程一次改整個系列；
+  新增行程（畫布 A4），也用來編輯既有的行程。重複的行程一次改整個系列，
+  只改其中一次時由這裡開啟 AdjustOnceDialog；
   單獨調整過的那一次（拖曳後選「僅這一次」）說明改到什麼時候，並可還原。
   畫布上「也寫入 Google 行事曆」那一區等外部行事曆連結做好才放。
 -->
@@ -13,7 +14,7 @@
   import '#lib/case/case.css';
   import TextField from '#lib/ui/TextField.svelte';
   import { EVENT_TITLE_MAX, eventErrorText, type EventInput } from './calendarData.ts';
-  import { keptExceptions } from './repeat.ts';
+  import { realignExceptions } from './repeat.ts';
   import type { CalendarEvent, RepeatRule } from './week.ts';
 
   type Props = {
@@ -27,6 +28,8 @@
     /** 回傳後端的錯誤代碼（或其他錯誤）；成功時回傳 null */
     onsave: (input: EventInput) => Promise<unknown>;
     ondelete: (event: CalendarEvent) => void;
+    /** 只調整點選的這一次 */
+    onadjust?: () => void;
     onrestore?: () => void;
   };
 
@@ -37,6 +40,7 @@
     adjustedTo = null,
     onsave,
     ondelete,
+    onadjust,
     onrestore
   }: Props = $props();
 
@@ -101,7 +105,7 @@
       start_time: start,
       end_time: end,
       notes: notes.trim() || null,
-      exceptions: keptExceptions(event?.exceptions ?? [], series)
+      exceptions: event ? realignExceptions(event, series) : []
     });
     saving = false;
     if (error === null) {
@@ -144,7 +148,10 @@
         {/each}
       </div>
       {#if event && event.repeat_rule !== 'none'}
-        <span class="cp-cap">{t('event.repeatNote')}</span>
+        <span class="cp-cap">
+          {t('event.repeatNote')}
+          <button type="button" class="cp-link" onclick={onadjust}>{t('event.adjustOnce')}</button>
+        </span>
       {/if}
       {#if event && adjustedTo}
         <span class="cp-cap">

@@ -67,8 +67,8 @@ export function inputOf(event: CalendarEvent): EventInput {
   };
 }
 
-/** 改過日期或重複規則後，只留下仍對得上的單次調整 */
-export function keptExceptions(exceptions: EventException[], next: Series): EventException[] {
+/** 只留下仍對得上重複規則的單次調整 */
+function keptExceptions(exceptions: EventException[], next: Series): EventException[] {
   if (next.repeat_rule === 'none') return [];
   return exceptions.filter((item) => isRepeatDate(next, item.original_date));
 }
@@ -134,6 +134,37 @@ function shiftOf(rule: CalendarEvent['repeat_rule'], from: string, to: string): 
     const day = parseYmd(date);
     return day ? toYmd(addDays(day, days)) : null;
   };
+}
+
+/**
+ * 在視窗裡改過系列的日期或重複規則後，要留下的單次調整。
+ * 只改日期時（例如週五改成週四），每一次的調整跟到同一週或同一個月的新日期。
+ */
+export function realignExceptions(event: CalendarEvent, next: Series): EventException[] {
+  if (next.repeat_rule !== event.repeat_rule || next.event_date === event.event_date) {
+    return keptExceptions(event.exceptions, next);
+  }
+  let shift: Shift;
+  if (next.repeat_rule === 'monthly') {
+    const target = parseYmd(next.event_date)?.getDate() ?? 0;
+    shift = (date) => {
+      const day = parseYmd(date);
+      return day && monthDate(day.getFullYear(), day.getMonth(), target);
+    };
+  } else {
+    // 相差幾天，換算成 -3 到 3：系列延後一週開始時，已調整的那幾次仍在原本的日期
+    const days = dayNumber(next.event_date) - dayNumber(event.event_date);
+    const nearest = ((((days + 3) % 7) + 7) % 7) - 3;
+    shift = (date) => {
+      const day = parseYmd(date);
+      return day && toYmd(addDays(day, nearest));
+    };
+  }
+  const moved = event.exceptions.flatMap((item) => {
+    const date = shift(item.original_date);
+    return date ? [{ ...item, original_date: date }] : [];
+  });
+  return keptExceptions(moved, next);
 }
 
 /** 系列的下一次（不看結束日期） */

@@ -133,6 +133,26 @@ describe('設定「紀錄範本」', () => {
     expect(screen.queryByText('無法儲存範本')).not.toBeInTheDocument();
   });
 
+  it('離開輸入框時已開始寫入但失敗，也不切換到另一份', async () => {
+    render(TemplateSettings);
+    failSave = true;
+    await fireEvent.input(await field('諮商紀錄'), { target: { value: '主訴：' } });
+    void fireEvent.focusOut(await field('諮商紀錄'));
+    await fireEvent.click(screen.getByRole('button', { name: '初談' }));
+    expect(await screen.findByText('無法儲存範本')).toBeInTheDocument();
+    expect((await field('名稱')).value).toBe('一般晤談');
+    expect((await field('諮商紀錄')).value).toBe('主訴：');
+  });
+
+  it('名稱不能用時切換到另一份，說明名稱沒有變', async () => {
+    render(TemplateSettings);
+    await fireEvent.input(await field('名稱'), { target: { value: '結案' } });
+    await fireEvent.click(screen.getByRole('button', { name: '初談' }));
+    await waitFor(async () => expect((await field('名稱')).value).toBe('初談'));
+    expect(toasts.at(-1)?.message).toBe('範本名稱維持「一般晤談」');
+    expect(templates[0].name).toBe('一般晤談');
+  });
+
   it('新增後直接修改名稱', async () => {
     render(TemplateSettings);
     await fireEvent.click(await screen.findByRole('button', { name: '新增範本' }));
