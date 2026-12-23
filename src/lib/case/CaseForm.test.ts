@@ -88,6 +88,8 @@ describe('新增個案', () => {
     render(CaseForm);
     const code = (await screen.findByLabelText(/個案代號/)) as HTMLInputElement;
     expect(code.value).toBe('115002');
+    // 個案代號已帶入，直接就能輸入姓名
+    await waitFor(() => expect(screen.getByPlaceholderText('請輸入姓名')).toHaveFocus());
     expect(screen.getByRole('button', { name: '未填' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '非二元性別' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '晤談中' })).toHaveAttribute('aria-pressed', 'true');

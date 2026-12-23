@@ -837,6 +837,10 @@
     flex-wrap: wrap;
     gap: 8px;
   }
+  .name-line b {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   .big {
     font-size: 18px;
   }
@@ -925,6 +929,13 @@
     color: inherit;
     text-align: left;
     cursor: pointer;
+  }
+  .item b {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .item .cap {
+    flex: none;
   }
   .item:hover b {
     color: var(--brand-strong);

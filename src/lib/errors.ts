@@ -34,6 +34,8 @@ const CODES: Record<string, MessageKey> = {
 /** SQLite 與作業系統的訊息中，知道該怎麼處理的幾種。28 與 112 是 Unix 與 Windows 的磁碟已滿 */
 const PATTERNS: [RegExp, MessageKey][] = [
   [/disk is full|\(os error (28|112)\)/i, 'files.error.diskFull'],
+  [/file is not a database|disk image is malformed/i, 'error.databaseDamaged'],
+  [/query returned no rows/i, 'error.notFound'],
   [/readonly database|disk I\/O error|unable to open database/i, 'error.databaseAccess'],
   [/\(os error \d+\)/, 'files.error.access']
 ];

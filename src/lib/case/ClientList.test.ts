@@ -194,10 +194,14 @@ describe('ClientList', () => {
     expect(goto).toHaveBeenCalledWith(expect.stringMatching(/cases\/new$/));
   });
 
-  it('讀取失敗時顯示訊息', async () => {
+  it('讀取失敗時顯示訊息，可以重新讀取', async () => {
     fail = true;
     render(ClientList);
     await waitFor(() => expect(screen.getByText('無法讀取個案清單')).toBeTruthy());
+    fail = false;
+    await fireEvent.click(screen.getByRole('button', { name: '重新讀取' }));
+    await ready();
+    expect(screen.queryByText('無法讀取個案清單')).toBeNull();
   });
 });
 

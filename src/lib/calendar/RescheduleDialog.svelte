@@ -124,7 +124,7 @@
     });
     saving = false;
     if (saved) open = false;
-    else errors = { other: t('calendar.failed') };
+    else errors = { other: t('calendar.failed.inDialog') };
   }
 </script>
 

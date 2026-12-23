@@ -153,8 +153,11 @@
   .toggle b {
     flex: 1;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
   .title {
+    min-width: 0;
+    overflow-wrap: anywhere;
     font-size: 16px;
   }
   .small {

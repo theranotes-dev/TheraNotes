@@ -160,9 +160,16 @@ export function visibleSections(visibility: Record<string, boolean>): FormSectio
   })).filter((section) => section.rows.length > 0);
 }
 
-/** 建議的個案代號：民國年加三位流水號（沿用 1.x 的規則） */
-export function suggestClientId(caseCount: number, now: Date): string {
-  return `${now.getFullYear() - 1911}${String(caseCount + 1).padStart(3, '0')}`;
+/**
+ * 建議的個案代號：民國年加三位流水號（沿用 1.x 的規則）。
+ * 刪除過個案時，用人數算出的號碼可能已有人使用，往後找到第一個沒有用過的。
+ */
+export function suggestClientId(cases: Pick<Case, 'client_id'>[], now: Date): string {
+  const used = new Set(cases.map((item) => item.client_id));
+  const idOf = (serial: number) => `${now.getFullYear() - 1911}${String(serial).padStart(3, '0')}`;
+  let serial = cases.length + 1;
+  while (used.has(idOf(serial))) serial += 1;
+  return idOf(serial);
 }
 
 /** 新個案的預設值：性別未填、晤談中、危機程度低、未通報，開案日期為今天 */

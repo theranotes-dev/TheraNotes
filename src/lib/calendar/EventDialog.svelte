@@ -113,7 +113,7 @@
       return;
     }
     const known = eventErrorText(error);
-    errors = known ? { [known.field]: known.message } : { other: t('calendar.failed') };
+    errors = known ? { [known.field]: known.message } : { other: t('calendar.failed.inDialog') };
   }
 </script>
 

@@ -16,6 +16,12 @@ describe('errorText', () => {
     expect(errorText('存取被拒。 (os error 5)')).toBe(t('files.error.access'));
   });
 
+  it('資料庫檔案損毀、資料已不存在', () => {
+    expect(errorText('file is not a database')).toBe(t('error.databaseDamaged'));
+    expect(errorText('database disk image is malformed')).toBe(t('error.databaseDamaged'));
+    expect(errorText('Query returned no rows')).toBe(t('error.notFound'));
+  });
+
   it('不認得的訊息不原樣顯示', () => {
     expect(errorText('UNIQUE constraint failed: cases.client_id')).toBe(t('error.unexpected'));
     expect(errorText(new Error('boom'))).toBe(t('error.unexpected'));

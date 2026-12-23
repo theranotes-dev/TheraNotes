@@ -49,6 +49,7 @@
   .label {
     font-size: 14px;
     font-weight: 500;
+    overflow-wrap: anywhere;
   }
   /* 設計系統的 .tn-field > span 會蓋過 .tn-hint 的字級，這裡還原成說明文字的樣式 */
   .tn-field > .tn-hint {

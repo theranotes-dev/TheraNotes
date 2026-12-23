@@ -63,6 +63,7 @@ describe('matchesQuery', () => {
     expect(matchesQuery(item, 'a2234')).toBe(true);
     expect(matchesQuery(item, '睡眠')).toBe(true);
     expect(matchesQuery(item, '＃睡眠')).toBe(true);
+    expect(matchesQuery(item, '＃＃睡眠')).toBe(true);
     expect(matchesQuery(item, '工作')).toBe(false);
   });
 
@@ -188,6 +189,8 @@ describe('frequentTags', () => {
 
   it('輸入 # 開頭的文字時只列出符合的標籤，排除已完全符合的', () => {
     expect(frequentTags(cases, '#家')).toEqual(['家庭']);
+    // 注音輸入法打出來的是全形
+    expect(frequentTags(cases, '＃家')).toEqual(['家庭']);
     expect(frequentTags(cases, '#家庭')).toEqual([]);
     expect(frequentTags(cases, '#')).toEqual(['睡眠', '家庭', '工作壓力']);
   });

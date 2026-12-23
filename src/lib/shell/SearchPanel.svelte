@@ -547,6 +547,10 @@
   .text {
     flex: 1;
     min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .option > :global(.cp-mono) {
+    flex: none;
   }
   .code {
     margin-left: 8px;
