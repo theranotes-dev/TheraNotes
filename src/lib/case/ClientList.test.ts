@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
@@ -8,6 +8,7 @@ vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) 
 
 import { search } from '#lib/shell/search.svelte.ts';
 import type { Case } from '#lib/types.ts';
+import MenuHost from '#lib/ui/MenuHost.svelte';
 import ClientList from './ClientList.svelte';
 
 function makeCase(id: number, name: string, fields: Partial<Case> = {}): Case {
@@ -197,5 +198,53 @@ describe('ClientList', () => {
     fail = true;
     render(ClientList);
     await waitFor(() => expect(screen.getByText('無法讀取個案清單')).toBeTruthy());
+  });
+});
+
+describe('清單較窄時', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(280);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('狀態收進選單，按鈕寫出目前的選擇與人數', async () => {
+    render(MenuHost);
+    render(ClientList);
+    await ready();
+    expect(screen.queryByRole('button', { name: '結案 1' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: '晤談中 4' }));
+    const item = (name: string) => screen.getByRole('menuitemcheckbox', { name });
+    expect(item('晤談中 4')).toHaveAttribute('aria-checked', 'true');
+    await fireEvent.click(item('結案 1'));
+    expect(names()).toContain('測試丁');
+    // 排序仍可使用
+    expect(screen.getByRole('combobox', { name: '排序方式' })).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('button', { name: '晤談中、結案 5' }));
+    await fireEvent.click(item('晤談中 4'));
+    await fireEvent.click(screen.getByRole('button', { name: '結案 1' }));
+    await fireEvent.click(item('結案 1'));
+    expect(screen.getByRole('button', { name: '所有狀態 5' })).toBeInTheDocument();
+    expect(names()).toHaveLength(5);
+  });
+
+  it('搜尋框用較短的提示，仍看得到個案代號', async () => {
+    render(ClientList);
+    await ready();
+    expect(screen.getByRole('searchbox')).toHaveAttribute('placeholder', '搜尋個案');
+    expect(screen.getByText('115001')).toBeInTheDocument();
+  });
+});
+
+describe('收合按鈕', () => {
+  it('只有開著個案時才有', async () => {
+    const { rerender } = render(ClientList, { collapsible: false });
+    await ready();
+    expect(screen.queryByRole('button', { name: '收合個案清單' })).toBeNull();
+    await rerender({ collapsible: true });
+    expect(screen.getByRole('button', { name: '收合個案清單' })).toHaveAttribute(
+      'title',
+      '收合個案清單 Ctrl Shift B'
+    );
   });
 });

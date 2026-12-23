@@ -1,8 +1,8 @@
 <!--
-  新增與編輯個案（畫布 A7、A41）。
-  左邊是欄位分類，右邊是各分類的欄位，下方固定一列顯示草稿狀態與儲存按鈕。
-  只顯示設定的表單欄位頁中啟用的欄位；沒有顯示的欄位保留原值。
-  附件在個案頁的附件分頁加入；表單裡只有家庭圖是檔案，儲存時才存入。
+  新增個案（畫布 A7）。已建立的個案在個案頁直接修改（CaseValue.svelte），不使用表單。
+  左邊是欄位分類，右邊是各分類的欄位，下方固定一列顯示草稿狀態與建立按鈕。
+  只顯示設定的表單欄位頁中啟用的欄位。
+  附件在個案頁的附件分頁加入；表單裡只有家庭圖是檔案，建立個案後才存入。
 -->
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
@@ -17,7 +17,7 @@
   import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import { goToCases, notifyCasesChanged, openCase } from '#lib/navigation.ts';
   import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
-  import { isFortnightly, toYmd, weekdaysInOrder } from '#lib/today/schedule.ts';
+  import { toYmd, weekdaysInOrder } from '#lib/today/schedule.ts';
   import type { Case } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -27,31 +27,24 @@
   import { addAttachment, attachmentErrorText, type NewFile } from './attachments.ts';
   import {
     clientIdTaken,
+    conflictName,
     controlOf,
     emptyForm,
     FILE_SLOTS,
-    followStatus,
-    fromCase,
     genderOptions,
     nextSlotDates,
     nextTurn,
     parseDraft,
     serialize,
-    serializeDraft,
     slotConflicts,
     suggestClientId,
     toAddArgs,
-    toCase,
     visibleSections,
     type CaseFormValues
   } from './caseForm.ts';
   import { optionsOf, valueText } from './values.ts';
   import './case.css';
 
-  /** 有 caseId 是編輯，沒有是新增 */
-  let { caseId = null }: { caseId?: number | null } = $props();
-
-  let original = $state<Case | null>(null);
   let others = $state<Case[]>([]);
   let visibility = $state<Record<string, boolean>>({});
   let form = $state<CaseFormValues>(emptyForm(toYmd(new Date())));
@@ -80,12 +73,9 @@
   const today = new Date();
 
   const sections = $derived(visibleSections(visibility));
-  const dirty = $derived(ready && serialize(form) !== initial);
   const hasPending = $derived(Object.values(pending).some(Boolean));
   const conflicts = $derived(
-    ready
-      ? slotConflicts(form, others, schedulePreferences.sessionMinutes, caseId ?? undefined)
-      : []
+    ready ? slotConflicts(form, others, schedulePreferences.sessionMinutes) : []
   );
 
   // 2024-01-01 是星期一，用來取得一到日的寫法；按鈕依每週起始日排列
@@ -174,17 +164,9 @@
       visibility = settings;
       others = list;
 
-      let start: CaseFormValues;
-      if (caseId !== null) {
-        const details = await invoke<Case>('get_case_details', { id: caseId });
-        original = details;
-        start = fromCase(details);
-        draft = createDraft({ kind: 'edit_case', caseId }, draftResult);
-      } else {
-        const now = new Date();
-        start = emptyForm(toYmd(now), suggestClientId(list.length, now));
-        draft = createDraft({ kind: 'new_case' }, draftResult);
-      }
+      const now = new Date();
+      const start = emptyForm(toYmd(now), suggestClientId(list.length, now));
+      draft = createDraft({ kind: 'new_case' }, draftResult);
       initial = serialize(start);
       form = start;
       try {
@@ -199,35 +181,12 @@
     }
   }
 
-  /** 從側欄或個案清單直接改了這位個案的狀態：沒有在表單裡動過的話，跟著更新 */
-  async function onCasesChanged() {
-    if (!ready || !original || left) return;
-    try {
-      const details = await invoke<Case>('get_case_details', { id: original.id });
-      if (left) return;
-      const opened = JSON.parse(initial) as CaseFormValues;
-      const latest = fromCase(details);
-      const { case_status, case_close_date } = details;
-      original = { ...original, case_status, case_close_date };
-      initial = serialize(followStatus(opened, opened.text, latest));
-      form = followStatus(form, opened.text, latest);
-      if (restoredOver) restoredOver = followStatus(restoredOver, opened.text, latest);
-    } catch (error) {
-      console.error('重新讀取個案狀態失敗:', error);
-    }
-  }
-
   onMount(() => {
     void load();
     // Ctrl S
     const onSave = () => void save();
-    const onChanged = () => void onCasesChanged();
     window.addEventListener('app-save-trigger', onSave);
-    window.addEventListener('cases-changed', onChanged);
-    return () => {
-      window.removeEventListener('app-save-trigger', onSave);
-      window.removeEventListener('cases-changed', onChanged);
-    };
+    return () => window.removeEventListener('app-save-trigger', onSave);
   });
 
   // 離開時把還沒寫入的草稿寫進資料庫（已儲存或已取消的不再寫）
@@ -244,7 +203,7 @@
     const content = serialize(form);
     if (!ready || !draft || left) return;
     if (content !== initial) {
-      draft.save(serializeDraft(form, JSON.parse(initial) as CaseFormValues));
+      draft.save(content);
       unsavedDraft = true;
     } else if (unsavedDraft) {
       unsavedDraft = false;
@@ -257,7 +216,7 @@
   function validate(): boolean {
     const next: typeof errors = {};
     if (!form.client_id.trim()) next.client_id = t('caseForm.error.client_id');
-    else if (clientIdTaken(form.client_id, others, caseId ?? undefined)) {
+    else if (clientIdTaken(form.client_id, others)) {
       next.client_id = t('caseForm.error.taken');
     }
     if (!form.name.trim()) next.name = t('caseForm.error.name');
@@ -280,53 +239,29 @@
     }
     saving = true;
     try {
-      let savedId: number;
       const failedUploads: string[] = [];
-      if (original) {
-        savedId = original.id;
-        // 先存入附件，把參照寫進對應欄位
-        for (const slot of FILE_SLOTS) {
-          const file = pending[slot];
-          if (!file) continue;
-          try {
-            form.text[slot] = await addAttachment(file, savedId);
-          } catch (error) {
-            console.error('加入附件失敗:', error);
-            saveError = t('common.field', {
+      const savedId = await invoke<number>('add_case', toAddArgs(form));
+      // 附件要等個案建立後才能存入（附件屬於個案）
+      for (const slot of FILE_SLOTS) {
+        const file = pending[slot];
+        if (!file) continue;
+        try {
+          await addAttachment(file, savedId, slot);
+        } catch (error) {
+          console.error('加入附件失敗:', error);
+          failedUploads.push(
+            t('caseForm.uploadFailed.item', {
               name: labelOf(slot),
-              value: attachmentErrorText(error)
-            });
-            return;
-          }
-          pending[slot] = null;
-        }
-        await invoke('update_case', { caseData: toCase(form, original) });
-        // 1.x 的行事曆還在聽這個事件
-        window.dispatchEvent(new CustomEvent('case-updated', { detail: { caseId: savedId } }));
-      } else {
-        savedId = await invoke<number>('add_case', toAddArgs(form));
-        // 附件要等個案建立後才能存入（附件屬於個案）
-        for (const slot of FILE_SLOTS) {
-          const file = pending[slot];
-          if (!file) continue;
-          try {
-            await addAttachment(file, savedId, slot);
-          } catch (error) {
-            console.error('加入附件失敗:', error);
-            failedUploads.push(
-              t('caseForm.uploadFailed.item', {
-                name: labelOf(slot),
-                reason: attachmentErrorText(error)
-              })
-            );
-          }
+              reason: attachmentErrorText(error)
+            })
+          );
         }
       }
       left = true;
       await draft?.discard();
       dismissProblem('record.draftFailed');
       notifyCasesChanged();
-      showToast(t(original ? 'caseForm.updated' : 'caseForm.created'));
+      showToast(t('caseForm.created'));
       if (failedUploads.length > 0) {
         showProblem(
           t('caseForm.uploadFailed'),
@@ -346,8 +281,7 @@
     left = true;
     await draft?.discard();
     dismissProblem('record.draftFailed');
-    if (caseId !== null) void openCase(caseId);
-    else void goToCases();
+    void goToCases();
   }
 
   function goToSection(id: string) {
@@ -367,12 +301,6 @@
       if (element && element.getBoundingClientRect().top - top <= 48) current = section.id;
     }
     activeSection = current;
-  }
-
-  function conflictName(other: Case): string {
-    return isFortnightly(other)
-      ? t('caseForm.conflict.fortnightly', { name: other.name })
-      : other.name;
   }
 
   function slotText(): string {
@@ -398,16 +326,10 @@
       <nav class="cp-crumb" aria-label={t('case.crumb')}>
         <a href={resolve('/cases')}>{t('nav.cases')}</a>
         <span>/</span>
-        {#if original}
-          <a href={resolve('/cases/[id=integer]', { id: original.id })}>{original.name}</a>
-          <span>/</span>
-          <b>{t('caseForm.edit.crumb')}</b>
-        {:else}
-          <b>{t('caseForm.new.title')}</b>
-        {/if}
+        <b>{t('caseForm.new.title')}</b>
       </nav>
       <div class="cp-row">
-        <h1 class="cp-t2">{t(original ? 'caseForm.edit.title' : 'caseForm.new.title')}</h1>
+        <h1 class="cp-t2">{t('caseForm.new.title')}</h1>
         <span class="cp-sp"></span>
         <span class="cp-cap">{t('caseForm.required')}</span>
       </div>
@@ -616,7 +538,7 @@
                   />
                 </svg>
                 <div>
-                  {t(original ? 'caseForm.conflict.edit' : 'caseForm.conflict.new', {
+                  {t('caseForm.conflict.new', {
                     slot: slotText(),
                     names: formatList(conflicts.map(conflictName))
                   })}
@@ -629,7 +551,7 @@
     </div>
 
     <div class="cp-row foot">
-      {#if draftFailed && (!original || dirty)}
+      {#if draftFailed}
         <span class="cp-cap status" role="status">{t('record.draftFailed')}</span>
       {:else if restoredOver}
         <span class="cp-row cp-cap status" role="status">
@@ -639,20 +561,16 @@
             {t('record.draftDiscard')}
           </button>
         </span>
-      {:else if original ? dirty || hasPending : draftSaved}
+      {:else if draftSaved}
         <span class="cp-row cp-cap status" role="status">
           <span class="dot"></span>
-          {#if original}
-            {t('caseForm.unsaved')}
-          {:else}
-            {t(hasPending ? 'caseForm.draftSaved.withoutFile' : 'caseForm.draftSaved')}
-          {/if}
+          {t(hasPending ? 'caseForm.draftSaved.withoutFile' : 'caseForm.draftSaved')}
         </span>
       {/if}
       <span class="cp-sp"></span>
       <Button onclick={() => void cancel()}>{t('common.cancel')}</Button>
       <Button variant="primary" disabled={saving} onclick={() => void save()}>
-        {t(original ? 'caseForm.save' : 'caseForm.create')}
+        {t('caseForm.create')}
       </Button>
     </div>
   {/if}

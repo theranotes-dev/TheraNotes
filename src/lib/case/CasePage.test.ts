@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
@@ -13,6 +13,7 @@ const goto = vi.fn();
 vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) }));
 
 import { exportCase, showRecord } from '#lib/navigation.ts';
+import { togglePane } from '#lib/shell/panes.svelte.ts';
 import type { Case, Session } from '#lib/types.ts';
 import type { Attachment } from './attachments.ts';
 import MenuHost from '#lib/ui/MenuHost.svelte';
@@ -140,9 +141,11 @@ describe('個案頁', () => {
     expect(screen.getByText('T001')).toBeInTheDocument();
     expect(screen.getByText('危機 中')).toBeInTheDocument();
     await waitFor(() =>
-      expect(
-        screen.getByText(plain('每週六 14:00，諮商室 B　·　已晤談 3 次　·　下次：今天 14:00'))
-      ).toBeInTheDocument()
+      expect([...document.querySelectorAll('.part')].map((part) => part.textContent)).toEqual([
+        '每週六 14:00，諮商室 B　·　',
+        '已晤談 3 次　·　',
+        '下次：今天 14:00'
+      ])
     );
   });
 
@@ -209,14 +212,14 @@ describe('個案頁', () => {
     expect(toasts).toHaveLength(0);
   });
 
-  it('基本資料：敏感欄位預設遮住，按顯示才看得到；沒填的欄位不列', async () => {
+  it('基本資料：敏感欄位預設遮住，按顯示才看得到；沒填的欄位寫「未填寫」', async () => {
     await renderPage();
     await fireEvent.click(screen.getByRole('tab', { name: '基本資料' }));
     expect(screen.getByText('A2●●●●●●21')).toBeInTheDocument();
     expect(screen.queryByText('A223456721')).not.toBeInTheDocument();
     expect(screen.getByText('0912-●●●-●●8')).toBeInTheDocument();
     expect(screen.getByText('1996-03-12（30 歲）')).toBeInTheDocument();
-    expect(screen.queryByText('Email')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Email：未填寫' })).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole('button', { name: '顯示身分證字號' }));
     expect(screen.getByText('A223456721')).toBeInTheDocument();
@@ -235,10 +238,10 @@ describe('個案頁', () => {
     expect(screen.getByText(/另有 2 個已填寫的欄位未顯示/)).toBeInTheDocument();
   });
 
-  it('沒有關閉任何已填寫的欄位時，只說明未填寫的欄位已收合', async () => {
+  it('沒有關閉任何已填寫的欄位時，只說明可以點選修改', async () => {
     await renderPage();
     await fireEvent.click(screen.getByRole('tab', { name: '基本資料' }));
-    expect(screen.getByText(/未填寫的欄位已收合/)).toBeInTheDocument();
+    expect(screen.getByText('點選內容即可修改。')).toBeInTheDocument();
     expect(screen.queryByText(/未顯示/)).not.toBeInTheDocument();
   });
 
@@ -403,6 +406,22 @@ describe('個案頁', () => {
     pickGroups(null);
   });
 
+  it('有結案日期時，設定關閉這個欄位仍在摘要與基本資料顯示；沒有時不列', async () => {
+    visibility = { show_case_close_date: false };
+    await renderPage();
+    const summary = () => screen.getByRole('complementary', { name: '個案摘要' });
+    expect(within(summary()).queryByText('結案日期')).not.toBeInTheDocument();
+    cleanup();
+
+    item = { ...item, case_status: '結案', case_close_date: '2026-12-23' };
+    await renderPage();
+    expect(within(summary()).getByText('結案日期')).toBeInTheDocument();
+    expect(within(summary()).getByText('2026-12-23')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('tab', { name: '基本資料' }));
+    expect(screen.getByText('2026-12-23')).toBeInTheDocument();
+    expect(screen.queryByText(/已填寫的欄位未顯示/)).not.toBeInTheDocument();
+  });
+
   it('點狀態標籤直接變更；改為結案時說明已填入結案日期，並可復原', async () => {
     const usual = invoke.getMockImplementation()!;
     const before = { status: '晤談中', close_date: null };
@@ -477,5 +496,30 @@ describe('個案頁', () => {
     expect(await screen.findByText('無法讀取個案資料')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: '重新讀取' }));
     expect(await screen.findByRole('heading', { level: 1, name: '測試甲' })).toBeInTheDocument();
+  });
+});
+
+describe('版面較窄或清單收合時', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('摘要收成一列放在紀錄上方，按下後展開', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+    render(CasePage, { caseId: 1 });
+    const fold = await screen.findByRole('button', { name: /^個案摘要/ });
+    expect(plain(fold.textContent ?? '')).toContain('每週六 14:00、諮商室 B、危機程度 中');
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('通報狀況')).toBeNull();
+    await fireEvent.click(fold);
+    expect(fold).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('通報狀況')).toBeInTheDocument();
+  });
+
+  it('清單收合後，路徑前面有展開的按鈕', async () => {
+    render(CasePage, { caseId: 1 });
+    await screen.findByRole('heading', { name: '測試甲' });
+    expect(screen.queryByRole('button', { name: '展開個案清單' })).toBeNull();
+    await togglePane('clientList');
+    await fireEvent.click(await screen.findByRole('button', { name: '展開個案清單' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '展開個案清單' })).toBeNull());
   });
 });

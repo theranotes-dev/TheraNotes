@@ -17,7 +17,6 @@
   import PathField from '#lib/ui/PathField.svelte';
   import { withoutClosing } from '#lib/shell/closeGuard.ts';
   import '#lib/case/case.css';
-  import { backupsFolder, type BackupSettings, type BackupSummary } from './backup.ts';
 
   type BackupInfo = {
     createdAt: string | null;
@@ -112,11 +111,7 @@
   /** 檔案視窗先打開備份所在的資料夾 */
   async function startFolder(): Promise<string | undefined> {
     try {
-      const settings = await invoke<BackupSettings>('get_backup_settings');
-      const folder = settings.backup_dir ?? (await invoke<string>('get_current_db_dir'));
-      const summary = await invoke<BackupSummary>('backup_summary', { backupDir: folder });
-      if (summary.count > 0) return backupsFolder(folder);
-      return summary.folderExists ? folder : undefined;
+      return (await invoke<string | null>('restore_start_folder')) ?? undefined;
     } catch (folderError) {
       console.error('讀取備份資料夾失敗:', folderError);
       return undefined;

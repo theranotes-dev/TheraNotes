@@ -475,6 +475,11 @@ pub fn check_legacy_password(db: &Path, password: &str) -> Result<(), UpgradeErr
         })
 }
 
+/// 兩個檔案的內容是否完全相同
+pub fn is_identical(a: &Path, b: &Path) -> io::Result<bool> {
+    same_content(&mut File::open(a)?, 0, b, 0, &mut |_| {})
+}
+
 /// 原樣複製一個資料庫檔（`.tndb` 或 `.db`）：寫暫存檔、落盤、逐位元組比對後才改名。
 /// 來源有尚未完成的寫入時拒絕。`dst` 已存在時會被取代。
 pub fn copy_verified(src: &Path, dst: &Path) -> io::Result<()> {

@@ -55,11 +55,6 @@ export function startNewCase() {
   return goto(resolve('/cases/new'));
 }
 
-/** 開啟編輯個案資料的表單 */
-export function editCase(id: number) {
-  return goto(resolve('/cases/[id=integer]/edit', { id }));
-}
-
 /** 搜尋個案清單（Alt F）：清單已經在畫面上就直接聚焦搜尋框，否則先切到個案頁 */
 export async function focusCaseSearch() {
   const search = document.getElementById('case-search');
@@ -118,6 +113,24 @@ export function takeShownRecord(caseId: number): number | null {
   const { sessionId } = shownRecord;
   shownRecord = null;
   return sessionId;
+}
+
+type ShownEvent = { date: string; key: string };
+let shownEvent: ShownEvent | null = null;
+
+/** 開啟行事曆並移到行程所在的那一天（從搜尋結果過來）。key 是行事曆上那一格的代號 */
+export async function showEvent(shown: ShownEvent) {
+  shownEvent = shown;
+  await goToCalendar();
+  // 已經在行事曆時不會重新開啟，要另外通知
+  window.dispatchEvent(new CustomEvent('show-event'));
+}
+
+/** 行事曆取走要移到的行程（只能取一次） */
+export function takeShownEvent(): ShownEvent | null {
+  const shown = shownEvent;
+  shownEvent = null;
+  return shown;
 }
 
 /** 開啟目前個案頁的匯出視窗 */

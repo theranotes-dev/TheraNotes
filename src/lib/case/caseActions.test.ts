@@ -35,7 +35,7 @@ describe('個案的右鍵選單', () => {
     expect(labels(caseMenu(item))).toEqual([
       '開啟個案',
       '新增紀錄',
-      '編輯資料',
+      '調整欄位',
       '—',
       '變更狀態',
       '釘選於側欄',

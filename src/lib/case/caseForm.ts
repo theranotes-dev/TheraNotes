@@ -1,6 +1,6 @@
 // 新增與編輯個案表單（畫布 A7、A41）的規則：分類與欄位的排列、預設值、送出前的整理。
 // 這裡只做計算，不讀寫資料庫，方便測試。
-import type { MessageKey } from '#lib/i18n/index.svelte.ts';
+import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 import {
   addDays,
   isFortnightly,
@@ -246,6 +246,20 @@ function repeatOf(
   return { recurr_interval_weeks: next ? 2 : 1, recurr_anchor_date: next };
 }
 
+/** 個案頁直接修改固定時段時要存入的欄位。沒有選星期幾就是沒有固定時段，開始時間一併清空 */
+export function scheduleChanges(
+  values: CaseFormValues,
+  now = new Date()
+): Record<string, string | number | null> {
+  const day = values.recurr_day_of_week;
+  return {
+    recurr_day_of_week: day,
+    recurr_start_time: (day && values.text.recurr_start_time) || null,
+    ...repeatOf(values, now),
+    is_flexible_time: values.is_flexible_time ? 1 : 0
+  };
+}
+
 function snakeToCamel(name: string): string {
   return name.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
 }
@@ -269,55 +283,15 @@ export function toAddArgs(values: CaseFormValues, now = new Date()): Record<stri
   return args;
 }
 
-/** update_case 指令要的整筆個案資料；表單沒有的欄位（例如請假次數）保留原值 */
-export function toCase(values: CaseFormValues, original: Case, now = new Date()): Case {
-  return {
-    ...original,
-    ...cleaned(values),
-    client_id: values.client_id.trim(),
-    name: values.name.trim(),
-    recurr_day_of_week: values.recurr_day_of_week,
-    ...repeatOf(values, now),
-    is_flexible_time: values.is_flexible_time ? 1 : 0,
-    is_recorded: values.is_recorded ? 1 : 0
-  } as Case;
-}
-
-/** 「有沒有改過」的比對用這個字串 */
+/** 「有沒有改過」的比對與草稿用這個字串 */
 export function serialize(values: CaseFormValues): string {
   return JSON.stringify(values);
-}
-
-/** 不必開啟表單就能改的欄位：在個案頁或右鍵選單直接變更狀態 */
-const STATUS_FIELDS = ['case_status', 'case_close_date'];
-
-/**
- * 狀態在別處改過（opened 變成 latest）時，表單裡沒有動過的就跟著更新，
- * 儲存表單才不會改回去。使用者在表單裡改過其中一項時，兩項都保留表單的內容。
- */
-export function followStatus(
-  values: CaseFormValues,
-  opened: Record<string, unknown>,
-  latest: CaseFormValues
-): CaseFormValues {
-  if (STATUS_FIELDS.some((field) => values.text[field] !== opened[field])) return values;
-  const text = { ...values.text };
-  for (const field of STATUS_FIELDS) text[field] = latest.text[field];
-  return { ...values, text };
-}
-
-/** 草稿的內容。連同開啟表單時的狀態一起存，帶回時才知道使用者有沒有在表單裡改過 */
-export function serializeDraft(values: CaseFormValues, opened: CaseFormValues): string {
-  const status = Object.fromEntries(STATUS_FIELDS.map((field) => [field, opened.text[field]]));
-  return JSON.stringify({ ...values, opened: status });
 }
 
 /** 讀回草稿；格式不對時回傳 null */
 export function parseDraft(saved: string, base: CaseFormValues): CaseFormValues | null {
   try {
-    const data = JSON.parse(saved) as Partial<CaseFormValues> & {
-      opened?: Record<string, unknown>;
-    };
+    const data = JSON.parse(saved) as Partial<CaseFormValues>;
     if (!data || typeof data !== 'object' || typeof data.text !== 'object' || !data.text) {
       return null;
     }
@@ -329,7 +303,7 @@ export function parseDraft(saved: string, base: CaseFormValues): CaseFormValues 
       if (FILE_SLOTS.includes(field) && value !== '') continue;
       text[field] = value;
     }
-    const values: CaseFormValues = {
+    return {
       client_id: typeof data.client_id === 'string' ? data.client_id : base.client_id,
       name: typeof data.name === 'string' ? data.name : base.name,
       recurr_day_of_week:
@@ -351,8 +325,6 @@ export function parseDraft(saved: string, base: CaseFormValues): CaseFormValues 
       is_recorded: Boolean(data.is_recorded),
       text
     };
-    // 較早的草稿沒有記下開啟時的狀態
-    return data.opened ? followStatus(values, data.opened, base) : values;
   } catch {
     return null;
   }
@@ -388,6 +360,13 @@ export function slotConflicts(
     const otherStart = minutesOf(other.recurr_start_time ?? '');
     return otherStart !== null && Math.abs(otherStart - start) < sessionMinutes;
   });
+}
+
+/** 時段重疊的提醒裡怎麼寫個案的名字 */
+export function conflictName(other: Case): string {
+  return isFortnightly(other)
+    ? t('caseForm.conflict.fortnightly', { name: other.name })
+    : other.name;
 }
 
 /** 個案代號是否已被其他個案使用 */

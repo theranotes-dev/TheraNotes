@@ -4,7 +4,8 @@
 //! 附件存在資料庫裡，所以備份一定包含附件。備份以備份當時的密碼加密。
 //!
 //! 檔名：`TheraNotes_backup_YYYYMMDD_HHMMSS.tndb`。同一秒內有第二份時加上 `_2`、`_3`…。
-//! 備份放在使用者選擇的資料夾底下的 `backups/` 子資料夾。
+//! 備份放在使用者選擇的資料夾底下的 `backups/` 子資料夾；沒有選過時放在預設的位置，
+//! 每個資料庫各有一個子資料夾（[`own_folder`]）。
 //!
 //! 還原備份之前保留的資料放在同一個子資料夾，檔名是 `TheraNotes_before_restore_…`。
 //! 它不算在保留份數內，也不會被自動清理：那是反悔還原的唯一依據，由使用者自己決定何時刪除。
@@ -16,6 +17,8 @@ use std::time::Duration;
 
 use chrono::NaiveDateTime;
 
+use crate::device_settings::Database;
+use crate::open_file;
 use crate::tndb::convert;
 
 /// 備份檔名的開頭
@@ -56,6 +59,73 @@ pub struct Summary {
 /// 把使用者設定的份數限制在允許範圍內
 pub fn clamp_keep_count(keep: u32) -> u32 {
     keep.clamp(MIN_KEEP_COUNT, MAX_KEEP_COUNT)
+}
+
+/// 預設位置 `root` 底下，屬於 `database` 的資料夾：檔名加上識別碼的開頭，例如
+/// `TheraNotes-3f2a9c1b`。資料庫改名之後仍用原本那一個。
+///
+/// 讀不到識別碼時回傳 `root` 本身，使用者可以在裡面找。
+pub fn own_folder(root: &Path, database: &Database) -> PathBuf {
+    let Some(id) = &database.id else {
+        return root.to_path_buf();
+    };
+    let suffix = format!("-{}", &id[..id.len().min(8)]);
+    let existing = fs::read_dir(root).ok().and_then(|entries| {
+        entries
+            .flatten()
+            .find(|entry| entry.file_name().to_string_lossy().ends_with(&suffix))
+    });
+    match existing {
+        Some(entry) => entry.path(),
+        None => {
+            let stem = database.path.file_stem().unwrap_or_default();
+            root.join(format!("{}{suffix}", stem.to_string_lossy()))
+        }
+    }
+}
+
+/// 建立預設的備份位置。Windows 上以圓點開頭的資料夾不會自動隱藏，另外設定。
+pub fn prepare_root(root: &Path) -> io::Result<()> {
+    if root.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(root)?;
+    #[cfg(windows)]
+    if let Some(folder) = root.ancestors().find(|folder| {
+        folder
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+    }) {
+        hide(folder);
+    }
+    Ok(())
+}
+
+/// 隱藏資料夾。沒有成功也不影響備份
+#[cfg(windows)]
+fn hide(folder: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{SetFileAttributesW, FILE_ATTRIBUTE_HIDDEN};
+
+    let path: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: `path` 以 0 結尾，呼叫期間一直有效
+    if unsafe { SetFileAttributesW(path.as_ptr(), FILE_ATTRIBUTE_HIDDEN) } == 0 {
+        eprintln!("無法隱藏備份資料夾: {}", io::Error::last_os_error());
+    }
+}
+
+/// 資料夾裡有沒有可以還原的檔案（一般備份、還原前與升級前保留的資料）
+pub fn has_backups(folder: &Path) -> bool {
+    fs::read_dir(folder).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            let path = entry.path();
+            let is_database = convert::has_tndb_extension(&path)
+                || path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("db"));
+            is_database && open_file::is_backup(&path)
+        })
+    })
 }
 
 /// 解析備份檔名，回傳建立時間與序號；不是備份檔時回傳 `None`
@@ -138,11 +208,22 @@ pub fn summary(backups_dir: &Path) -> io::Result<Summary> {
 /// 只算與 `just_created` 同一個資料庫的備份。同一個資料夾可能放了好幾個資料庫的備份，
 /// 屬於其他資料庫或無法分辨的一律留著。
 ///
+/// 這個資料庫有複本時，兩者的備份分辨不出屬於哪一個。`own` 列出這個檔案自己建立的備份，
+/// 有給的話只算、也只刪這些。
+///
 /// `just_created` 是剛完成的那一份，一定留下。新舊看的是檔名上的時間，電腦的時間調整過
 /// （或到了較晚的時區）時，剛完成的那一份反而可能排在後面。
-pub fn prune(backups_dir: &Path, keep: u32, just_created: &Path) -> io::Result<Vec<PathBuf>> {
+pub fn prune(
+    backups_dir: &Path,
+    keep: u32,
+    just_created: &Path,
+    own: Option<&[PathBuf]>,
+) -> io::Result<Vec<PathBuf>> {
     let keep = clamp_keep_count(keep) as usize;
     let mut backups = list(backups_dir)?;
+    if let Some(own) = own {
+        backups.retain(|backup| backup.path == just_created || own.contains(&backup.path));
+    }
     // 份數還不到就不必打開每一份來分辨（雲端資料夾裡的檔案一讀就會下載）
     if backups.len() <= keep {
         return Ok(Vec::new());

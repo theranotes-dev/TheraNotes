@@ -50,6 +50,24 @@ fn content_hash(conn: &Connection) -> String {
         .collect()
 }
 
+/// 升級前的備份放在 `備份` 資料夾
+fn upgrade_with_backup(
+    conn: &Connection,
+    path: &Path,
+    fail_after: Option<u32>,
+) -> Result<Option<PathBuf>, UpgradeFailure> {
+    let folder = backups(path);
+    let folders = move || {
+        std::fs::create_dir_all(&folder).unwrap();
+        vec![folder.clone()]
+    };
+    upgrade::migrate_with_backup(conn, path, Some(&folders), fail_after)
+}
+
+fn backups(path: &Path) -> PathBuf {
+    path.with_file_name("備份")
+}
+
 /// 在暫存資料夾準備一份 v8 的 .tndb
 fn v8_tndb(dir: &Path) -> (PathBuf, String) {
     let password = fixture_password();
@@ -78,10 +96,13 @@ fn a_backup_is_made_before_upgrading_and_matches_the_old_data() {
     assert_eq!(upgrade::pending_upgrade(&conn).unwrap(), Some(8));
     let before = content_hash(&conn);
 
-    let backup = upgrade::migrate_with_backup(&conn, &path, true, None)
+    let backup = upgrade_with_backup(&conn, &path, None)
         .unwrap()
         .expect("應該要有升級前的備份");
-    assert_eq!(backup, dir.path().join("TheraNotes.before-upgrade-v8.tndb"));
+    assert_eq!(
+        backup,
+        backups(&path).join("TheraNotes.before-upgrade-v8.tndb")
+    );
     assert_eq!(get_db_version(&conn).unwrap(), CURRENT_SCHEMA_VERSION);
     assert_eq!(content_hash(&conn), before);
     assert_eq!(upgrade::pending_upgrade(&conn).unwrap(), None);
@@ -90,17 +111,16 @@ fn a_backup_is_made_before_upgrading_and_matches_the_old_data() {
     let old = tndb::open(&backup, &password).unwrap();
     assert_eq!(get_db_version(&old).unwrap(), 8);
     assert_eq!(content_hash(&old), before);
+    // 資料庫旁邊不留下任何檔案
+    assert_eq!(files_in(dir.path()), ["TheraNotes.tndb", "備份"]);
     assert_eq!(
-        files_in(dir.path()),
-        ["TheraNotes.before-upgrade-v8.tndb", "TheraNotes.tndb"]
+        files_in(&backups(&path)),
+        ["TheraNotes.before-upgrade-v8.tndb"]
     );
 
     // 已是最新版時不再備份，也不改動既有的備份
     let backup_bytes = std::fs::read(&backup).unwrap();
-    assert_eq!(
-        upgrade::migrate_with_backup(&conn, &path, true, None).unwrap(),
-        None
-    );
+    assert_eq!(upgrade_with_backup(&conn, &path, None).unwrap(), None);
     assert_eq!(std::fs::read(&backup).unwrap(), backup_bytes);
 }
 
@@ -111,8 +131,7 @@ fn a_failed_upgrade_leaves_the_database_as_it_was_and_keeps_the_backup() {
     let conn = tndb::open(&path, &password).unwrap();
     let before = content_hash(&conn);
 
-    let failure =
-        upgrade::migrate_with_backup(&conn, &path, true, Some(CURRENT_SCHEMA_VERSION)).unwrap_err();
+    let failure = upgrade_with_backup(&conn, &path, Some(CURRENT_SCHEMA_VERSION)).unwrap_err();
     let UpgradeFailure::Migration { backup, .. } = &failure else {
         panic!("預期是升級途中失敗：{failure:?}");
     };
@@ -137,10 +156,49 @@ fn a_failed_upgrade_leaves_the_database_as_it_was_and_keeps_the_backup() {
         before
     );
 
-    // 之後再試一次可以成功
-    upgrade::migrate_with_backup(&conn, &path, true, None).unwrap();
+    // 之後再試一次可以成功。內容沒有變，沿用上次的備份，不多占一份空間
+    assert_eq!(
+        upgrade_with_backup(&conn, &path, None).unwrap(),
+        Some(backup)
+    );
     assert_eq!(get_db_version(&conn).unwrap(), CURRENT_SCHEMA_VERSION);
     assert_eq!(content_hash(&conn), before);
+    assert_eq!(files_in(&backups(&path)).len(), 1);
+}
+
+#[test]
+fn an_earlier_backup_with_the_same_name_is_never_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, password) = v8_tndb(dir.path());
+    let folder = backups(&path);
+    std::fs::create_dir(&folder).unwrap();
+    let earlier = folder.join("TheraNotes.before-upgrade-v8.tndb");
+    std::fs::write(&earlier, "另一個資料庫升級前的資料").unwrap();
+
+    let conn = tndb::open(&path, &password).unwrap();
+    let backup = upgrade_with_backup(&conn, &path, None).unwrap().unwrap();
+
+    assert_eq!(backup, folder.join("TheraNotes.before-upgrade-v8-2.tndb"));
+    assert_eq!(
+        std::fs::read_to_string(&earlier).unwrap(),
+        "另一個資料庫升級前的資料"
+    );
+}
+
+#[test]
+fn the_backup_goes_to_the_next_folder_when_the_first_cannot_be_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, password) = v8_tndb(dir.path());
+    let conn = tndb::open(&path, &password).unwrap();
+    let folders = || vec![dir.path().join("不存在"), dir.path().to_path_buf()];
+
+    let backup = upgrade::migrate_with_backup(&conn, &path, Some(&folders), None).unwrap();
+
+    assert_eq!(
+        backup,
+        Some(dir.path().join("TheraNotes.before-upgrade-v8.tndb"))
+    );
+    assert!(!dir.path().join("不存在").exists());
 }
 
 #[test]
@@ -150,12 +208,9 @@ fn nothing_is_upgraded_when_the_backup_cannot_be_made() {
     let conn = tndb::open(&path, &password).unwrap();
     let before = content_hash(&conn);
 
-    // 備份的位置被一個非空的資料夾佔住，無法寫入
-    let blocked = upgrade::backup_path(&path, 8);
-    std::fs::create_dir(&blocked).unwrap();
-    std::fs::write(blocked.join("placeholder"), b"x").unwrap();
-
-    let failure = upgrade::migrate_with_backup(&conn, &path, true, None).unwrap_err();
+    // 備份的資料夾建立不了
+    let folders = || vec![dir.path().join("不存在")];
+    let failure = upgrade::migrate_with_backup(&conn, &path, Some(&folders), None).unwrap_err();
     assert!(matches!(failure, UpgradeFailure::Backup(_)), "{failure:?}");
     assert!(failure.to_string().contains("尚未升級"));
     assert_eq!(get_db_version(&conn).unwrap(), 8);
@@ -168,7 +223,7 @@ fn a_file_just_converted_from_db_needs_no_second_backup() {
     let (path, password) = v8_tndb(dir.path());
     let conn = tndb::open(&path, &password).unwrap();
     assert_eq!(
-        upgrade::migrate_with_backup(&conn, &path, false, None).unwrap(),
+        upgrade::migrate_with_backup(&conn, &path, None, None).unwrap(),
         None
     );
     assert_eq!(get_db_version(&conn).unwrap(), CURRENT_SCHEMA_VERSION);
@@ -182,10 +237,7 @@ fn a_new_database_is_not_an_upgrade() {
     let password = fixture_password();
     let conn = tndb::open(&path, &password).unwrap();
     assert_eq!(upgrade::pending_upgrade(&conn).unwrap(), None);
-    assert_eq!(
-        upgrade::migrate_with_backup(&conn, &path, true, None).unwrap(),
-        None
-    );
+    assert_eq!(upgrade_with_backup(&conn, &path, None).unwrap(), None);
     assert_eq!(get_db_version(&conn).unwrap(), CURRENT_SCHEMA_VERSION);
     assert_eq!(files_in(dir.path()), ["TheraNotes.tndb"]);
 }
@@ -195,12 +247,12 @@ fn a_database_from_a_newer_version_is_refused_untouched() {
     let dir = tempfile::tempdir().unwrap();
     let (path, password) = v8_tndb(dir.path());
     let conn = tndb::open(&path, &password).unwrap();
-    upgrade::migrate_with_backup(&conn, &path, false, None).unwrap();
+    upgrade::migrate_with_backup(&conn, &path, None, None).unwrap();
     conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION + 1)
         .unwrap();
     let before = content_hash(&conn);
 
-    let failure = upgrade::migrate_with_backup(&conn, &path, true, None).unwrap_err();
+    let failure = upgrade_with_backup(&conn, &path, None).unwrap_err();
     assert!(
         matches!(failure, UpgradeFailure::NewerThanApp),
         "{failure:?}"

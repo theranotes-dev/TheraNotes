@@ -1,6 +1,6 @@
 // 個案頁（畫布 A1、A10、A11）怎麼整理要顯示的資料：分頁、區塊、遮罩與幾行摘要文字。
 // 這裡只有純函式，畫面在 CasePage.svelte 等元件。
-import { formatWeekday, formatYmd } from '#lib/i18n/format.ts';
+import { formatWeekday, formatYmd, formatList } from '#lib/i18n/format.ts';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 import { addDays, isFortnightly, mondayOf } from '#lib/today/schedule.ts';
 import type { Case, Session } from '#lib/types.ts';
@@ -21,6 +21,11 @@ export type Panel = {
   prose?: boolean;
   sub?: { id: string; fields: FieldName[] };
 };
+
+/** 一個區塊的所有欄位，包括小節 */
+export function fieldsOf(panel: Panel): FieldName[] {
+  return [...panel.fields, ...(panel.sub?.fields ?? [])];
+}
 
 /** 基本資料分頁的區塊，兩個一列（畫布 A10） */
 export const BASIC_PANELS: Panel[] = [
@@ -66,12 +71,13 @@ export const CLINICAL_SIDE: Panel[] = [
 ];
 
 /** 個案摘要（紀錄分頁右邊）列出的項目 */
-export const SUMMARY_FIELDS: FieldName[] = [
+const SUMMARY_FIELDS: FieldName[] = [
   'schedule',
   'counseling_location',
   'risk_level',
   'report_status',
   'case_open_date',
+  'case_close_date',
   'leave_count'
 ];
 
@@ -133,6 +139,38 @@ function visibilityKey(field: FieldName): string {
 export function isVisible(field: FieldName, visibility: Record<string, boolean> | null): boolean {
   if (!visibility) return true;
   return visibility[visibilityKey(field)] !== false;
+}
+
+/**
+ * 個案頁要不要顯示這個欄位。結案日期預設在設定中關閉，但改成結案時會自動填入，
+ * 所以有日期就一定顯示，否則看不到填了什麼。
+ */
+export function isShown(
+  item: Case,
+  field: FieldName,
+  visibility: Record<string, boolean> | null
+): boolean {
+  return isVisible(field, visibility) || (field === 'case_close_date' && hasValue(item, field));
+}
+
+/** 個案摘要列出的欄位。結案日期在結案後，或已有日期時才列出 */
+export function summaryFields(item: Case, visibility: Record<string, boolean> | null): FieldName[] {
+  return SUMMARY_FIELDS.filter((field) =>
+    field === 'case_close_date'
+      ? hasValue(item, field) || item.case_status === '結案'
+      : isVisible(field, visibility)
+  );
+}
+
+/** 摘要收成一列時的文字（畫布 A161）：「每週六 14:00、諮商室 B、危機程度 中」，沒填的不寫 */
+export function summaryLine(item: Case, visibility: Record<string, boolean> | null): string {
+  const parts: string[] = [];
+  for (const field of ['schedule', 'counseling_location', 'risk_level'] as const) {
+    if (!isVisible(field, visibility) || !hasValue(item, field)) continue;
+    const text = fieldText(item, field);
+    parts.push(field === 'risk_level' ? `${fieldLabel(field)} ${text}` : text);
+  }
+  return formatList(parts);
 }
 
 /** 固定時段的星期幾（1 是週一），例如「週六」 */

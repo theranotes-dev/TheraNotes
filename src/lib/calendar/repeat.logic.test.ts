@@ -4,6 +4,7 @@ import {
   adjustOnce,
   isRepeatDate,
   moveSeries,
+  nearestOccurrence,
   occurrencesOn,
   realignExceptions,
   restoreOnce
@@ -35,6 +36,52 @@ const exception = (original: string, date: string, start = '15:00'): EventExcept
   start_time: start,
   end_time: '16:00'
 });
+describe('最近的一次', () => {
+  const nearest = (fields: Partial<CalendarEvent>, today = '2026-12-23') =>
+    nearestOccurrence(makeEvent(fields), today)?.date ?? null;
+
+  it('不重複的行程就是那一天，不論過去或以後', () => {
+    expect(nearest({})).toBe('2026-12-16');
+    expect(nearest({ event_date: '2027-08-01' })).toBe('2027-08-01');
+  });
+
+  it('重複的行程是今天起的下一次；還沒開始時是第一次', () => {
+    expect(nearest({ repeat_rule: 'weekly' })).toBe('2026-12-23');
+    expect(nearest({ repeat_rule: 'weekly' }, '2026-12-24')).toBe('2026-12-30');
+    expect(nearest({ repeat_rule: 'weekly', event_date: '2027-08-01' })).toBe('2027-08-01');
+    // 每月 31 日：二月沒有，下一次在三月
+    expect(nearest({ repeat_rule: 'monthly', event_date: '2026-10-31' }, '2027-02-01')).toBe(
+      '2027-03-31'
+    );
+  });
+
+  it('已經結束的系列是最後一次', () => {
+    expect(
+      nearest({ repeat_rule: 'weekly', event_date: '2026-10-07', repeat_until: '2026-11-13' })
+    ).toBe('2026-11-11');
+    expect(
+      nearest({ repeat_rule: 'monthly', event_date: '2026-01-31', repeat_until: '2026-06-30' })
+    ).toBe('2026-05-31');
+  });
+
+  it('單獨調整過的那一次依調整後的日期', () => {
+    const exceptions = [exception('2026-12-23', '2026-12-25')];
+    expect(nearest({ repeat_rule: 'weekly', exceptions })).toBe('2026-12-25');
+    // 移到系列結束之後很久
+    expect(
+      nearest({
+        repeat_rule: 'weekly',
+        repeat_until: '2026-12-16',
+        exceptions: [exception('2026-12-16', '2027-06-01')]
+      })
+    ).toBe('2027-06-01');
+  });
+
+  it('結束日期早於開始、一次也沒有時是 null', () => {
+    expect(nearest({ repeat_rule: 'weekly', repeat_until: '2026-12-01' })).toBeNull();
+  });
+});
+
 const dates = (fields: Partial<CalendarEvent>) =>
   occurrencesOn(makeEvent(fields), DATES).map((item) => item.date);
 

@@ -6,8 +6,9 @@ type Column = {
   usual: number;
   min: number;
   max: number;
-  /** 同一列的其他內容至少要留多寬；視窗變窄時欄位自動縮回，但不會比 usual 更窄 */
+  /** 同一列的其他內容至少要留多寬；視窗變窄時欄位自動縮回，但不會比 floor（預設是 usual）更窄 */
   rest: number;
+  floor?: number;
   /** 往哪個方向拖會變寬：在內容左邊的欄位往右 */
   grows: 'right' | 'left';
   /** 視窗至少多寬才並排；更窄時一次只顯示一欄或上下排列，不能調整 */
@@ -16,7 +17,17 @@ type Column = {
 
 export const COLUMNS = {
   sidebar: { usual: 220, min: 200, max: 360, rest: 800, grows: 'right', from: 0 },
-  clientList: { usual: 340, min: 280, max: 520, rest: 480, grows: 'right', from: 1181 },
+  clientList: { usual: 340, min: 240, max: 520, rest: 480, grows: 'right', from: 1181 },
+  // 視窗較窄時的個案清單，寬度另外記，不影響寬畫面時的寬度
+  clientListNarrow: {
+    usual: 280,
+    min: 240,
+    max: 520,
+    rest: 496,
+    floor: 240,
+    grows: 'right',
+    from: 761
+  },
   summary: { usual: 320, min: 260, max: 520, rest: 444, grows: 'left', from: 0 },
   reference: { usual: 430, min: 320, max: 720, rest: 440, grows: 'left', from: 1180 },
   calendarSide: { usual: 280, min: 240, max: 440, rest: 560, grows: 'left', from: 1041 }
@@ -53,10 +64,15 @@ const widths = $state<Partial<Record<ColumnName, number>>>(read());
 
 export const columnWidth = (name: ColumnName): number => widths[name] ?? COLUMNS[name].usual;
 
+/** 視窗放不下時最多縮到多窄 */
+export const floorOf = (name: ColumnName): number => {
+  const { usual, floor }: Column = COLUMNS[name];
+  return floor ?? usual;
+};
+
 /** 寫給 CSS 的寬度：視窗放不下時縮回，百分比是相對於這一列 */
 export function columnCss(name: ColumnName): string {
-  const { usual, rest } = COLUMNS[name];
-  return `min(${columnWidth(name)}px, max(${usual}px, 100% - ${rest}px))`;
+  return `min(${columnWidth(name)}px, max(${floorOf(name)}px, 100% - ${COLUMNS[name].rest}px))`;
 }
 
 /** 拖曳中先顯示，放開時再呼叫 saveColumnWidths */

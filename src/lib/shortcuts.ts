@@ -16,6 +16,8 @@ export type ShortcutId =
   | 'paste'
   | 'zoom'
   | 'help'
+  | 'toggleSidebar'
+  | 'toggleClientList'
   | CalendarShortcut;
 
 /** 只在行事曆有作用，與 Google 行事曆相同（畫布 A113） */
@@ -36,7 +38,9 @@ const KEYS: Record<GlobalShortcut, string> = {
   save: 'Ctrl S',
   paste: 'Ctrl V',
   zoom: `Ctrl ${WHEEL}`,
-  help: 'F1'
+  help: 'F1',
+  toggleSidebar: 'Ctrl B',
+  toggleClientList: 'Ctrl Shift B'
 };
 
 /** macOS 的寫法與選單相同：⌘ 是 Command，⇧ 是 Shift */
@@ -52,7 +56,9 @@ const MAC_KEYS: Record<GlobalShortcut, string> = {
   paste: '⌘ V',
   zoom: `⌘ ${WHEEL}`,
   // Mac 鍵盤的 F1 預設是調整螢幕亮度
-  help: '⌘ /'
+  help: '⌘ /',
+  toggleSidebar: '⌘ B',
+  toggleClientList: '⇧ ⌘ B'
 };
 
 const CALENDAR_KEYS: Record<CalendarShortcut, string> = {
@@ -108,6 +114,8 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: 'shortcuts.view',
     items: [
+      { id: 'toggleSidebar', label: 'shortcuts.toggleSidebar' },
+      { id: 'toggleClientList', label: 'shortcuts.toggleClientList' },
       { id: 'zoom', label: 'shortcuts.zoom' },
       { id: 'help', label: 'shortcuts.help' }
     ]

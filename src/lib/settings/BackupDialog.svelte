@@ -21,12 +21,14 @@
     open?: boolean;
     /** 預先填入的資料夾 */
     folder: string;
+    /** 預設的備份位置，由程式在備份時建立 */
+    defaultFolder: string;
     last: Date | null;
     /** 備份完成後 */
     ondone: () => void;
   };
 
-  let { open = $bindable(false), folder, last, ondone }: Props = $props();
+  let { open = $bindable(false), folder, defaultFolder, last, ondone }: Props = $props();
 
   let target = $state('');
   let error = $state('');
@@ -73,7 +75,9 @@
     let unlisten = () => {};
     try {
       unlisten = await listen<number>('backup-progress', (e) => (progress = e.payload));
-      await withoutClosing(() => invoke('backup_database', { backupDir: target.trim() }));
+      const chosen = target.trim();
+      const backupDir = chosen === defaultFolder ? null : chosen;
+      await withoutClosing(() => invoke('backup_database', { backupDir }));
       open = false;
       showToast(t('backupDialog.done'));
       ondone();

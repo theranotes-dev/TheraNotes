@@ -1,16 +1,19 @@
 <!--
   個案工作區（畫布 A1）：左邊是個案清單，右邊是選取的個案。
-  新增與編輯個案、撰寫紀錄是整頁的畫面，這時清單收起來（仍保留搜尋與篩選的狀態）。
+  新增個案、撰寫紀錄是整頁的畫面，這時清單收起來（仍保留搜尋與篩選的狀態）。
+  開著個案時清單可以收合；視窗很窄時自動收合，展開時蓋在內容上方（panes.svelte.ts）。
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { innerWidth } from 'svelte/reactivity/window';
   import { page } from '$app/state';
   import ClientList from '#lib/case/ClientList.svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { startNewCase } from '#lib/navigation.ts';
+  import { closeOver, isDocked, isOver } from '#lib/shell/panes.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import ColumnResizer from '#lib/ui/ColumnResizer.svelte';
-  import { columnCss } from '#lib/ui/columnWidths.svelte.ts';
+  import { columnCss, COLUMNS, columnWidth } from '#lib/ui/columnWidths.svelte.ts';
 
   let { children }: { children: Snippet } = $props();
 
@@ -20,20 +23,34 @@
   let activeId = $derived(onCase ? Number(page.params.id) : null);
   // 還沒讀到個案前是 null
   let total = $state<number | null>(null);
+
+  let docked = $derived(isDocked('clientList'));
+  let over = $derived(onCase && isOver('clientList'));
+  let shown = $derived(onIndex || (onCase && (docked || over)));
+  let column = $derived<'clientList' | 'clientListNarrow'>(
+    (innerWidth.current ?? Infinity) >= COLUMNS.clientList.from ? 'clientList' : 'clientListNarrow'
+  );
+
+  /** 蓋在內容上方時，按目前這位個案不會換頁，也要收回 */
+  function onPicked(event: MouseEvent) {
+    if (over && event.target instanceof Element && event.target.closest('a')) closeOver();
+  }
 </script>
 
 <!-- 個案頁與表單自己有 <main>，只有清單頁由這裡提供 -->
-<div
-  class="workspace"
-  class:index={onIndex}
-  class:open={onCase}
-  role={onIndex ? 'main' : undefined}
->
-  <div class="list" hidden={!onIndex && !onCase} style:--column-width={columnCss('clientList')}>
-    <ClientList {activeId} onloaded={(count) => (total = count)} />
+<div class={['workspace', onIndex && 'index']} role={onIndex ? 'main' : undefined}>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div
+    class={['list', over && 'over']}
+    data-pane="clientList"
+    hidden={!shown}
+    style:--column-width={over ? `${columnWidth(column)}px` : columnCss(column)}
+    onclick={onPicked}
+  >
+    <ClientList {activeId} collapsible={onCase} onloaded={(count) => (total = count)} />
   </div>
-  {#if onIndex || onCase}
-    <ColumnResizer column="clientList" label={t('columns.clientList')} />
+  {#if shown && !over}
+    <ColumnResizer {column} label={t('columns.clientList')} />
   {/if}
   <div class="main">
     {#if onIndex}
@@ -74,6 +91,7 @@
 
 <style>
   .workspace {
+    position: relative;
     display: flex;
     height: 100%;
   }
@@ -86,6 +104,15 @@
   }
   .list[hidden] {
     display: none;
+  }
+  .list.over {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 20;
+    max-width: calc(100% - 48px);
+    background: var(--bg);
+    box-shadow: var(--shadow-lg);
   }
   .main {
     flex: 1;
@@ -129,11 +156,8 @@
   .blank-action {
     margin-top: 8px;
   }
-  /* 視窗較窄時一次只顯示一欄：開著個案就只看個案，回到「個案」才看清單 */
-  @media (max-width: 1180px) {
-    .workspace.open .list {
-      display: none;
-    }
+  /* 視窗很窄、還沒選擇個案時，清單佔滿整頁（panes.svelte.ts 的 761） */
+  @media (max-width: 760px) {
     .workspace.index .list {
       width: 100%;
       border-right: 0;

@@ -39,45 +39,31 @@ fn names(dir: &Path) -> Vec<String> {
 }
 
 #[test]
-fn copies_the_database_and_its_settings() {
+fn copies_only_the_database() {
     let dir = tempfile::tempdir().unwrap();
     let (old, new) = (dir.path().join("舊"), dir.path().join("新"));
-    fs::create_dir_all(old.join("system")).unwrap();
-    fs::create_dir_all(new.join("system")).unwrap();
+    fs::create_dir_all(&old).unwrap();
+    fs::create_dir_all(&new).unwrap();
     let database = database(&old);
-    fs::write(old.join("system/backup_settings.json"), "舊的").unwrap();
-    fs::write(old.join("system/fields.json"), "舊的").unwrap();
-    // 新位置已經有的設定檔不覆蓋
-    fs::write(new.join("system/fields.json"), "新的").unwrap();
+    fs::write(old.join("別的檔案.txt"), "不相關").unwrap();
 
     let copy = relocate::copy_to(&database, &new).unwrap();
 
     assert_eq!(copy, new.join(convert::FILE_NAME));
     assert_eq!(fs::read(&copy).unwrap(), fs::read(&database).unwrap());
-    assert_eq!(
-        fs::read_to_string(new.join("system/backup_settings.json")).unwrap(),
-        "舊的"
-    );
-    assert_eq!(
-        fs::read_to_string(new.join("system/fields.json")).unwrap(),
-        "新的"
-    );
-    tndb::open(&copy, &PASSWORD).unwrap();
+    assert_eq!(names(&new), [convert::FILE_NAME]);
 }
 
 #[test]
 fn a_failed_copy_leaves_no_database_behind() {
     let dir = tempfile::tempdir().unwrap();
-    let (old, new) = (dir.path().join("舊"), dir.path().join("新"));
-    fs::create_dir_all(old.join("system")).unwrap();
-    fs::create_dir_all(&new).unwrap();
+    let old = dir.path().join("舊");
+    fs::create_dir_all(&old).unwrap();
     let database = database(&old);
-    // system 被同名的檔案佔住，設定檔複製不過去
-    fs::write(new.join("system"), "").unwrap();
 
-    assert!(relocate::copy_to(&database, &new).is_err());
+    assert!(relocate::copy_to(&database, &dir.path().join("不存在")).is_err());
 
-    assert_eq!(names(&new), ["system"]);
+    assert_eq!(names(dir.path()), ["舊"]);
     assert!(database.exists());
 }
 

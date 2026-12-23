@@ -115,7 +115,7 @@ fn missing_folder_is_empty() {
     let missing = tmp.path().join("backups");
     assert!(backups::list(&missing).unwrap().is_empty());
     assert_eq!(backups::summary(&missing).unwrap(), Summary::default());
-    assert!(backups::prune(&missing, 3, Path::new(""))
+    assert!(backups::prune(&missing, 3, Path::new(""), None)
         .unwrap()
         .is_empty());
 }
@@ -147,7 +147,7 @@ fn prune_keeps_newest_copies_only() {
     write_backup(dir, "其他檔案.tndb", 1);
     let newest = dir.join("TheraNotes_backup_20261210_120000.tndb");
 
-    let removed = backups::prune(dir, 7, &newest).unwrap();
+    let removed = backups::prune(dir, 7, &newest, None).unwrap();
     assert_eq!(removed.len(), 4);
     let kept = names(&backups::list(dir).unwrap());
     assert_eq!(kept.len(), 7);
@@ -157,7 +157,7 @@ fn prune_keeps_newest_copies_only() {
     assert!(dir.join("其他檔案.tndb").exists());
 
     // 份數已在範圍內時不刪
-    assert!(backups::prune(dir, 7, &newest).unwrap().is_empty());
+    assert!(backups::prune(dir, 7, &newest, None).unwrap().is_empty());
 }
 
 #[test]
@@ -171,7 +171,7 @@ fn prune_leaves_backups_of_other_databases() {
     // 損毀到分辨不出是哪個資料庫的，也不刪
     write(dir, "TheraNotes_backup_20261130_120000.tndb", 3);
 
-    let removed = backups::prune(dir, 1, &newest).unwrap();
+    let removed = backups::prune(dir, 1, &newest, None).unwrap();
     assert_eq!(removed.len(), 2);
     assert!(other.exists());
     assert_eq!(
@@ -185,7 +185,7 @@ fn prune_leaves_backups_of_other_databases() {
 
     // 剛完成的那一份讀不到時什麼都不刪
     let missing = dir.join("TheraNotes_backup_20261205_120000.tndb");
-    assert!(backups::prune(dir, 1, &missing).unwrap().is_empty());
+    assert!(backups::prune(dir, 1, &missing, None).unwrap().is_empty());
 }
 
 #[test]
@@ -195,7 +195,7 @@ fn prune_never_removes_every_copy() {
     write_backup(dir, "TheraNotes_backup_20261220_080000.tndb", 1);
     let newest = write_backup(dir, "TheraNotes_backup_20261221_080000.tndb", 1);
 
-    backups::prune(dir, 0, &newest).unwrap();
+    backups::prune(dir, 0, &newest, None).unwrap();
     assert_eq!(
         names(&backups::list(dir).unwrap()),
         ["TheraNotes_backup_20261221_080000.tndb"]
@@ -367,7 +367,7 @@ fn prune_always_keeps_the_backup_just_made() {
     }
     let created = dir.join("TheraNotes_backup_20261222_080000.tndb");
 
-    backups::prune(dir, 2, &created).unwrap();
+    backups::prune(dir, 2, &created, None).unwrap();
     assert_eq!(
         names(&backups::list(dir).unwrap()),
         [
@@ -375,7 +375,7 @@ fn prune_always_keeps_the_backup_just_made() {
             "TheraNotes_backup_20261222_080000.tndb"
         ]
     );
-    backups::prune(dir, 1, &created).unwrap();
+    backups::prune(dir, 1, &created, None).unwrap();
     assert_eq!(
         names(&backups::list(dir).unwrap()),
         ["TheraNotes_backup_20261222_080000.tndb"]
@@ -402,7 +402,7 @@ fn data_kept_before_a_restore_is_never_pruned() {
     );
     for day in 2..6 {
         let created = backups::create(&db, &dir, at(2026, 12, day, 8, 0, 0)).unwrap();
-        backups::prune(&dir, 1, &created).unwrap();
+        backups::prune(&dir, 1, &created, None).unwrap();
     }
     assert_eq!(fs::read(&kept).unwrap(), current);
     assert_eq!(backups::summary(&dir).unwrap().count, 1);
@@ -519,4 +519,29 @@ fn backups_taken_while_writing_are_consistent() {
             .unwrap();
         assert_eq!(a, b);
     }
+}
+
+/// 有複本的資料庫，兩邊的備份放在同一個資料夾時互不清理
+#[test]
+fn prune_with_a_list_of_its_own_leaves_the_rest_alone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let name = |day: u32| format!("TheraNotes_backup_202612{day:02}_080000.tndb");
+    for day in 1..=6 {
+        write_backup(dir, &name(day), 1);
+    }
+    // 2、4、6 是這個檔案建立的，1、3、5 是另一個檔案的
+    let own = [2, 4].map(|day| dir.join(name(day)));
+    let created = dir.join(name(6));
+
+    let removed = backups::prune(dir, 2, &created, Some(&own)).unwrap();
+    assert_eq!(removed, [dir.join(name(2))]);
+    assert_eq!(
+        names(&backups::list(dir).unwrap()),
+        [6, 5, 4, 3, 1].map(name)
+    );
+    // 還沒有記下任何一份時，只算剛完成的
+    assert!(backups::prune(dir, 1, &created, Some(&[]))
+        .unwrap()
+        .is_empty());
 }

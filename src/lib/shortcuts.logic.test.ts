@@ -125,15 +125,15 @@ describe('說明的內容', () => {
   it('每個快捷鍵都有列出，而且只列一次', () => {
     const ids = SHORTCUT_GROUPS.flatMap((group) => group.items.map((item) => item.id));
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toHaveLength(16);
+    expect(ids).toHaveLength(18);
   });
 
   it('每一組按鍵都不重複', () => {
     const texts = () =>
       SHORTCUT_GROUPS.flatMap((group) => group.items.map((item) => shortcutText(item.id)));
-    expect(new Set(texts()).size).toBe(16);
+    expect(new Set(texts()).size).toBe(18);
     onMac();
-    expect(new Set(texts()).size).toBe(16);
+    expect(new Set(texts()).size).toBe(18);
   });
 
   it('滾輪用目前語言的文字', () => {

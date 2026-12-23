@@ -1,7 +1,7 @@
 //! 升級安全網：動到既有資料庫的結構之前先留一份完整備份，失敗時資料庫維持升級前的樣子。
 //!
 //! - v1.6.x 的 `.db` 升級時，原檔原封不動留在原處，本身就是備份（見 `tndb::convert`）。
-//! - 已經是 `.tndb` 的資料庫要升級結構時，先在同一個資料夾複製一份
+//! - 已經是 `.tndb` 的資料庫要升級結構時，先在備份的資料夾複製一份
 //!   `<檔名>.before-upgrade-v<舊版本>.tndb`，複製後逐位元組比對，確定無誤才開始。
 //! - 遷移本身在單一交易內進行（見 `migrations`），任何一步失敗都整體退回。
 //! - `.db` 的轉換與遷移都在另一個檔名（`TheraNotes.upgrading.tndb`）進行，全部完成才改名成
@@ -33,14 +33,48 @@ pub fn pending_upgrade(conn: &Connection) -> Result<Option<u32>, MigrationError>
 /// 升級前的備份，檔名裡都有這一段（後面接版本號）
 pub const BACKUP_MARK: &str = ".before-upgrade-v";
 
-/// 升級前備份的路徑：與資料庫同資料夾，`TheraNotes.before-upgrade-v8.tndb` 這樣的檔名。
-pub fn backup_path(db: &Path, from_version: u32) -> PathBuf {
+/// 升級前備份可用的檔名，依序嘗試：`TheraNotes.before-upgrade-v8.tndb`，已經有同名的檔案時
+/// 加上 `-2`、`-3`…
+fn backup_names(db: &Path, from_version: u32) -> impl Iterator<Item = String> {
     let stem = db.file_stem().unwrap_or_default().to_string_lossy();
     let extension = db
         .extension()
         .map(|e| e.to_string_lossy().into_owned())
         .unwrap_or_else(|| "tndb".to_string());
-    db.with_file_name(format!("{stem}{BACKUP_MARK}{from_version}.{extension}"))
+    let name = format!("{stem}{BACKUP_MARK}{from_version}");
+    std::iter::once(format!("{name}.{extension}"))
+        .chain((2u32..).map(move |n| format!("{name}-{n}.{extension}")))
+}
+
+/// 在 `folder` 留一份升級前的備份。先前保留的資料不會被蓋掉；內容相同的已經有了
+/// （上次升級沒有完成）就不再複製一次。
+fn keep_copy(db: &Path, folder: &Path, from_version: u32) -> io::Result<PathBuf> {
+    for name in backup_names(db, from_version) {
+        let path = folder.join(name);
+        if !path.exists() {
+            convert::copy_verified(db, &path)?;
+            return Ok(path);
+        }
+        if path.is_file() && convert::is_identical(db, &path)? {
+            return Ok(path);
+        }
+    }
+    unreachable!("序號不會用完")
+}
+
+/// 在第一個放得進去的資料夾留一份升級前的備份，都不行時回傳最後的錯誤
+fn keep_copy_in(db: &Path, folders: &[PathBuf], from_version: u32) -> io::Result<PathBuf> {
+    let mut last = io::Error::from(io::ErrorKind::NotFound);
+    for folder in folders {
+        match keep_copy(db, folder, from_version) {
+            Ok(path) => return Ok(path),
+            Err(error) => {
+                eprintln!("無法將升級前的備份放在 {}: {error}", folder.display());
+                last = error;
+            }
+        }
+    }
+    Err(last)
 }
 
 /// 升級沒有完成的原因。任何一種情況下，資料庫的內容都與升級前相同。
@@ -152,14 +186,15 @@ impl fmt::Display for UpgradeFailure {
 impl std::error::Error for UpgradeFailure {}
 
 /// 把資料庫升級到最新結構。回傳升級前備份的路徑；沒有做備份（不需要升級，或
-/// `make_backup` 為 `false`）時回傳 `None`。
+/// `backup_folders` 為 `None`）時回傳 `None`。
 ///
-/// `make_backup` 為 `false` 用於剛由 `.db` 轉換出來的 `.tndb`：原本的 `.db` 就是備份。
+/// 需要升級時才呼叫 `backup_folders`，取得可以放備份的資料夾，依序嘗試；都放不進去就不升級。
+/// `None` 用於剛由 `.db` 轉換出來的 `.tndb`：原本的 `.db` 就是備份。
 /// `fail_after` 只供測試模擬失敗，正式流程傳 `None`。
 pub fn migrate_with_backup(
     conn: &Connection,
     db_path: &Path,
-    make_backup: bool,
+    backup_folders: Option<&dyn Fn() -> Vec<PathBuf>>,
     fail_after: Option<u32>,
 ) -> Result<Option<PathBuf>, UpgradeFailure> {
     let as_migration = |error| UpgradeFailure::Migration {
@@ -172,10 +207,10 @@ pub fn migrate_with_backup(
     }
 
     let mut backup = None;
-    if make_backup {
+    if let Some(backup_folders) = backup_folders {
         if let Some(from_version) = pending_upgrade(conn).map_err(as_migration)? {
-            let path = backup_path(db_path, from_version);
-            convert::copy_verified(db_path, &path).map_err(UpgradeFailure::Backup)?;
+            let path = keep_copy_in(db_path, &backup_folders(), from_version)
+                .map_err(UpgradeFailure::Backup)?;
             backup = Some(path);
         }
     }
@@ -290,7 +325,7 @@ pub fn build_staged(
     if let Err(e) = maintenance::ensure_incremental(&conn) {
         eprintln!("設定漸進式回收失敗（不影響使用）: {e}");
     }
-    migrate_with_backup(&conn, staged, false, fail_after).map_err(|failure| match failure {
+    migrate_with_backup(&conn, staged, None, fail_after).map_err(|failure| match failure {
         UpgradeFailure::Migration { error, .. } => UpgradeFailure::Migration {
             error,
             backup: Some(original.to_path_buf()),

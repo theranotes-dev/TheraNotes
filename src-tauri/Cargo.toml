@@ -45,6 +45,9 @@ getrandom = "0.4"
 zeroize = "1"
 tauri-plugin-single-instance = "~2.5"
 
+[target.'cfg(windows)'.dependencies]
+# 只用來隱藏預設的備份資料夾
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 
 [lints.clippy]
 # Tauri 指令的參數直接對應前端表單欄位，數量多是設計使然。

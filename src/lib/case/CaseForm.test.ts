@@ -83,13 +83,6 @@ function rejectAttachments(code: string) {
   });
 }
 
-async function chooseGenogram() {
-  vi.mocked(open).mockResolvedValue('/tmp/genogram.png' as never);
-  const field = await screen.findByRole('group', { name: '家庭圖' });
-  await fireEvent.click(within(field).getByRole('button', { name: '選擇檔案' }));
-  await screen.findByText('genogram.png');
-}
-
 describe('新增個案', () => {
   it('帶入建議的個案代號與預設值，性別預設未填', async () => {
     render(CaseForm);
@@ -216,115 +209,5 @@ describe('新增個案', () => {
     await waitFor(() =>
       expect((screen.getByLabelText(/^姓名\s*\*$/) as HTMLInputElement).value).toBe('')
     );
-  });
-});
-
-describe('編輯個案', () => {
-  it('帶入原本的資料，舊的性別「其他」照樣顯示', async () => {
-    render(CaseForm, { caseId: 1 });
-    const name = (await screen.findByLabelText(/^姓名\s*\*$/)) as HTMLInputElement;
-    expect(name.value).toBe('測試甲');
-    expect(screen.getByRole('button', { name: '其他' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: '星期六' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByText('有未儲存的變更')).not.toBeInTheDocument();
-  });
-
-  it('修改後顯示有未儲存的變更，儲存時送出整筆資料', async () => {
-    render(CaseForm, { caseId: 1 });
-    await screen.findByLabelText(/^姓名\s*\*$/);
-    await fireEvent.click(screen.getByRole('button', { name: '高' }));
-    expect(await screen.findByText('有未儲存的變更')).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('button', { name: '儲存變更' }));
-    await waitFor(() => expect(calls('update_case')).toHaveLength(1));
-    const sent = (calls('update_case')[0][1] as { caseData: Case }).caseData;
-    expect(sent).toMatchObject({
-      id: 1,
-      client_id: '114001',
-      gender: '其他',
-      risk_level: '高',
-      phone: '0900-000-000',
-      recurr_day_of_week: 6
-    });
-    await waitFor(() => expect(String(goto.mock.calls.at(-1)?.[0])).toMatch(/\/cases\/1$/));
-    expect(toasts.at(-1)?.message).toBe('已儲存變更');
-  });
-
-  it('附件加入不了時說明是哪一個欄位與原因，留在表單，不送出其他變更', async () => {
-    rejectAttachments('ATTACHMENT_TOO_LARGE');
-    render(CaseForm, { caseId: 1 });
-    await screen.findByLabelText(/^姓名\s*\*$/);
-    await chooseGenogram();
-    await fireEvent.click(screen.getByRole('button', { name: '儲存變更' }));
-
-    const alert = await screen.findByText(/^家庭圖：/);
-    expect(alert).toHaveTextContent('上限');
-    expect(screen.queryByText(/發生未預期的問題/)).not.toBeInTheDocument();
-    expect(calls('update_case')).toHaveLength(0);
-    expect(goto).not.toHaveBeenCalled();
-    // 可以再儲存一次
-    expect(screen.getByRole('button', { name: '儲存變更' })).toBeEnabled();
-  });
-
-  it('自己的個案代號不算重複', async () => {
-    render(CaseForm, { caseId: 1 });
-    await screen.findByLabelText(/^姓名\s*\*$/);
-    await fireEvent.click(screen.getByRole('button', { name: '儲存變更' }));
-    await waitFor(() => expect(calls('update_case')).toHaveLength(1));
-  });
-
-  it('開著表單時從側欄改了狀態，儲存後不會改回去', async () => {
-    render(CaseForm, { caseId: 1 });
-    await screen.findByLabelText(/^姓名\s*\*$/);
-    await fireEvent.click(screen.getByRole('button', { name: '高' }));
-    cases[0] = { ...cases[0], case_status: '結案', case_close_date: '2026-12-19' };
-    window.dispatchEvent(new CustomEvent('cases-changed'));
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: '結案' })).toHaveAttribute('aria-pressed', 'true')
-    );
-    await fireEvent.click(screen.getByRole('button', { name: '儲存變更' }));
-    await waitFor(() => expect(calls('update_case')).toHaveLength(1));
-    expect(calls('update_case')[0][1]).toMatchObject({
-      caseData: { risk_level: '高', case_status: '結案', case_close_date: '2026-12-19' }
-    });
-  });
-
-  it('表單裡已經改過狀態時，保留使用者選的', async () => {
-    render(CaseForm, { caseId: 1 });
-    await screen.findByLabelText(/^姓名\s*\*$/);
-    await fireEvent.click(screen.getByRole('button', { name: '轉介' }));
-    cases[0] = { ...cases[0], case_status: '結案', case_close_date: '2026-12-19' };
-    window.dispatchEvent(new CustomEvent('cases-changed'));
-    await waitFor(() => expect(calls('get_case_details')).toHaveLength(2));
-    await fireEvent.click(screen.getByRole('button', { name: '儲存變更' }));
-    await waitFor(() => expect(calls('update_case')).toHaveLength(1));
-    expect(calls('update_case')[0][1]).toMatchObject({
-      caseData: { case_status: '轉介', case_close_date: null }
-    });
-  });
-
-  it('留下草稿後在別處改了狀態，帶回草稿時用新的狀態', async () => {
-    const first = render(CaseForm, { caseId: 1 });
-    await screen.findByLabelText(/^姓名\s*\*$/);
-    await fireEvent.click(screen.getByRole('button', { name: '高' }));
-    first.unmount();
-    await waitFor(() => expect(drafts.size).toBe(1));
-
-    cases[0] = { ...cases[0], case_status: '結案', case_close_date: '2026-12-19' };
-    render(CaseForm, { caseId: 1 });
-    expect(await screen.findByText('已帶入先前的草稿')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '高' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: '結案' })).toHaveAttribute('aria-pressed', 'true');
-    expect((screen.getByLabelText('結案日期') as HTMLInputElement).value).toBe('2026-12-19');
-  });
-
-  it('取消時捨棄草稿並回到個案頁', async () => {
-    render(CaseForm, { caseId: 1 });
-    await screen.findByLabelText(/^姓名\s*\*$/);
-    await fireEvent.click(screen.getByRole('button', { name: '低' }));
-    // 個案狀態也有「取消」這個選項，下方那一個才是取消鈕
-    await fireEvent.click(screen.getAllByRole('button', { name: '取消' }).at(-1)!);
-    await waitFor(() => expect(String(goto.mock.calls.at(-1)?.[0])).toMatch(/\/cases\/1$/));
-    expect(drafts.size).toBe(0);
-    expect(calls('update_case')).toHaveLength(0);
   });
 });

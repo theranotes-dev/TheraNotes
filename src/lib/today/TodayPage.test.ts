@@ -9,7 +9,7 @@ vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) 
 import { takeRecordRequest } from '#lib/navigation.ts';
 import type { GeneralPreferences } from '#lib/preferences.svelte.ts';
 import { tour } from '#lib/tour/tour.svelte.ts';
-import { dismissAllToasts, toasts } from '#lib/ui/toast.svelte.ts';
+import { dismissAllToasts, problems, toasts } from '#lib/ui/toast.svelte.ts';
 import type { Case } from '#lib/types.ts';
 import TodayPage from '../../routes/+page.svelte';
 import type { TodayData } from './schedule.ts';
@@ -38,7 +38,9 @@ let data: TodayData;
 let lastBackup: string | null;
 let manualBackup: string | null;
 let backupFailure: { at: string; detail: string } | null;
+let elsewhere: { frequency: string; keep_count: number } | null;
 let failOnce = false;
+let unreadable: boolean;
 let preferences: { pendingDays: number; sessionMinutes: number };
 let general: GeneralPreferences;
 
@@ -64,6 +66,8 @@ beforeEach(() => {
   lastBackup = new Date(2026, 11, 19, 8, 2).toISOString();
   manualBackup = null;
   backupFailure = null;
+  elsewhere = null;
+  unreadable = false;
   preferences = { pendingDays: 14, sessionMinutes: 50 };
   general = { startPage: 'today', showHideButton: true, hideHours: 12, hideForever: false };
   invoke.mockReset();
@@ -85,8 +89,13 @@ beforeEach(() => {
       case 'get_general_preferences':
         return general;
       case 'get_backup_settings':
+        if (unreadable) throw 'Permission denied';
         return {
-          enabled: true,
+          enabled: elsewhere === null,
+          backup_dir: null,
+          frequency: 'weekly',
+          keep_count: 7,
+          enabled_elsewhere: elsewhere,
           last_backup_time: lastBackup,
           last_manual_backup_time: manualBackup,
           last_failure: backupFailure
@@ -129,6 +138,7 @@ beforeEach(() => {
 
 afterEach(() => {
   dismissAllToasts();
+  problems.length = 0;
   vi.useRealTimers();
 });
 
@@ -143,6 +153,48 @@ describe('今日頁', () => {
     expect(await screen.findByText('自動備份未完成')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: '檢視' }));
     expect(goto).toHaveBeenCalledWith(expect.stringContaining('/settings/backup'));
+  });
+
+  it('讀不到備份設定時也說明自動備份未完成', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    unreadable = true;
+    render(TodayPage);
+    expect(await screen.findByText('自動備份未完成')).toBeInTheDocument();
+  });
+
+  it('資料庫啟用過自動備份、這台電腦還沒有時提醒；手動備份過仍會提醒', async () => {
+    elsewhere = { frequency: 'daily', keep_count: 5 };
+    render(TodayPage);
+    expect(
+      await screen.findByText('此資料庫先前已啟用自動備份，但這台電腦尚未啟用。')
+    ).toBeInTheDocument();
+
+    invoke.mockClear();
+    await fireEvent.click(screen.getByRole('button', { name: '啟用自動備份' }));
+    // 沿用原本的頻率與份數，並立即備份一次
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('check_and_auto_backup'));
+    expect(invoke).toHaveBeenCalledWith('save_backup_settings', {
+      settings: { enabled: true, backup_dir: null, frequency: 'daily', keep_count: 5 }
+    });
+  });
+
+  it('決定不在這台電腦備份後不再提醒；存不了時說明', async () => {
+    elsewhere = { frequency: 'daily', keep_count: 5 };
+    render(TodayPage);
+    const decline = await screen.findByRole('button', { name: '這台電腦不備份' });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    invoke.mockRejectedValueOnce('No space left on device (os error 28)');
+    await fireEvent.click(decline);
+    await waitFor(() => expect(problems).toHaveLength(1));
+
+    elsewhere = null;
+    await fireEvent.click(decline);
+    expect(await screen.findByText(/已備份，/)).toBeInTheDocument();
+    expect(problems).toHaveLength(0);
+    expect(invoke).toHaveBeenCalledWith('save_backup_settings', {
+      settings: { enabled: false, backup_dir: null, frequency: 'daily', keep_count: 5 }
+    });
+    expect(invoke).not.toHaveBeenCalledWith('check_and_auto_backup');
   });
 
   it('列出今天的晤談、下一場的倒數與上次晤談摘要', async () => {

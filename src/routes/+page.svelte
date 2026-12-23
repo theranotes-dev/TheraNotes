@@ -25,7 +25,13 @@
     startNewCase,
     startRecord
   } from '#lib/navigation.ts';
-  import { BACKUP_FINISHED, lastBackupAt, type BackupSettings } from '#lib/settings/backup.ts';
+  import {
+    BACKUP_FINISHED,
+    backUpWhenDue,
+    lastBackupAt,
+    saveBackupChoices,
+    type BackupSettings
+  } from '#lib/settings/backup.ts';
   import '#lib/case/case.css';
   import {
     generalPreferences,
@@ -63,6 +69,9 @@
   let backupFailed = $state(false);
   /** 讀到備份狀態之前不顯示這一塊 */
   let backupKnown = $state(false);
+  /** 資料庫啟用過自動備份，但這台電腦還沒決定要不要備份時的設定 */
+  let backupUndecided = $state.raw<BackupSettings | null>(null);
+  let decidingBackup = $state(false);
   let failed = $state('');
   // 下一場的個案的上次晤談（給心理師在開始前回顧）
   let lastSession = $state<{ caseId: number; session: Session | null } | null>(null);
@@ -115,9 +124,34 @@
       const settings = await invoke<BackupSettings>('get_backup_settings');
       backupDate = lastBackupAt(settings);
       backupFailed = settings.enabled && settings.last_failure !== null;
+      backupUndecided = settings.enabled_elsewhere ? settings : null;
       backupKnown = true;
     } catch (error) {
+      // 讀不到設定時也不會自動備份，不能沒有任何說明；原因寫在備份設定頁
       console.error('讀取備份狀態失敗:', error);
+      backupFailed = true;
+      backupUndecided = null;
+      backupKnown = true;
+    }
+  }
+
+  /** 決定這台電腦要不要自動備份。啟用時沿用原本的頻率與份數，並立即備份一次 */
+  async function decideBackup(enabled: boolean) {
+    const settings = backupUndecided;
+    if (!settings || decidingBackup) return;
+    decidingBackup = true;
+    dismissProblem('today.backup');
+    try {
+      await saveBackupChoices({ ...settings, ...settings.enabled_elsewhere, enabled });
+      if (enabled) {
+        showToast(t('today.backup.turnedOn'));
+        await backUpWhenDue();
+      } else await loadBackup();
+    } catch (error) {
+      console.error('儲存備份設定失敗:', error);
+      showProblem(t('settings.failed'), errorText(error), 'today.backup');
+    } finally {
+      decidingBackup = false;
     }
   }
 
@@ -573,7 +607,25 @@
           </div>
         {/if}
 
-        {#if backupKnown && !backupDate && !backupFailed}
+        {#if backupUndecided}
+          <!-- 換了電腦或重新安裝過：不說明的話會以為仍在自動備份 -->
+          <div class="pane panel">
+            <h2>{t('today.backup.title')}</h2>
+            <p class="cap">{t('today.backup.undecided')}</p>
+            <div class="decide">
+              <Button
+                variant="primary"
+                disabled={decidingBackup}
+                onclick={() => void decideBackup(true)}
+              >
+                {t('today.backup.turnOn')}
+              </Button>
+              <Button disabled={decidingBackup} onclick={() => void decideBackup(false)}>
+                {t('today.backup.notHere')}
+              </Button>
+            </div>
+          </div>
+        {:else if backupKnown && !backupDate && !backupFailed}
           <!-- 從未備份過（畫布 A34） -->
           <div class="pane panel">
             <h2>{t('today.backup.title')}</h2>
@@ -605,6 +657,11 @@
 </div>
 
 <style>
+  .decide {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
   .screen {
     display: flex;
     flex-direction: column;

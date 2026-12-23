@@ -32,7 +32,11 @@
     disabled?: boolean;
     /** 每週從週一（1）或週日（0）開始；沒給時照設定 */
     weekStart?: WeekStart;
+    /** 嵌在文字裡的小尺寸，不顯示名稱（個案頁直接修改） */
+    compact?: boolean;
     onchange?: (value: string) => void;
+    /** 由月曆選定了日期 */
+    onpick?: () => void;
   };
 
   let {
@@ -44,7 +48,9 @@
     class: extraClass = '',
     disabled = false,
     weekStart,
-    onchange
+    compact = false,
+    onchange,
+    onpick
   }: Props = $props();
 
   const uid = $props.id();
@@ -183,6 +189,7 @@
     commit(next);
     text = formatYmd(next);
     close(true);
+    onpick?.();
   }
 
   function changeMonth(delta: number) {
@@ -232,8 +239,11 @@
 </script>
 
 <!-- 標籤不包住說明文字，否則說明會被念成欄位名稱的一部分 -->
-<div bind:this={field} class={['tn-field', (invalid || error) && 'tn-field-error', extraClass]}>
-  <label class="label" for={inputId}>{label}</label>
+<div
+  bind:this={field}
+  class={['tn-field', (invalid || error) && 'tn-field-error', compact && 'compact', extraClass]}
+>
+  {#if !compact}<label class="label" for={inputId}>{label}</label>{/if}
   <div class="box">
     <input
       class="tn-input"
@@ -247,6 +257,7 @@
       bind:value={text}
       {oninput}
       onchange={onblur}
+      aria-label={compact ? label : undefined}
       aria-invalid={invalid || error ? 'true' : undefined}
       aria-describedby={message ? messageId : undefined}
     />
@@ -354,6 +365,34 @@
     width: 100%;
     padding-right: 40px;
     font-variant-numeric: tabular-nums;
+  }
+  /* 與個案頁的輸入框相同（CaseValue 的 .ed） */
+  .compact {
+    width: calc(100% + 8px);
+    margin: -3px 0 -3px -8px;
+    gap: 7px;
+  }
+  .compact .tn-input {
+    height: 29px;
+    padding: 0 34px 0 7px;
+    font-size: 14px;
+    border-radius: 8px;
+  }
+  .compact .tn-input,
+  .compact .tn-input:focus {
+    outline: none;
+    border-color: var(--brand);
+    box-shadow: 0 0 0 3px var(--brand-soft);
+  }
+  .compact.tn-field-error .tn-input {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 3px var(--danger-soft);
+  }
+  .compact .open {
+    right: 3px;
+    width: 24px;
+    height: 24px;
+    margin-top: -12px;
   }
   .open {
     position: absolute;

@@ -4,6 +4,10 @@ pub mod calendar;
 pub mod backups;
 // 自動備份的設定檔與時機判斷
 pub mod backup_settings;
+
+pub mod device_settings;
+
+pub mod legacy_settings;
 // 從備份檔還原資料庫
 pub mod restore;
 // 變更資料庫位置時的複製
@@ -30,6 +34,10 @@ pub mod search;
 pub mod sidebar;
 // 直接修改個案狀態
 pub mod case_status;
+// 在個案頁點選資料直接修改
+pub mod case_edit;
+// 每位個案各自調整要顯示的欄位
+pub mod case_fields;
 // 使用者自訂的紀錄範本
 pub mod templates;
 // 宣告 migrations 模組供 lib 使用

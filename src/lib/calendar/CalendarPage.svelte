@@ -12,10 +12,10 @@
   import { errorText } from '#lib/errors.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { formatMonth, formatWeekday, formatWeekdayBrief, formatYmd } from '#lib/i18n/format.ts';
-  import { editCase, openCase, startRecord } from '#lib/navigation.ts';
+  import { notifyCasesChanged, openCase, startRecord, takeShownEvent } from '#lib/navigation.ts';
   import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
   import { matchCalendarShortcut } from '#lib/shortcuts.ts';
-  import { addDays, normalizeTime, startOfWeek, toYmd } from '#lib/today/schedule.ts';
+  import { addDays, normalizeTime, parseYmd, startOfWeek, toYmd } from '#lib/today/schedule.ts';
   import type { Appointment, Case } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -52,6 +52,9 @@
     type Edge,
     type Span
   } from './drag.ts';
+  import { loadShownFields } from '#lib/case/caseFields.ts';
+  import type { CaseChanges } from '#lib/case/caseEdit.svelte.ts';
+  import ScheduleEditor from '#lib/case/ScheduleEditor.svelte';
   import AdjustOnceDialog from './AdjustOnceDialog.svelte';
   import EventDialog from './EventDialog.svelte';
   import { gridPointer } from './gridPointer.ts';
@@ -160,18 +163,35 @@
     void load();
   });
 
+  // ---- 從搜尋結果過來 ----
+
+  /** 讀到那一週之後要移到的行程 */
+  let shownKey = $state<string | null>(null);
+
+  async function goToShownEvent() {
+    const shown = takeShownEvent();
+    const day = shown && parseYmd(shown.date);
+    if (!shown || !day) return;
+    // 每週起始日讀到之後，才知道這一天在哪一週
+    await loadSchedulePreferences().catch(() => undefined);
+    firstDay = startOfWeek(day);
+    shownKey = shown.key;
+  }
+
   onMount(() => {
+    void goToShownEvent();
+    const onShow = () => void goToShownEvent();
+    window.addEventListener('show-event', onShow);
     const timer = setInterval(() => (now = new Date()), 30_000);
     const reload = () => void load();
     window.addEventListener('focus', reload);
     window.addEventListener('cases-changed', reload);
-    window.addEventListener('case-updated', reload);
     window.addEventListener('case-deleted', reload);
     return () => {
       clearInterval(timer);
+      window.removeEventListener('show-event', onShow);
       window.removeEventListener('focus', reload);
       window.removeEventListener('cases-changed', reload);
-      window.removeEventListener('case-updated', reload);
       window.removeEventListener('case-deleted', reload);
     };
   });
@@ -187,6 +207,17 @@
     // 視窗較窄時格線不自己捲動，由外層一起捲
     const target = scroller.scrollHeight > scroller.clientHeight ? scroller : body;
     target?.scrollTo?.({ top: Math.max(0, (8 - model.startHour) * HOUR_HEIGHT) });
+  });
+
+  // 從搜尋結果過來時，那一週讀到之後把焦點放在行程上：看得出是哪一個，按 Enter 就能開啟。
+  // 要排在上面捲到 08:00 的後面
+  $effect(() => {
+    if (!shownKey || !loaded || !scroller || !model.dates.length) return;
+    const block = scroller.querySelector<HTMLElement>(`[data-key="${shownKey}"]`);
+    if (!block) return;
+    shownKey = null;
+    block.scrollIntoView?.({ block: 'center' });
+    block.focus({ preventScroll: true });
   });
 
   function goWeek(offset: number) {
@@ -258,6 +289,39 @@
     });
   }
 
+  // ---- 修改固定時段：與個案頁相同的小視窗，貼著點選的晤談 ----
+
+  let slotEditing = $state.raw<{ item: Case; anchor: HTMLElement; flexible: boolean } | null>(null);
+
+  async function openSlotEditor(block: SessionBlock & { key: string }) {
+    const item = byId.get(block.caseId);
+    const shown = await loadShownFields(block.caseId);
+    const anchor = document.querySelector<HTMLElement>(`[data-key="${CSS.escape(block.key)}"]`);
+    if (item && anchor) {
+      slotEditing = { item, anchor, flexible: shown?.is_flexible_time !== false };
+    }
+  }
+
+  function closeSlotEditor(refocus: boolean) {
+    const anchor = slotEditing?.anchor;
+    slotEditing = null;
+    if (refocus) anchor?.focus();
+  }
+
+  async function saveSlot(caseId: number, changes: CaseChanges) {
+    const write = async (values: CaseChanges) => {
+      const before = await invoke<CaseChanges>('update_case_fields', { caseId, changes: values });
+      notifyCasesChanged();
+      return before;
+    };
+    const before = await write(changes);
+    await load();
+    actionFailed = '';
+    // 離開時才存入的話，小視窗可能已經換成另一位個案
+    if (slotEditing?.item.id === caseId) slotEditing = null;
+    offerUndo(t('case.fieldUpdated', { label: t('caseField.schedule') }), () => write(before));
+  }
+
   function markLeave(block: SessionBlock) {
     const item = byId.get(block.caseId);
     if (!item) return;
@@ -304,7 +368,7 @@
     };
   }
 
-  function sessionMenu(block: SessionBlock): MenuContent {
+  function sessionMenu(block: Placed & SessionBlock): MenuContent {
     const items: MenuEntry[] = [
       { label: t('calendar.menu.open'), run: () => openCase(block.caseId) }
     ];
@@ -325,7 +389,7 @@
     if (block.hasSlot) {
       items.push('separator', {
         label: t('calendar.menu.editSlot'),
-        run: () => editCase(block.caseId)
+        run: () => void openSlotEditor(block)
       });
     }
     return {
@@ -791,7 +855,14 @@
   function onKeydown(event: KeyboardEvent) {
     const shortcut = matchCalendarShortcut(event);
     if (!shortcut || event.repeat || event.defaultPrevented) return;
-    if (preview || settling || currentMenu() || document.querySelector('dialog[open]')) return;
+    if (
+      preview ||
+      settling ||
+      slotEditing ||
+      currentMenu() ||
+      document.querySelector('dialog[open]')
+    )
+      return;
     event.preventDefault();
     shortcuts[shortcut]();
   }
@@ -1210,6 +1281,19 @@
     onapply={(slot) => (adjusting ? adjustEvent(adjusting.block, slot) : Promise.resolve(false))}
     onclose={() => (adjusting = null)}
   />
+{/if}
+
+{#if slotEditing}
+  <!-- 換成另一位個案時重新開啟，不沿用上一位填到一半的內容 -->
+  {#key slotEditing.item.id}
+    <ScheduleEditor
+      item={slotEditing.item}
+      anchor={slotEditing.anchor}
+      flexible={slotEditing.flexible}
+      onsave={saveSlot}
+      oncancel={closeSlotEditor}
+    />
+  {/key}
 {/if}
 
 <RescheduleDialog

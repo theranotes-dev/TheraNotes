@@ -51,6 +51,37 @@ export function occurrencesOn(event: CalendarEvent, dates: string[]): Occurrence
   return [...regular, ...moved];
 }
 
+/** 連續幾天一定會有一次：每月 31 日的行程最多隔 62 天 */
+const SEARCH_DAYS = 70;
+
+/**
+ * 行程在今天以後最近的一次；都結束了就是最後一次。一次也沒有（結束日期早於開始）時是 null。
+ * 給了 wanted 就只看符合的那幾次
+ */
+export function nearestOccurrence(
+  event: CalendarEvent,
+  today: string,
+  wanted: (item: Occurrence) => boolean = () => true
+): Occurrence | null {
+  const at = (item: Occurrence) => `${item.date} ${item.start}`;
+  const around = (from: string, step: 1 | -1) => {
+    const day = parseYmd(from);
+    if (!day) return [];
+    const days = Array.from({ length: SEARCH_DAYS }, (_, i) => toYmd(addDays(day, i * step)));
+    // 單獨調整過的可能落在這段時間以外
+    const adjusted = event.exceptions.map((item) => item.event_date);
+    return occurrencesOn(event, [...new Set([...days, ...adjusted])])
+      .filter(wanted)
+      .sort((a, b) => at(a).localeCompare(at(b)));
+  };
+  const next = around(event.event_date > today ? event.event_date : today, 1).find(
+    (item) => item.date >= today
+  );
+  if (next) return next;
+  const last = event.repeat_rule === 'none' ? event.event_date : (event.repeat_until ?? today);
+  return around(last < today ? last : today, -1).at(-1) ?? null;
+}
+
 /** 行程目前的內容，寫回後端的格式 */
 export function inputOf(event: CalendarEvent): EventInput {
   const { title, event_date, start_time, end_time, repeat_rule, repeat_until, notes, exceptions } =

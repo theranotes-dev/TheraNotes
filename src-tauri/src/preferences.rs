@@ -10,11 +10,15 @@
 //!
 //! 設定頁「外觀與語言」（`FormatPreferences`）：日期格式等。
 //!
+//! 設定頁「表單欄位」（[`load_form_fields`]）：每位個案預設顯示的欄位。
+//!
 //! 設定頁「側欄」（`SidebarPreferences`）：區塊的順序與顯示、最近開啟的筆數、
 //! 個案名稱的顯示方式、是否顯示數字。
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+
+use crate::backup_settings::{BackupSchedule, FREQUENCIES};
 
 pub const PENDING_DAYS_KEY: &str = "today.pending_days";
 pub const SESSION_MINUTES_KEY: &str = "schedule.session_minutes";
@@ -178,6 +182,40 @@ fn write_text(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<()>
         params![key, value],
     )?;
     Ok(())
+}
+
+pub const FORM_FIELDS_KEY: &str = "form.fields";
+
+/// 表單欄位的設定（JSON 物件，欄位名稱與開關）。沒有設定過或內容無法辨識時是 `None`。
+pub fn load_form_fields(conn: &Connection) -> Option<serde_json::Value> {
+    read_text(conn, FORM_FIELDS_KEY)
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .filter(serde_json::Value::is_object)
+}
+
+pub fn save_form_fields(conn: &Connection, fields: &serde_json::Value) -> rusqlite::Result<()> {
+    write_text(conn, FORM_FIELDS_KEY, &fields.to_string())
+}
+
+pub const BACKUP_SCHEDULE_KEY: &str = "backup.schedule";
+
+/// 這個資料庫啟用過的自動備份，不論是在哪一台電腦
+pub fn load_backup_schedule(conn: &Connection) -> Option<BackupSchedule> {
+    read_text(conn, BACKUP_SCHEDULE_KEY)
+        .and_then(|text| serde_json::from_str::<BackupSchedule>(&text).ok())
+        .filter(|schedule| FREQUENCIES.contains(&schedule.frequency.as_str()))
+}
+
+/// `None` 表示已停用
+pub fn save_backup_schedule(
+    conn: &Connection,
+    schedule: Option<&BackupSchedule>,
+) -> rusqlite::Result<()> {
+    if load_backup_schedule(conn).as_ref() == schedule {
+        return Ok(());
+    }
+    let text = schedule.map(|schedule| serde_json::json!(schedule).to_string());
+    write_text(conn, BACKUP_SCHEDULE_KEY, &text.unwrap_or_default())
 }
 
 /// 布林值存成 "1" 或 "0"

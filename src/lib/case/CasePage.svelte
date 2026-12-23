@@ -1,11 +1,12 @@
 <!--
   個案頁（畫布 A1 右側、A10、A11、A36）：姓名與狀態、四個分頁（諮商紀錄、基本資料、臨床資訊、附件）。
   紀錄在第一個分頁，不必捲過所有資料才看得到；寫紀錄在另一頁（RecordEditor），可以對照上次紀錄。
+  摘要、基本資料、臨床資訊與標題列的姓名、個案代號，點選內容就在原處修改（CaseValue、caseEdit）。
   附件分頁在 AttachmentsTab，開啟附件（預覽或以外部程式開啟）由 AttachmentViewer 負責。
 -->
 <script lang="ts">
   import './case.css';
-  import { onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { resolve } from '$app/paths';
@@ -13,7 +14,6 @@
   import { formatMonth, formatWeekday, toDate } from '#lib/i18n/format.ts';
   import { plural, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import {
-    editCase,
     editRecord,
     goToCases,
     newRecord,
@@ -22,6 +22,9 @@
     takeShownRecord
   } from '#lib/navigation.ts';
   import { loadSchedulePreferences } from '#lib/preferences.svelte.ts';
+  import { matchCalendarShortcut } from '#lib/shortcuts.ts';
+  import PaneToggle from '#lib/shell/PaneToggle.svelte';
+  import { isDocked } from '#lib/shell/panes.svelte.ts';
   import { recordRecent, sidebar } from '#lib/shell/sidebarData.svelte.ts';
   import {
     lookaheadEnd,
@@ -36,26 +39,39 @@
   import DeleteButton from '#lib/ui/DeleteButton.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
   import Loader from '#lib/ui/Loader.svelte';
-  import { isMenuOpen, toggleMenu, type MenuContent } from '#lib/ui/menu.svelte.ts';
+  import { currentMenu, isMenuOpen, toggleMenu, type MenuContent } from '#lib/ui/menu.svelte.ts';
   import { showToast } from '#lib/ui/toast.svelte.ts';
+  import { forgetUndo, undoLast } from '#lib/ui/undo.ts';
   import { deleteErrorText, findByReference, type Attachment } from './attachments.ts';
   import AttachmentsTab from './AttachmentsTab.svelte';
   import AttachmentViewer from './AttachmentViewer.svelte';
-  import { copyClientId, pickGroups, statusEntries, togglePinned } from './caseActions.svelte.ts';
+  import {
+    adjustFields,
+    copyClientId,
+    pickGroups,
+    statusEntries,
+    togglePinned
+  } from './caseActions.svelte.ts';
+  import { CaseEditing, fullLabel } from './caseEdit.svelte.ts';
+  import { loadShownFields } from './caseFields.ts';
   import CaseSummary from './CaseSummary.svelte';
   import {
     BASIC_PANELS,
     CASE_TABS,
     CLINICAL_MAIN,
     CLINICAL_SIDE,
+    fieldsOf,
     hasValue,
+    isShown,
     isVisible,
     newestFirst,
     scheduleText,
     sessionStamp,
     type CaseTab,
+    type FieldName,
     type Panel
   } from './caseView.ts';
+  import CaseValue from './CaseValue.svelte';
   import DeleteCaseDialog from './DeleteCaseDialog.svelte';
   import ExportDialog from './ExportDialog.svelte';
   import FieldPanel from './FieldPanel.svelte';
@@ -72,6 +88,17 @@
   let viewing = $state.raw<Attachment | null>(null);
   let viewer = $state<AttachmentViewer>();
   let fileFailed = $state('');
+  /** 紀錄與摘要並排至少要多寬；再窄就把摘要收成一列放在上方 */
+  const BESIDE = 764;
+  let recordsWidth = $state(0);
+  let folding = $state(false);
+  let summaryOpen = $state(false);
+  $effect(() => {
+    if (recordsWidth === 0) return;
+    // 換了排法後捲軸可能出現或消失，寬度跟著變；留一點差距，免得在交界來回切換
+    folding = recordsWidth < BESIDE + (untrack(() => folding) ? 20 : 0);
+  });
+
   let visibility = $state<Record<string, boolean> | null>(null);
   let next = $state<Occurrence | null>(null);
   let failed = $state('');
@@ -101,18 +128,20 @@
     item && (item.risk_level === '中' || item.risk_level === '高') ? item.risk_level : null
   );
 
+  // svelte-ignore state_referenced_locally
+  const editing = new CaseEditing(caseId, {
+    apply: (changes) => {
+      if (item) item = { ...item, ...changes } as Case;
+    },
+    filesChanged: () => void reloadFiles(),
+    showField
+  });
+  onDestroy(() => editing.finish());
+
   async function loadVisibility() {
-    try {
-      const settings = await invoke<Record<string, boolean>>('get_field_visibility_settings');
-      // 後端的鍵是 show_欄位名
-      visibility = Object.fromEntries(
-        Object.entries(settings).map(([key, value]) => [key.replace(/^show_/, ''), value])
-      );
-    } catch (error) {
-      // 讀不到設定時全部顯示
-      console.error('讀取欄位設定失敗:', error);
-      visibility = null;
-    }
+    visibility = await loadShownFields(caseId);
+    // 正在看的附件分頁被隱藏時，回到第一個分頁
+    if (!tabs.includes(tab)) tab = 'records';
   }
 
   async function loadNext(current: Case) {
@@ -142,6 +171,7 @@
       sessions = list;
       attachments = files;
       failed = '';
+      void editing.loadUnfinished(details);
       void revealRecord();
       if (takeExportRequest(caseId)) startExport();
       void loadNext(details);
@@ -199,6 +229,8 @@
   }
 
   onMount(() => {
+    // Ctrl Z 只復原在這位個案做的修改
+    forgetUndo();
     void loadVisibility();
     void load();
     // 加入附件途中切到其他分頁時，清單與數量仍要更新
@@ -209,15 +241,24 @@
       takeExportRequest(caseId);
       startExport();
     };
-    const onChanged = () => void refreshDetails();
+    const onChanged = () => {
+      void refreshDetails();
+      void loadVisibility();
+    };
+    // 離開後按「復原」留下的草稿
+    const onDraftSaved = () => {
+      if (item) void editing.loadUnfinished(item);
+    };
     window.addEventListener('show-record', onShowRecord);
     window.addEventListener('export-records', onExport);
     window.addEventListener('cases-changed', onChanged);
+    window.addEventListener('case-draft-saved', onDraftSaved);
     return () => {
       stopWatching();
       window.removeEventListener('show-record', onShowRecord);
       window.removeEventListener('export-records', onExport);
       window.removeEventListener('cases-changed', onChanged);
+      window.removeEventListener('case-draft-saved', onDraftSaved);
     };
   });
 
@@ -240,7 +281,7 @@
 
   /** 姓名下面那一行：時段與地點、晤談次數、下次晤談 */
   let headline = $derived.by(() => {
-    if (!item) return '';
+    if (!item) return [];
     const parts: string[] = [];
     const schedule = scheduleText(item);
     const location = item.counseling_location?.trim();
@@ -250,21 +291,26 @@
       sessions.length > 0 ? plural('case.line.count', sessions.length) : t('case.line.none')
     );
     if (next) parts.push(t('case.line.next', { when: when(next) }));
-    return parts.join(t('common.separator'));
+    return parts;
   });
 
   // 設定的表單欄位關閉「附件」時沒有附件分頁
   const showFiles = $derived(visibility?.attachments !== false);
   const showStatus = $derived(!!item?.case_status && isVisible('case_status', visibility));
-  // 有內容、但在設定的表單欄位關閉的欄位：不說明的話會以為資料不見了
-  const hiddenFilled = $derived.by(() => {
+  const CLINICAL_PANELS = [...CLINICAL_MAIN, ...CLINICAL_SIDE];
+  /** 有內容、但沒有顯示的欄位數：不說明的話會以為資料不見了 */
+  function hiddenFilled(panels: Panel[]): number {
     const current = item;
     if (!current) return 0;
-    return BASIC_PANELS.flatMap((panel) => [...panel.fields, ...(panel.sub?.fields ?? [])]).filter(
-      (field) =>
-        field !== 'is_recorded' && !isVisible(field, visibility) && hasValue(current, field)
-    ).length;
-  });
+    return panels
+      .flatMap(fieldsOf)
+      .filter(
+        (field) =>
+          field !== 'is_recorded' &&
+          !isShown(current, field, visibility) &&
+          hasValue(current, field)
+      ).length;
+  }
   const tabs = $derived(CASE_TABS.filter((id) => id !== 'files' || showFiles));
 
   function tabLabel(id: CaseTab): string {
@@ -281,14 +327,38 @@
     document.getElementById(`case-tab-${tab}`)?.focus();
   }
 
-  function hasContent(panels: Panel[]): boolean {
+  function basicNote(): string {
+    const hidden = hiddenFilled(BASIC_PANELS);
+    return [t('case.editHint'), hidden > 0 ? plural('case.hiddenFilled', hidden) : '']
+      .filter(Boolean)
+      .join(' ');
+  }
+
+  /** 這些區塊有沒有任何要顯示的欄位 */
+  function anyShown(panels: Panel[]): boolean {
     const current = item;
-    if (!current) return false;
-    return panels.some((panel) =>
-      [...panel.fields, ...(panel.sub?.fields ?? [])].some(
-        (field) => isVisible(field, visibility) && hasValue(current, field)
-      )
+    return (
+      !!current && panels.flatMap(fieldsOf).some((field) => isShown(current, field, visibility))
     );
+  }
+
+  /** 切到有這個欄位的分頁。只用在長篇文字，都在這兩個分頁 */
+  async function showField(field: FieldName) {
+    tab = CLINICAL_PANELS.flatMap(fieldsOf).includes(field) ? 'clinical' : 'basic';
+    await tick();
+  }
+
+  /** 接著改上次沒有儲存的長篇文字 */
+  async function resumeUnfinished() {
+    const { unfinished } = editing;
+    if (unfinished) await editing.reopen(unfinished.field, unfinished.value);
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.repeat || matchCalendarShortcut(event) !== 'undo') return;
+    if (currentMenu() || document.querySelector('dialog[open]')) return;
+    event.preventDefault();
+    void undoLast(caseId);
   }
 
   /** 開啟個案欄位（家庭圖）指向的附件 */
@@ -387,6 +457,17 @@
   }
 </script>
 
+<svelte:window onkeydown={onKeydown} />
+
+{#snippet infoLine(text: string)}
+  <div class="cp-row cp-cap note-line">
+    <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" />
+    </svg>
+    <span>{text}</span>
+  </div>
+{/snippet}
+
 <main class="cp-col page">
   {#if failed}
     <Alert tone="danger" title={t('case.failed')}>
@@ -399,6 +480,9 @@
     <div class="waiting"><Loader label={t('case.loading')} /></div>
   {:else}
     <nav class="cp-crumb" aria-label={t('case.crumb')}>
+      {#if !isDocked('clientList')}
+        <span class="expand"><PaneToggle pane="clientList" expanded={false} /></span>
+      {/if}
       <a href={resolve('/cases')}>{t('nav.cases')}</a>
       <span>/</span>
       {#if showStatus}
@@ -419,8 +503,8 @@
     <div class="cp-row top">
       <div class="cp-col who">
         <div class="cp-row name">
-          <h1 class="cp-t2">{item.name}</h1>
-          <span class="cp-mono">{item.client_id}</span>
+          <h1 class="cp-t2"><CaseValue {item} field="name" {editing} heading /></h1>
+          <span class="cp-mono"><CaseValue {item} field="client_id" {editing} heading /></span>
           {#if showStatus}
             <button
               type="button"
@@ -450,15 +534,20 @@
             </span>
           {/if}
         </div>
-        <div class="cp-cap">{headline}</div>
+        <!-- 窄視窗換行時，一項不拆成兩行；分隔的「·」留在上一行的結尾 -->
+        <div class="cp-cap">
+          {#each headline as part, index (index)}<span class="part">
+              {part}{index < headline.length - 1 ? t('common.separator') : ''}
+            </span>{/each}
+        </div>
       </div>
       <span class="cp-sp"></span>
       <button
         type="button"
         class="tn-expand"
-        aria-label={t('case.edit')}
-        title={t('case.edit')}
-        onclick={() => void editCase(caseId)}
+        aria-label={t('case.adjustFields')}
+        title={t('case.adjustFields')}
+        onclick={() => item && adjustFields(item)}
       >
         <svg
           viewBox="0 0 24 24"
@@ -469,9 +558,10 @@
           stroke-linejoin="round"
           aria-hidden="true"
         >
-          <path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />
+          <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+          <circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" />
         </svg>
-        <span class="tn-expand-label">{t('case.edit')}</span>
+        <span class="tn-expand-label">{t('case.adjustFields')}</span>
       </button>
       <button
         type="button"
@@ -547,8 +637,23 @@
           {t('export.savedAt', { path: folderFailed })}
         </Alert>
       {/if}
+      {#if editing.unfinished}
+        <Alert title={t('case.unfinished', { label: fullLabel(editing.unfinished.field) })}>
+          {#snippet actions()}
+            <Button onclick={() => editing.discardUnfinished()}>
+              {t('case.unfinished.discard')}
+            </Button>
+            <Button variant="primary" onclick={() => void resumeUnfinished()}>
+              {t('case.unfinished.resume')}
+            </Button>
+          {/snippet}
+        </Alert>
+      {/if}
       {#if tab === 'records'}
-        <div class="records">
+        <div class={['records', folding && 'stacked']} bind:clientWidth={recordsWidth}>
+          {#if folding}
+            <CaseSummary {item} {visibility} {editing} folding bind:open={summaryOpen} />
+          {/if}
           <div class="cp-col list">
             <div class="cp-row">
               <span class="cp-lbl">{t('case.records.order')}</span>
@@ -590,23 +695,15 @@
               />
             {/if}
           </div>
-          <CaseSummary {item} {visibility} />
+          {#if !folding}<CaseSummary {item} {visibility} {editing} />{/if}
         </div>
       {:else if tab === 'basic'}
         <div class="panels">
           {#each BASIC_PANELS as panel (panel.id)}
-            <FieldPanel {panel} {item} {visibility} onopenfile={openFile} />
+            <FieldPanel {panel} {item} {visibility} {editing} onopenfile={openFile} />
           {/each}
         </div>
-        <div class="cp-row cp-cap note-line">
-          <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" />
-          </svg>
-          <span>
-            {t('case.collapsed')}
-            {#if hiddenFilled > 0}{plural('case.hiddenFilled', hiddenFilled)}{/if}
-          </span>
-        </div>
+        {@render infoLine(basicNote())}
         <div class="cp-row danger-row">
           <div class="cp-col">
             <b>{t('case.delete.title')}</b>
@@ -621,23 +718,26 @@
           />
         </div>
       {:else if tab === 'clinical'}
-        {#if hasContent([...CLINICAL_MAIN, ...CLINICAL_SIDE])}
+        {#if anyShown(CLINICAL_PANELS)}
           <div class="clinical">
-            {#if hasContent(CLINICAL_MAIN)}
+            {#if anyShown(CLINICAL_MAIN)}
               <div class="cp-col main-col">
                 {#each CLINICAL_MAIN as panel (panel.id)}
-                  <FieldPanel {panel} {item} {visibility} onopenfile={openFile} />
+                  <FieldPanel {panel} {item} {visibility} {editing} onopenfile={openFile} />
                 {/each}
               </div>
             {/if}
-            {#if hasContent(CLINICAL_SIDE)}
+            {#if anyShown(CLINICAL_SIDE)}
               <div class="cp-col side-col">
                 {#each CLINICAL_SIDE as panel (panel.id)}
-                  <FieldPanel {panel} {item} {visibility} onopenfile={openFile} />
+                  <FieldPanel {panel} {item} {visibility} {editing} onopenfile={openFile} />
                 {/each}
               </div>
             {/if}
           </div>
+          {#if hiddenFilled(CLINICAL_PANELS) > 0}
+            {@render infoLine(plural('case.hiddenFilled', hiddenFilled(CLINICAL_PANELS)))}
+          {/if}
         {:else}
           <p class="cp-cap">{t('case.clinical.empty')}</p>
         {/if}
@@ -728,6 +828,11 @@
     gap: 14px;
     min-height: 100%;
   }
+  .part {
+    display: inline-block;
+    max-width: 100%;
+    white-space: pre-wrap;
+  }
   .waiting {
     display: grid;
     place-content: center;
@@ -742,6 +847,22 @@
   .name {
     gap: 10px;
     flex-wrap: wrap;
+  }
+  /* 視窗較窄時（側欄已收合成圖示），兩側留白也跟著縮小 */
+  @media (max-width: 1180px) {
+    .page {
+      padding-left: 24px;
+      padding-right: 24px;
+    }
+  }
+  @media (max-width: 900px) {
+    .page {
+      padding-left: 18px;
+      padding-right: 18px;
+    }
+  }
+  .expand {
+    margin: -6px 2px -6px -8px;
   }
   .crumb-link {
     border: 0;
@@ -784,7 +905,9 @@
     flex-wrap: wrap;
     align-items: flex-start;
     gap: 24px;
-    container: records / inline-size;
+  }
+  .records.stacked {
+    gap: 14px;
   }
   .list {
     flex: 999 1 420px;

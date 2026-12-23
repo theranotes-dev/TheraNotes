@@ -3,14 +3,20 @@
   同時負責整個程式只需要一份的東西：Ctrl F 搜尋、操作訊息、贊助提示、操作導覽，以及登入後的自動備份檢查。
 -->
 <script lang="ts">
-  import { BACKUP_FINISHED } from '#lib/settings/backup.ts';
+  import { backUpWhenDue } from '#lib/settings/backup.ts';
   import { onMount, type Snippet } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { page } from '$app/state';
   import CaseDragTip from './CaseDragTip.svelte';
   import SearchDialog from './SearchDialog.svelte';
   import Sidebar from './Sidebar.svelte';
-  import { groupPicking, pickGroups } from '#lib/case/caseActions.svelte.ts';
+  import {
+    adjustFields,
+    fieldAdjusting,
+    groupPicking,
+    pickGroups
+  } from '#lib/case/caseActions.svelte.ts';
+  import FieldChooser from '#lib/case/FieldChooser.svelte';
   import GroupPicker from '#lib/case/GroupPicker.svelte';
   import ColumnResizer from '#lib/ui/ColumnResizer.svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
@@ -30,6 +36,7 @@
     startRoute,
     type StartRoute
   } from '#lib/settings/startPage.ts';
+  import { closeOver, dismissOver, isDocked, onOutsidePress } from './panes.svelte.ts';
   import { loadSidebar, loadSidebarSettings } from './sidebarData.svelte.ts';
   import type { Case } from '#lib/types.ts';
 
@@ -38,8 +45,8 @@
   let caseCount = $state<number | null>(null);
   let reminderShown = $state(false);
 
-  /** 新增與編輯個案：「儲存」在畫面右下角 */
-  const CLIENT_FORM_ROUTES = /^\/cases\/(new|[^/]+\/edit)$/;
+  /** 新增個案：「建立個案」在畫面右下角 */
+  const CLIENT_FORM_ROUTE = '/cases/new';
 
   // 上次離開的畫面要在記下這次的畫面之前先讀出來
   const lastRoute = readLastRoute();
@@ -48,7 +55,16 @@
     // page.url 變了就表示換了頁
     void page.url;
     rememberRoute(window.location.hash);
+    // 蓋在內容上方的側欄或清單，換頁後就收回
+    closeOver();
   });
+
+  function onEscape(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    // 正在選字（注音、拼音）時按的 Esc 屬於輸入法；視窗開著時是關閉視窗
+    if (event.isComposing || event.keyCode === 229) return;
+    if (!document.querySelector('dialog[open]')) dismissOver();
+  }
 
   /** 登入後依設定開啟今日、個案或上次離開的畫面 */
   async function openStartPage() {
@@ -80,15 +96,7 @@
     void openStartPage();
     const cancelTour = offerTour();
 
-    (async () => {
-      try {
-        await invoke<boolean>('check_and_auto_backup');
-      } catch (error) {
-        // 後端會記下來，今日頁與設定頁會說明
-        console.error('自動備份失敗:', error);
-      }
-      window.dispatchEvent(new CustomEvent(BACKUP_FINISHED));
-    })();
+    void backUpWhenDue();
 
     const refresh = () => {
       void loadCaseCount();
@@ -104,9 +112,13 @@
   });
 </script>
 
+<svelte:window onpointerdowncapture={onOutsidePress} onkeydown={onEscape} onresize={closeOver} />
+
 <div class="shell">
   <Sidebar {caseCount} />
-  <ColumnResizer column="sidebar" label={t('columns.sidebar')} />
+  {#if isDocked('sidebar')}
+    <ColumnResizer column="sidebar" label={t('columns.sidebar')} />
+  {/if}
   <div class="page">
     {@render children()}
   </div>
@@ -120,12 +132,18 @@
   caseId={groupPicking.current?.id ?? 0}
   name={groupPicking.current?.name ?? ''}
 />
-<Toaster raised={reminderShown || CLIENT_FORM_ROUTES.test(page.route.id ?? '')} />
+<FieldChooser
+  bind:open={() => fieldAdjusting.current !== null, (open) => !open && adjustFields(null)}
+  caseId={fieldAdjusting.current?.id ?? 0}
+  name={fieldAdjusting.current?.name ?? ''}
+/>
+<Toaster raised={reminderShown || page.route.id === CLIENT_FORM_ROUTE} />
 <DonationReminder bind:shown={reminderShown} />
 <Tour />
 
 <style>
   .shell {
+    position: relative;
     display: flex;
     height: 100vh;
     background: var(--bg);

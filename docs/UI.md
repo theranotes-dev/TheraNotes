@@ -21,7 +21,14 @@ _English summary at the end._
 - 新增頁面時，在 `src/routes/` 加資料夾，側欄項目在 `src/lib/shell/Sidebar.svelte`。
 - 網址參數的檢查（個案編號只接受正整數、設定分類只接受已有的分類）在 `src/params.ts`。
 - 開啟程式先到「今日」。哪一天有哪些晤談、哪些紀錄待補，由 `src/lib/today/schedule.ts` 依個案的固定時段與行事曆的調整推算（只做計算，有測試）；後端 `today.rs` 只提供紀錄日期、已有的紀錄筆數與被隱藏的待補紀錄。
-- 個案頁在 `src/lib/case/`：`CasePage`（頁首與四個分頁）、`RecordList`（紀錄由新到舊）、`RecordEditor`（左邊撰寫、右邊參照上次紀錄）、`FieldPanel`（一組欄位，沒填的不顯示，敏感欄位先遮蔽）。哪些欄位放哪一塊、遮蔽與排序的規則在 `caseView.ts`（只做計算，有測試）。新增與編輯個案是 `CaseForm`（`#/cases/new`、`#/cases/12/edit`），分類、預設值與送出前的整理在 `caseForm.ts`（只做計算，有測試）；存放檔案的欄位只有家庭圖，用 `AttachmentField`。
+- 個案頁在 `src/lib/case/`：`CasePage`（頁首與四個分頁）、`RecordList`（紀錄由新到舊）、`RecordEditor`（左邊撰寫、右邊參照上次紀錄）、`FieldPanel`（一組欄位，沒填的寫「未填寫」，敏感欄位先遮蔽）。哪些欄位放哪一塊、遮蔽與排序的規則在 `caseView.ts`（只做計算，有測試）。`CaseForm`（`#/cases/new`）只用來新增個案，分類、預設值與送出前的整理在 `caseForm.ts`（只做計算，有測試）；已有的個案沒有編輯表單，在個案頁點選資料直接修改。存放檔案的欄位只有家庭圖，用 `AttachmentField`。
+- 點資料直接修改：每一項資料是 `CaseValue`，正在修改哪一項、儲存與復原在 `caseEdit.svelte.ts`，後端 `case_edit.rs` 一次只更新指定的欄位，並回傳修改前的內容供復原。規則：
+  - Enter、Tab 與按別處都會儲存，Tab 接著修改下一項；Esc 不儲存。注音組字中的按鍵不算。長篇文字的 Enter 是換行，另有「儲存」按鈕。內容沒有變就不寫入，也不顯示訊息。
+  - 切換到別的程式時不儲存也不關閉；換頁、換個案與關閉程式前會先存好。存不了時留在原處並說明原因；已經離開那一頁時改用訊息說明。
+  - Ctrl Z 只復原在這一位個案的頁面做的修改（`showUndoable` 的 `caseId`）。長篇文字取消後按「復原」，會回到那個欄位所在的分頁或個案。
+  - 固定晤談時段的星期、時間、隔週要一起改，用 `ScheduleEditor` 小視窗，行事曆的「變更固定時段…」開的是同一個。按「儲存」才存入；改到一半就離開頁面、改開另一位個案的或關閉程式時也會存入原本那一位，只填了一半的則說明沒有更新。
+  - 新增個案欄位時，要在 `case_edit.rs` 允許修改的欄位與 `caseFields.ts` 一併加上。
+- 每位個案顯示哪些欄位：設定頁「表單欄位」是預設，個案頁的「調整欄位」（`FieldChooser.svelte`，規則在 `caseFields.ts`）存這位個案與預設不同的選擇，在資料庫的 `case_fields`（後端 `case_fields.rs`）。沒有調整過的欄位跟著預設變動。隱藏欄位不會刪除內容。已填寫的結案日期一定顯示。
 - 附件在 `src/lib/case/`：`AttachmentsTab`（附件分頁：加入與清單）、`AttachmentViewer`（開啟附件）、`AttachmentPreview`（圖片與 PDF 預覽）、`DeleteAttachmentDialog`，共用的規則在 `attachments.ts`，後端是 `src-tauri/src/attachments.rs`。規則：
   - 清單以 `attachments` 資料表為準，每位個案不限數量，每份附件屬於個案資料或某一次紀錄。1.x 的 `attachment_1` 到 `attachment_3` 只保留舊資料，新的檔案不再寫進去；只有家庭圖的欄位仍存參照。刪除附件時，指向它的欄位一併清空。
   - 加入檔案的進度放在分頁之外（`uploads.svelte.ts`，一位個案一份）。加入途中切換個案時，剩下的檔案仍存到原本的個案；切到同一位個案的其他分頁時，加入後清單與數量仍會更新（由 `CasePage` 登記重新讀取）。
@@ -33,8 +40,13 @@ _English summary at the end._
   - 個案基本資料只匯出有內容、且表單欄位設定為顯示的欄位，名稱用欄位的全名。刪除個案前的匯出例外：隱藏的欄位有內容也匯出，刪除後才不會找不回來。日期依設定的日期格式；檔名的日期一律是 2026-12-19 的寫法。
   - 先在記憶體產生完整的內容才寫檔，失敗時原本的檔案不變。
 - PDF 用 pdf.js 顯示（`src/lib/pdf/`），第一次開啟 PDF 時才載入。它另外需要的字型、文字對照表與解碼器由 `vite-pdf-assets.js` 從 `node_modules` 複製到 `pdfjs/`。內容安全政策不允許 WebAssembly，所以只用純 JavaScript 的解碼器。
-- 個案狀態可以在個案頁、右鍵選單與編輯表單修改。表單開著或留有草稿時，狀態可能已在別處改過：使用者沒有在表單裡動過狀態與結案日期，就跟著最新的內容（`caseForm.ts` 的 `followStatus()`），儲存表單才不會改回去。之後再增加「不開表單就能改」的欄位時，要一併加進 `STATUS_FIELDS`。
-- 個案清單（`ClientList`）由 `src/routes/cases/+layout.svelte` 放在個案頁左邊，`#/cases` 與 `#/cases/12` 都看得到；新增、編輯個案與撰寫紀錄時收起來。視窗寬度在 1180px 以下時一次只顯示一欄。搜尋、狀態篩選與排序的規則在 `clientList.ts`（只做計算，有測試）。搜尋框有焦點時列出常用標籤。
+- 個案清單（`ClientList`）由 `src/routes/cases/+layout.svelte` 放在個案頁左邊，`#/cases` 與 `#/cases/12` 都看得到；新增個案與撰寫紀錄時收起來。清單寬度在 300px 以下時，狀態篩選收成一個選單。搜尋、狀態篩選與排序的規則在 `clientList.ts`（只做計算，有測試）。搜尋框有焦點時列出常用標籤。
+- 側欄與個案清單可以收合（`src/lib/shell/panes.svelte.ts`，按鈕是 `PaneToggle`，快捷鍵 Ctrl B 與 Ctrl Shift B）。收合記在這台電腦。視窗變窄時依序讓出空間：
+  - 1181px 以上：側欄與清單都展開。
+  - 761 至 1180px：側欄收成一排圖示，清單仍在內容旁邊（原本寬 280px，最窄 240px，寬度與寬畫面分開記）。
+  - 760px 以下：兩欄都收合。
+  - 因視窗變窄而收合時不記錄，放大後恢復。這時按展開，會暫時蓋在內容上方，選了東西、按別處或按 Esc 後收回。沒有開著個案時，清單一定看得到。
+  - 個案頁的寬度放不下摘要時（以內容的寬度判斷，不是視窗），摘要收成紀錄上方的一列。
 - 側欄中間的釘選、自訂群組與最近開啟在 `src/lib/shell/SidebarGroups.svelte`，資料與修改在 `sidebarData.svelte.ts`（側欄與個案頁共用），後端是 `src-tauri/src/sidebar.rs`（釘選是 `cases.pin_order`，群組是 `case_groups`、`case_group_members`，最近開啟是 `cases.last_opened_at`）。個案要釘選或加入群組，可以拖到側欄（從個案清單、最近開啟或其他群組），或從右鍵選單與個案頁的「更多操作」；拖到側欄以外放開就移出群組或取消釘選。放在哪裡會有什麼結果，規則在 `caseDrop.ts`（只做計算，有測試），拖曳的狀態在 `caseDrag.svelte.ts`。群組排序也可以用「更多操作」的上移、下移。區塊的上下順序、哪些不顯示、最近開啟幾位、名稱顯示姓名或個案代號，依設定頁「側欄」（`src/lib/settings/SidebarSettings.svelte`，存在 `preferences.rs` 的 `SidebarPreferences`）；區塊順序的規則在 `sidebarLayout.ts`：設定存區塊的位置，群組彼此的先後仍以群組本身的順序為準，兩邊一起存。同一個資料夾裡，元件的測試與規則的測試檔名不可只差大小寫（Windows 與 macOS 會當成同一個檔案），規則的測試一律命名為 `名稱.logic.test.ts`。
 - 行事曆在 `src/lib/calendar/`：`CalendarPage`（一週的格子、本週調整、時間不固定的個案）、`RescheduleDialog`（本週改期或排定）、`EventDialog`（其他行程）、`RepeatScopeDialog`（移動重複的行程時詢問範圍）、`AdjustOnceDialog`（不用拖曳，只調整其中一次）。格子上每一格放什麼、重疊時怎麼並排、改期與請假要寫回哪些資料，規則在 `week.ts`（只做計算，有測試）；個案每週的調整沿用 1.x 的 `appointments`（一位個案一週一筆），由後端 `calendar.rs` 的 `replace_week_appointments` 整週換掉，所以每個動作都能用「復原」寫回原本的資料。
   - 拖曳移動、調整上下緣與在空白處新增，會得到什麼時間由 `drag.ts` 計算（每 15 分鐘一格，一場晤談平常的長度也會對齊），滑鼠位置換成日期與時間在 `gridPointer.ts`。請假的晤談不能拖曳。固定時段的晤談拖曳後只改這一週，拖回原本的時段等於還原。
@@ -42,7 +54,7 @@ _English summary at the end._
 - 關於頁（`#/about`）在 `src/lib/about/`：`AboutPage`、`NoticesDialog`（第三方授權，內容直接取自 `docs/THIRD_PARTY_NOTICES.md`，改那份文件即可）、`DonationReminder`。外部連結集中在 `links.ts`，一律用系統的瀏覽器開啟，開不了時顯示網址。版本號讀 `package.json`，不要另外寫死。贊助提示的規則沿用 1.x：晤談紀錄滿 20 筆後，登入時右下角出現愛心按鈕，按下才開啟對話框；關閉對話框（按鈕或 Esc）後不再出現，之後從關於頁贊助。撰寫紀錄與填寫個案表單時收起來。
 - 固定時段分每週與隔週：`cases.recurr_interval_weeks`（1 或 2）與 `recurr_anchor_date`（其中一次有晤談的日期）。某一週有沒有輪到一律用 `today/schedule.ts` 的 `fixedSlotDate()` 判斷，不要只看星期幾。推算只看日期相差幾週，不受每週起始日影響。沒輪到的那一週不能請假；另外排定的晤談與時間不固定的個案相同。
 - 紀錄標籤存在 `sessions.session_tags`，寫法與個案標籤相同（`#睡眠 #家庭`），一律用 `src/lib/utils/tagUtils.ts` 讀寫。標籤供自己整理用，一般匯出不含，只有刪除個案前的留存才寫進檔案。
-- 搜尋分兩處：個案清單的搜尋框（Alt F）只找個案（姓名、代號、個案標籤）；`Ctrl F`（`src/lib/shell/SearchDialog.svelte`、`SearchPanel.svelte`）找個案、所有紀錄（標題、內容、紀錄標籤、心理師札記）與功能，以 `#` 開頭時只找標籤。紀錄由後端 `src-tauri/src/search.rs` 逐筆比對，不建立索引，也不把搜尋的文字寫進記錄檔。新增頁面或設定分類時，記得讓它出現在 `SearchPanel` 的功能清單。
+- 搜尋分兩處：個案清單的搜尋框（Alt F）只找個案（姓名、代號、個案標籤）；`Ctrl F`（`src/lib/shell/SearchDialog.svelte`、`SearchPanel.svelte`）找個案、所有紀錄（標題、內容、紀錄標籤、心理師札記）、行程（名稱、備註、日期與時間）與功能，以 `#` 開頭時只找標籤。行程由前端比對（`src/lib/calendar/findEvents.ts`），重複的只列今天起最近的一次，選了就到行事曆那一天。日期與時間的寫法由 `whenQuery.ts` 讀出（「12/25」「115/12/25」「12月」「13:00」「下午2點」，可以再加上名稱），時間以行程進行中為準；沒有寫年份時，重複的行程取離今天最近的那一次。紀錄由後端 `src-tauri/src/search.rs` 逐筆比對，也可以用日期與時間找（沒有寫年份時每一年都找；時間以晤談進行中為準，長度用設定的預設長度；其餘的文字可以在紀錄裡，也可以是個案的姓名或代號），不建立索引，也不把搜尋的文字寫進記錄檔。新增頁面或設定分類時，記得讓它出現在 `SearchPanel` 的功能清單。
 - 鍵盤快捷鍵集中在 `src/lib/shortcuts.ts`：設定頁「快捷鍵」、F1 視窗、畫面上標示的按鍵（`shortcutText()`）與實際的判斷（`matchShortcut()`，由 `src/lib/shell/Shortcuts.svelte` 執行）都讀這一份，不要在元件裡另外寫死按鍵。規則：
   - Windows 與 Linux 用 Ctrl 與 Alt，macOS 一律用 Command（標示為 ⌘）。macOS 按住 Option 是用來輸入特殊字元與全形字的，不可拿來當快捷鍵。
   - 行事曆自己的快捷鍵（T、J、K、C 與復原）是 `matchCalendarShortcut()`，由 `CalendarPage` 執行；正在輸入文字、開著對話框或選單、拖曳中都不作用。
@@ -51,8 +63,12 @@ _English summary at the end._
 - 個案狀態可以在個案頁的狀態標籤、個案清單與側欄的右鍵選單直接修改（`src/lib/case/caseActions.svelte.ts`，後端 `case_status.rs` 只改狀態與結案日期）。改為結案時，結案日期空白才填入今天。
 - 撰寫紀錄時附加的檔案，儲存紀錄後才加入並歸屬於那一筆；草稿只記住檔案位置。
 - 設定頁的新畫面在 `src/lib/settings/`：每個分類由幾個 `SettingsPane`（標題加幾列）組成，一列用 `SettingRow`（左邊名稱與說明，右邊控制項）。設定改了就存，沒有「儲存」按鈕，存不了時在上方說明、控制項回到原本的值。一次改掉許多設定的按鈕（例如表單欄位的「快速套用」），操作訊息附「復原」。表單欄位的分類與快速套用的內容在 `settings/formFields.ts`，新增個案欄位時要一併加上。跟著資料庫走的設定在後端 `preferences.rs`（存在 `app_meta`），前端從 `src/lib/preferences.svelte.ts` 讀寫。開啟程式後先顯示哪一頁由 `AppShell` 在登入後決定，「上次離開的畫面」記在這台電腦（`settings/startPage.ts`）。
-- 備份與還原在 `src/lib/settings/`：`BackupSettings`（設定頁）、`BackupDialog`（立即備份）、`RestoreDialog`（還原，登入前「找不到資料庫」也用它），關閉程式時的備份畫面是 `src/lib/shell/ClosingBackup.svelte`。設定存在這台電腦的 `system/backup_settings.json`，由後端 `backup_settings.rs` 讀寫，前端只送使用者能選的項目，時間紀錄由後端自己記。規則：
-  - 備份放在所選資料夾底下的 `backups/`。所選的資料夾不存在時回報 `BACKUP_FOLDER_MISSING`，不會自己建立，以免外接磁碟沒接時備份到別處。
+- 備份與還原在 `src/lib/settings/`：`BackupSettings`（設定頁）、`BackupDialog`（立即備份）、`RestoreDialog`（還原，登入前「找不到資料庫」也用它），關閉程式時的備份畫面是 `src/lib/shell/ClosingBackup.svelte`。前端只送使用者能選的項目，時間紀錄由後端自己記。規則：
+  - 程式不在 `.tndb` 旁邊建立任何資料夾。表單欄位的設定存在資料庫裡（`preferences.rs`）；備份設定存在這台電腦的程式資料夾（`databases.json`，後端 `device_settings.rs`），每個資料庫各一份，以檔案位置與識別碼辨認。
+  - 沒有選過備份位置時（`backup_dir` 是 null），備份放在這台電腦的隱藏資料夾：Windows 是 `%USERPROFILE%\.theranotes\backups`，macOS 是 `~/Library/Application Support/TheraNotes Backups`，每個資料庫一個子資料夾。不放在程式資料夾（AppData），因為解除安裝時勾選刪除資料，或移除 Microsoft Store 版時會一併刪掉。位置由 `main.rs` 的 `default_backup_root` 決定。
+  - 選過位置時，備份放在所選資料夾底下的 `backups/`。所選的資料夾不存在時回報 `BACKUP_FOLDER_MISSING`，不會自己建立，以免外接磁碟沒接時備份到別處。
+  - 舊版在 `.tndb` 旁的 `system/`：登入時把設定移到新的位置，讀回來確認無誤才刪除程式自己建立的檔案（`legacy_settings.rs`）。資料夾裡還有 1.x 的 `.db` 時先保留，舊版程式可能還在用。舊的 `backups/` 完全不動，設定頁會說明還有幾份、在哪裡。
+  - 還原時檔案視窗先打開備份所在的資料夾（`restore_start_folder`）。
   - 備份期間不擋住其他操作：先整份複製，再與資料庫逐位元組比對，中途有人寫入就重來，試過三次才擋住寫入（`tndb/convert.rs` 的 `copy_open_database`）。備份、匯出、還原、修改密碼一次只進行一項（`main.rs` 的 `WHOLE_FILE_WORK`）。
   - 自動備份失敗會記在設定裡，今日頁與設定頁都會說明；下一次自動或手動備份成功後清除。
   - 還原（`restore.rs`）先檢查檔案、備份目前的資料，再把備份複製到資料庫旁邊並比對內容，最後才換掉資料庫檔案。任何一步失敗，目前的資料都不變。
@@ -61,14 +77,16 @@ _English summary at the end._
   - 變更資料庫位置：先複製並比對（`relocate.rs`），成功才改設定、關閉連線；失敗時不在新位置留下檔案，目前的資料庫照常使用。
   - 不能做到一半的工作（備份、匯出、還原、修改密碼、變更資料庫位置、加入附件）用 `src/lib/shell/closeGuard.ts` 的 `withoutClosing()` 包起來，期間不接受關閉視窗。在背景進行、畫面上看不出來的（加入附件），第二個參數給一句說明，按關閉時會顯示。
   - macOS 按 Command+Q 不會經過關閉視窗，「每次關閉時」的備份改在程式結束的事件裡執行（沒有畫面）。
-  - 同一個資料夾可以有好幾個資料庫，共用設定檔（`system/`）與備份資料夾。備份的選擇共用，時間與失敗紀錄依資料庫的識別碼分開記（`backup_settings.rs`），清理舊備份也只算同一個資料庫的（`convert.rs` 的 `database_id`）。還原的備份來自另一個資料庫時會說明。
-  - 開啟的檔案若是目前資料庫的複本（識別碼相同、兩個檔案都在），記在 `copy_of`，另一個檔案還在時不清理舊備份。
+  - 好幾個資料庫可以選同一個備份資料夾，清理舊備份只算同一個資料庫的（`convert.rs` 的 `database_id`）。還原的備份來自另一個資料庫時會說明。
+  - 同一個資料庫有複本時（識別碼相同、兩個檔案都在），兩者的備份分辨不出屬於哪一個。無法確定原檔還在不在時（外接磁碟沒接，或搬到另一個磁碟）也當成有複本，寧可多留幾份備份，也不清掉另一個檔案的。每個檔案建立過的備份記在 `created`，這時只清理自己建立的（`device_settings.rs` 的 `has_copy`）。1.x 的 `.db` 升級後留在旁邊的原檔不算複本。
+  - 自動備份的頻率與份數也存一份在資料庫裡（`preferences.rs` 的 `backup.schedule`）。資料庫啟用過自動備份、但這台電腦還沒決定時（換了電腦或重新安裝），今日頁會說明並提供「啟用自動備份」與「這台電腦不備份」。不自動啟用：在借來的電腦上開啟時，不能不聲不響地留下一份。
+  - `databases.json` 讀不到時不當成沒有設定，也不寫入；內容讀不懂時改名為 `databases.json.damaged` 留著，再重新開始。
   - 備份與記下結果要在同一次 `begin_whole_file_work()` 裡完成，中途才不會換成另一個資料庫。
   - 還原時資料庫所在的資料夾已不在：尚未登入且預設的資料夾沒有資料庫時改放在那裡，還原前先說明（`restore.rs` 的 `destination`）。
 - 從檔案總管或 Finder 對 `.tndb` 點兩下：`src/lib/shell/OpenedFile.svelte` 處理，後端在 `src-tauri/src/open_file.rs`（判斷檔案能不能直接使用）與 `main.rs` 的 `take_opened_file`。
   - 還沒登入時直接改用那個檔案，已登入時先詢問。解鎖與升級（`authFlow.occupied`）、還原碼等只顯示一次的內容還在畫面上（`holdScreen()`）、`withoutClosing()` 的工作進行時先等。
   - 改用之後，資料庫位置就是那個檔案，資料夾與檔名都記在設定裡。所以備份檔改用還原，暫存資料夾裡的檔案（例如直接從壓縮檔開啟）與不能寫入的檔案不開啟，並說明原因。
-  - 新的資料夾沒有設定檔時，沿用原本資料夾的備份與表單欄位設定。
+  - 那個資料庫還沒有備份設定時，沿用原本資料庫的選擇。表單欄位的設定跟著資料庫走。
   - 選過的資料夾或檔案不在時顯示「找不到資料庫」，不改用預設位置的另一個資料庫（`convert.rs` 的 `saved_path`）。1.x 的設定沒有檔名，登入成功後補記。 預設的資料夾裡另有資料庫時，在同一個畫面列出位置與最後修改時間，由使用者決定（1.x 會不加說明地改用那裡）。
   - 同時只開一個 TheraNotes（single-instance plugin），再次啟動時把檔案交給已開著的那一個。
   - 檔案類型的登記在 `tauri.conf.json` 的 `fileAssociations`（Windows 安裝檔、macOS）與 `packaging/msix/AppxManifest.template.xml`（Microsoft Store），兩處要一致。
@@ -104,7 +122,7 @@ _English summary at the end._
 1. 密碼正確、資料庫需要升級時，`UpgradeDialog.svelte` 先詢問，確認後才升級。升級在背景執行，期間不能關閉視窗。
 2. 沒有完成時（`UPGRADE_FAILED`、`UPGRADE_DISK_FULL`）留在同一個對話框說明，並可再試一次。資料一律維持升級前的樣子：
    - 1.x 的 `.db`：轉換與升級都在 `TheraNotes.upgrading.tndb` 進行，全部完成才改名成 `TheraNotes.tndb`。中途失敗、斷電或被強制關閉時，下次開啟的仍是原本的 `.db`，也仍可用舊版開啟。
-   - `.tndb`：結構在同一個交易裡退回，升級前的備份留在旁邊。
+   - `.tndb`：結構在同一個交易裡退回。升級前的備份放在預設的備份位置（隱藏資料夾），放不進去時才放在資料庫旁邊。
 3. 進入程式後，`src/lib/shell/LegacyAttachmentMove.svelte` 把 1.x 的附件移入資料庫（畫布 A52）。不到 0.3 秒就做完時不顯示進度。
 4. 移入後以 `LegacyCleanupDialog.svelte` 詢問舊檔案的去留（A51）。選「先保留」後不再詢問，程式與原檔不再有關聯；之後仍可在設定頁清除。
 5. 有檔案沒有移入（找不到或無法讀取）時一併說明。每次登入都會再試一次，但數量沒有變多就不再說。
@@ -136,7 +154,7 @@ _English summary at the end._
 | `ProgressBar` | 進度條，`value` 是 0 到 100，沒給時表示不知道進度。放在 `Loader` 下方。 |
 | `toggleMenu()`、`contextMenu()` | 選單，內容是一份 `{ heading, items }`，全程式共用 `MenuHost`（已放在外框）。按鈕用 `onclick={(event) => toggleMenu(event.currentTarget, 內容)}`；右鍵選單用 `oncontextmenu={contextMenu(() => 內容)}`，鍵盤的選單鍵與 Shift F10 也會開啟。項目可以有下一層、勾選、停用與按鍵提示。開啟時焦點在第一項，方向鍵移動，Esc 或 Tab 關閉，之後焦點回到原本的地方。右鍵選單裡的功能，在畫面上也要有另一個入口。輸入框維持系統的選單。 |
 | `trackDrag()` | 拖曳的共同部分（`pointerDrag.ts`）：移動超過一小段距離才算拖曳，按 Esc 或切換視窗時取消，放開後不會觸發點選。用指標事件自己做，因為 Tauri 在 Windows 會攔下瀏覽器內建的拖放。拖曳途中換頁也算取消。每個拖曳都要另外有按鈕、選單或鍵盤的做法。 |
-| `ColumnResizer` | 拖曳欄位的邊緣調整寬度，點兩下恢復；鍵盤用左右鍵。各欄的原本寬度、上下限與其他內容至少要留多寬都在 `columnWidths.svelte.ts`，寬度記在這台電腦。視窗變窄時欄位自動縮回，但不會比原本的寬度更窄。 |
+| `ColumnResizer` | 拖曳欄位的邊緣調整寬度，點兩下恢復；鍵盤用左右鍵。各欄的原本寬度、上下限與其他內容至少要留多寬都在 `columnWidths.svelte.ts`，寬度記在這台電腦。視窗變窄時欄位自動縮回，但不會比原本的寬度更窄；設了 `floor` 的欄位可以再縮到那個寬度。 |
 
 ```svelte
 <script lang="ts">
@@ -184,11 +202,11 @@ _English summary at the end._
 - After sign-in, `src/routes/+layout.svelte` wraps every page in `AppShell` (sidebar on the left, the page on the right). Pages are chosen from the part of the URL after `#` (SvelteKit hash routing), so Tauri only serves `index.html`.
 - Routes: `#/` Today, `#/cases`, `#/cases/<id>`, `#/calendar`, `#/settings/<general|appearance|sidebar|form|templates|backup|shortcuts>`, `#/about`. Most of them still show the 1.x screens until the screen issues (#66 to #75) replace them. The app opens on Today; its schedule logic lives in `src/lib/today/schedule.ts`.
 - Before sign-in, `src/lib/auth/AuthScreen.svelte` shows first-run setup, sign-in, database-not-found, password reset by recovery code, and the save-recovery-code screen. The recovery code is shown once and never stored by the frontend; the clipboard is cleared 60 seconds after copying, and the text-file download never defaults to the database folder.
-- The client page lives in `src/lib/case/`: `CasePage` (header and four tabs), `RecordList`, `RecordEditor` (writing on the left, earlier records on the right, on its own route `#/cases/<id>/records/new` or `/<record>`), and `FieldPanel`. Field grouping, masking and ordering rules are pure functions in `caseView.ts`. New and edit client forms are `CaseForm` (`#/cases/new`, `#/cases/<id>/edit`) with their rules in `caseForm.ts`. Exporting is `ExportDialog` with its rules in `exportRecords.ts`; the files are written by `src-tauri/src/export.rs`. Attachments are `AttachmentsTab`, `AttachmentViewer`, `AttachmentPreview` and `DeleteAttachmentDialog`, with rules in `attachments.ts` and storage in `src-tauri/src/attachments.rs`: the `attachments` table is the source of truth, any number per client, and only the genogram field still holds a reference. Upload progress lives outside the tab (`uploads.svelte.ts`) so that switching clients never sends a file to the wrong one. Previews stay in memory; other types are extracted read-only and cleared on exit and on the next start. PDFs are drawn by pdf.js (`src/lib/pdf/`, assets copied by `vite-pdf-assets.js`) without WebAssembly. The client list (`ClientList`, rules in `clientList.ts`) is placed beside the client page by `src/routes/cases/+layout.svelte` and collapses to one column below 1180px. Pinned clients, custom groups and recently opened clients live in `src/lib/shell/SidebarGroups.svelte` with state in `sidebarData.svelte.ts` and storage in `src-tauri/src/sidebar.rs`. Name pure-logic tests `name.logic.test.ts` so they never differ from a component test only by letter case.
+- The client page lives in `src/lib/case/`: `CasePage` (header and four tabs), `RecordList`, `RecordEditor` (writing on the left, earlier records on the right, on its own route `#/cases/<id>/records/new` or `/<record>`), and `FieldPanel`. Field grouping, masking and ordering rules are pure functions in `caseView.ts`. `CaseForm` (`#/cases/new`) only adds clients, with its rules in `caseForm.ts`. Existing clients are edited in place: each value is a `CaseValue`, `caseEdit.svelte.ts` holds what is being edited, and `src-tauri/src/case_edit.rs` writes only the changed fields and returns the previous values for undo. Which fields a client shows is the default from Settings plus that client's own choices (`FieldChooser`, `caseFields.ts`, the `case_fields` table). Exporting is `ExportDialog` with its rules in `exportRecords.ts`; the files are written by `src-tauri/src/export.rs`. Attachments are `AttachmentsTab`, `AttachmentViewer`, `AttachmentPreview` and `DeleteAttachmentDialog`, with rules in `attachments.ts` and storage in `src-tauri/src/attachments.rs`: the `attachments` table is the source of truth, any number per client, and only the genogram field still holds a reference. Upload progress lives outside the tab (`uploads.svelte.ts`) so that switching clients never sends a file to the wrong one. Previews stay in memory; other types are extracted read-only and cleared on exit and on the next start. PDFs are drawn by pdf.js (`src/lib/pdf/`, assets copied by `vite-pdf-assets.js`) without WebAssembly. The client list (`ClientList`, rules in `clientList.ts`) is placed beside the client page by `src/routes/cases/+layout.svelte` and stays beside it down to 761px. The sidebar and the list can be collapsed (`src/lib/shell/panes.svelte.ts`): the sidebar becomes a row of icons at 1180px and below, and below 761px both are collapsed and open over the page. Pinned clients, custom groups and recently opened clients live in `src/lib/shell/SidebarGroups.svelte` with state in `sidebarData.svelte.ts` and storage in `src-tauri/src/sidebar.rs`. Name pure-logic tests `name.logic.test.ts` so they never differ from a component test only by letter case.
 - The About page (`#/about`) lives in `src/lib/about/` with the third-party notices dialog (it renders `docs/THIRD_PARTY_NOTICES.md`) and the sponsorship prompt: a heart button that appears after 20 records and stays until its dialog has been opened and closed once. The version number is read from `package.json`.
 - Regular slots repeat weekly or fortnightly (`recurr_interval_weeks`, `recurr_anchor_date`). Always ask `fixedSlotDate()` in `today/schedule.ts` whether a week has the session.
 - Record tags (`sessions.session_tags`) use the same `#tag` format as client tags; read and write them with `tagUtils.ts`. They are left out of exports except the copy kept before a client is deleted.
-- Ctrl F searches clients, every record (private notes included) and actions; the client list's own box only finds clients. Records are matched in `src-tauri/src/search.rs` without an index, and the search text is never logged.
+- Ctrl F searches clients, every record (private notes included), calendar events and actions; the client list's own box only finds clients. Records and events can also be found by date and time (`src/lib/calendar/whenQuery.ts` reads the wording). Records are matched in `src-tauri/src/search.rs` without an index, and the search text is never logged.
 - Keyboard shortcuts are defined once in `src/lib/shortcuts.ts`; the settings page, the F1 window, the key hints on screen and the key matching all read it. Windows and Linux use Ctrl and Alt; macOS uses Command only, because Option is how special and full-width characters are typed there.
 - Accessibility: one `<main>` and one `<h1>` per page, no skipped heading levels, everything reachable by keyboard (menus go through `toggleMenu()` and `contextMenu()`, and every drag has another way to do the same thing, except reordering clients inside a group), focus returns to the opener, accessible names start with the visible text, text contrast of at least 4.5:1, and state is never shown by colour alone.
 - Dragging uses pointer events through `trackDrag()` (`src/lib/ui/pointerDrag.ts`), because Tauri intercepts the browser's own drag and drop on Windows. On the calendar, `drag.ts` turns a drag into a time and `repeat.ts` handles repeating events: a single changed occurrence is stored in `event_exceptions`, and `update_event` replaces the whole list. Side columns are resized with `ColumnResizer`; their widths live in `columnWidths.svelte.ts` and are kept on this computer.

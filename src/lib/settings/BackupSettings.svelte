@@ -22,6 +22,7 @@
     FOLDER_MISSING,
     KEEP_COUNT_RANGE,
     lastBackupAt,
+    saveBackupChoices,
     type BackupSettings,
     type BackupSummary
   } from './backup.ts';
@@ -41,9 +42,7 @@
   let failed = $state('');
   let loadFailed = $state('');
 
-  // 還沒選過資料夾時，備份到資料庫所在的資料夾
-  let databaseFolder = $state('');
-  let folder = $derived(settings?.backup_dir || databaseFolder);
+  let folder = $derived(settings ? settings.backup_dir || settings.default_folder : '');
   let usage = $state<BackupSummary | null>(null);
 
   // 份數先存使用者打的字，離開欄位或按 Enter 時才檢查並儲存
@@ -80,11 +79,7 @@
 
   async function load() {
     try {
-      const [loaded, database] = await Promise.all([
-        invoke<BackupSettings>('get_backup_settings'),
-        invoke<string>('get_current_db_dir')
-      ]);
-      databaseFolder = database;
+      const loaded = await invoke<BackupSettings>('get_backup_settings');
       settings = stored = loaded;
       keepText = String(loaded.keep_count);
     } catch (error) {
@@ -100,7 +95,9 @@
   async function loadUsage() {
     const request = ++lookup;
     try {
-      const found = await invoke<BackupSummary>('backup_summary', { backupDir: folder });
+      const found = await invoke<BackupSummary>('backup_summary', {
+        backupDir: settings?.backup_dir ?? null
+      });
       if (request === lookup) usage = found;
     } catch (error) {
       console.error('讀取備份資料夾失敗:', error);
@@ -140,15 +137,7 @@
     failed = '';
     const result = queue.then(async () => {
       try {
-        const saved = await invoke<BackupSettings>('save_backup_settings', {
-          settings: {
-            enabled: next.enabled,
-            // 啟用時把目前顯示的資料夾一起存下來，備份才有地方放
-            backup_dir: next.backup_dir || (next.enabled ? databaseFolder : null),
-            frequency: next.frequency,
-            keep_count: next.keep_count
-          }
-        });
+        const saved = await saveBackupChoices(next);
         stored = saved;
         if (settings === next) settings = saved;
         return true;
@@ -177,14 +166,19 @@
       const selected = await openDialog({
         directory: true,
         multiple: false,
-        defaultPath: folder || undefined
+        defaultPath: settings?.backup_dir || undefined
       });
       if (typeof selected !== 'string' || selected === folder) return;
-      await save({ backup_dir: selected });
-      await loadUsage();
+      await useFolder(selected);
     } catch (error) {
       console.error('選擇備份資料夾失敗:', error);
     }
+  }
+
+  /** 換備份資料夾，null 是預設的位置 */
+  async function useFolder(selected: string | null) {
+    await save({ backup_dir: selected === settings?.default_folder ? null : selected });
+    await loadUsage();
   }
 
   function commitKeepCount() {
@@ -264,6 +258,11 @@
           <span class="name" id="folder-{uid}">{t('settings.backup.folder')}</span>
           <div class="cp-row">
             <span class="cp-mono path">{folder}</span>
+            {#if settings.backup_dir}
+              <Button variant="ghost" onclick={() => useFolder(null)}>
+                {t('settings.backup.folder.reset')}
+              </Button>
+            {/if}
             <Button onclick={chooseFolder} aria-describedby="folder-{uid}">
               {t('common.browse')}
             </Button>
@@ -271,7 +270,9 @@
           <span class="cp-cap">
             {usage && !usage.folderExists
               ? t('settings.backup.folder.missing')
-              : t('settings.backup.folder.help')}
+              : settings.backup_dir
+                ? t('settings.backup.folder.help')
+                : t('settings.backup.folder.default')}
           </span>
         </div>
         <SettingRow
@@ -316,6 +317,13 @@
                 : plural('settings.backup.usage', usage.count, {
                     size: formatBytes(usage.totalBytes)
                   })}
+            </span>
+          {/if}
+          {#if usage?.earlier}
+            <span class="cp-cap earlier">
+              {plural('settings.backup.earlier', usage.earlier.count, {
+                path: usage.earlier.folder
+              })}
             </span>
           {/if}
         </div>
@@ -380,7 +388,13 @@
   {/if}
 </div>
 
-<BackupDialog bind:open={backingUp} {folder} {last} ondone={refresh} />
+<BackupDialog
+  bind:open={backingUp}
+  {folder}
+  defaultFolder={settings?.default_folder ?? ''}
+  {last}
+  ondone={refresh}
+/>
 <RestoreDialog bind:open={restoring} />
 {#if legacy}
   <LegacyCleanupDialog
@@ -414,6 +428,9 @@
     min-width: 0;
     color: var(--ink);
     word-break: break-all;
+  }
+  .earlier {
+    word-break: break-word;
   }
   .number {
     width: 64px;

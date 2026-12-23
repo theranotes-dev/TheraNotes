@@ -74,6 +74,8 @@ Store 版的資料路徑會被 Windows 重新導向到套件專屬的資料夾�
 
 這個位置由 Package Family Name 決定，所以只要套件識別資訊不變，更新後資料都還在。使用者在設定頁自訂的資料夾不受影響。
 
+解除安裝 Store 版時，Windows 會刪除這個資料夾。預設的備份位置 `%USERPROFILE%\.theranotes\backups` 不在 AppData 底下，不會被重新導向，解除安裝後仍會保留。
+
 ## 在本機打包
 
 需要 Windows、[Windows SDK](https://developer.microsoft.com/windows/downloads/windows-sdk/)（提供 `makeappx.exe` 與 `makepri.exe`，安裝 Visual Studio 的 C++ 桌面開發工作負載時通常已包含）與 PowerShell 7。

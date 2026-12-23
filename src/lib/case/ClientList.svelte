@@ -1,5 +1,6 @@
 <!--
   個案清單（畫布 A1 中間那一欄）：搜尋、依狀態篩選、排序，每位個案顯示下次晤談與待補紀錄。
+  欄位較窄時（A160、A161）狀態改用選單，個案代號移到第二行。
   篩選與排序的計算在 clientList.ts；下次晤談與待補紀錄沿用今日頁的排程推算。
 -->
 <script lang="ts">
@@ -8,9 +9,10 @@
   import { resolve } from '$app/paths';
   import { errorText } from '#lib/errors.ts';
   import { plural, t } from '#lib/i18n/index.svelte.ts';
-  import { formatMonth, formatWeekday, toDate } from '#lib/i18n/format.ts';
+  import { formatMonth, formatWeekday, formatList, toDate } from '#lib/i18n/format.ts';
   import { openCase, startNewCase } from '#lib/navigation.ts';
   import { draggableCase, isDraggedFrom } from '#lib/shell/caseDrag.svelte.ts';
+  import PaneToggle from '#lib/shell/PaneToggle.svelte';
   import { openSearch } from '#lib/shell/search.svelte.ts';
   import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
   import {
@@ -38,7 +40,7 @@
     statusCounts,
     type SortBy
   } from './clientList.ts';
-  import { contextMenu } from '#lib/ui/menu.svelte.ts';
+  import { contextMenu, isMenuOpen, toggleMenu, type MenuContent } from '#lib/ui/menu.svelte.ts';
   import { caseMenu } from './caseActions.svelte.ts';
   import { valueText } from './values.ts';
   import './case.css';
@@ -46,11 +48,17 @@
   type Props = {
     /** 目前開啟的個案 */
     activeId?: number | null;
+    /** 開著個案時清單可以收合；還沒選擇個案時一律顯示，沒有收合的按鈕 */
+    collapsible?: boolean;
     /** 讀到個案後告知共有幾位（外層用來決定右側顯示什麼） */
     onloaded?: (total: number) => void;
   };
 
-  let { activeId = null, onloaded }: Props = $props();
+  let { activeId = null, collapsible = false, onloaded }: Props = $props();
+
+  /** 清單實際的寬度，拖曳調整或視窗縮小時會變 */
+  let width = $state(0);
+  let compact = $derived(width > 0 && width <= 300);
 
   const SORT_KEY = 'theranotes.clientList.sort';
 
@@ -89,6 +97,26 @@
   let searchFocused = $state(false);
   let tags = $derived(searchFocused ? frequentTags(cases ?? [], query) : []);
   let counts = $derived(statusCounts(cases ?? []));
+  // 欄位較窄時，狀態收進一個按鈕：「晤談中 18」「晤談中、即將開案 20」
+  let statusButton = $state<HTMLButtonElement | null>(null);
+  let chosen = $derived(counts.filter(({ status }) => statuses.includes(status)));
+  let statusText = $derived(
+    t('clientList.status', {
+      status: chosen.length
+        ? formatList(chosen.map(({ status }) => valueText('case_status', status)))
+        : t('clientList.allStatuses'),
+      count: (chosen.length ? chosen : counts).reduce((sum, { count }) => sum + count, 0)
+    })
+  );
+  const statusChoices = (): MenuContent => ({
+    heading: t('clientList.statusGroup'),
+    width: 200,
+    items: counts.map(({ status, count }) => ({
+      label: t('clientList.status', { status: valueText('case_status', status), count }),
+      checked: statuses.includes(status),
+      run: () => toggleStatus(status)
+    }))
+  });
 
   // 每位個案接下來最近的一場晤談
   let next = $derived.by(() => {
@@ -157,7 +185,7 @@
       searchInput?.focus();
       searchInput?.select();
     };
-    const events = ['cases-changed', 'case-deleted', 'case-updated', 'focus'];
+    const events = ['cases-changed', 'case-deleted', 'focus'];
     for (const name of events) window.addEventListener(name, reload);
     window.addEventListener('app-search', focusSearch);
     return () => {
@@ -221,7 +249,8 @@
 </script>
 
 <section
-  class="cp-col list"
+  class={['cp-col list', compact && 'compact']}
+  bind:clientWidth={width}
   aria-label={t('clientList.label')}
   data-tour={cases || failed ? 'client-list' : undefined}
 >
@@ -248,6 +277,7 @@
       </svg>
       <span class="tn-expand-label">{t('cases.new')}</span>
     </button>
+    {#if collapsible}<PaneToggle pane="clientList" expanded />{/if}
   </div>
 
   <div class="cp-col finder" onfocusin={() => (searchFocused = true)} onfocusout={onFinderFocusOut}>
@@ -261,12 +291,12 @@
         bind:this={searchInput}
         bind:value={query}
         onkeydown={onSearchKeydown}
-        placeholder={t('clientList.search.placeholder')}
+        placeholder={t(compact ? 'clientList.search.label' : 'clientList.search.placeholder')}
         aria-label={t('clientList.search.label')}
         autocomplete="off"
         spellcheck="false"
       />
-      <span class="tn-kbd">{shortcutText('findClient')}</span>
+      {#if !compact}<span class="tn-kbd">{shortcutText('findClient')}</span>{/if}
     </label>
     {#if tags.length > 0}
       <div class="cp-row tag-row" role="group" aria-label={t('clientList.tags')}>
@@ -285,23 +315,39 @@
     {/if}
   </div>
 
-  <div class="cp-row chips" role="group" aria-label={t('clientList.statusGroup')}>
-    {#each counts as { status, count } (status)}
-      <button
-        type="button"
-        class="chip"
-        aria-pressed={!searching && statuses.includes(status)}
-        onclick={() => toggleStatus(status)}
-      >
-        {t('clientList.status', { status: valueText('case_status', status), count })}
-      </button>
-    {/each}
-  </div>
+  {#if !compact}
+    <div class="cp-row chips" role="group" aria-label={t('clientList.statusGroup')}>
+      {#each counts as { status, count } (status)}
+        <button
+          type="button"
+          class="chip"
+          aria-pressed={!searching && statuses.includes(status)}
+          onclick={() => toggleStatus(status)}
+        >
+          {t('clientList.status', { status: valueText('case_status', status), count })}
+        </button>
+      {/each}
+    </div>
+  {/if}
 
   <div class="cp-row cp-cap meta">
     {#if searching}
       <span>{t('clientList.searchAll')}</span>
     {:else}
+      {#if compact && counts.length > 0}
+        <button
+          type="button"
+          class="chip pick-status"
+          bind:this={statusButton}
+          aria-haspopup="menu"
+          aria-expanded={isMenuOpen(statusButton) ? 'true' : 'false'}
+          title={t('clientList.statusGroup')}
+          onclick={(event) => toggleMenu(event.currentTarget, statusChoices())}
+        >
+          <span>{statusText}</span>
+          <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+        </button>
+      {/if}
       <select
         class="sort"
         aria-label={t('clientList.sort.label')}
@@ -309,11 +355,13 @@
         onchange={(event) => changeSort(event.currentTarget.value)}
       >
         {#each SORT_OPTIONS as option (option)}
-          <option value={option}>{t(`clientList.sort.${option}`)}</option>
+          <option value={option}>
+            {t(compact ? `clientList.sort.${option}.short` : `clientList.sort.${option}`)}
+          </option>
         {/each}
       </select>
     {/if}
-    <span>{plural('clientList.count', shown.length)}</span>
+    {#if searching || !compact}<span>{plural('clientList.count', shown.length)}</span>{/if}
   </div>
 
   <div class="cp-col items">
@@ -349,11 +397,12 @@
         >
           <span class="cp-row line">
             <b>{item.name}</b>
-            <span class="cp-mono">{item.client_id}</span>
+            {#if !compact}<span class="cp-mono">{item.client_id}</span>{/if}
             <span class="cp-sp"></span>
             {#if when}<span class="cp-cap when">{when}</span>{/if}
           </span>
           <span class="cp-row tags">
+            {#if compact}<span class="cp-mono code">{item.client_id}</span>{/if}
             <span class="tn-tag" class:tn-tag-success={item.case_status === '晤談中'}>
               {valueText('case_status', item.case_status)}
             </span>
@@ -439,6 +488,37 @@
   .meta {
     padding: 0 8px;
     justify-content: space-between;
+  }
+  .compact .meta {
+    gap: 12px;
+    padding: 0 4px;
+  }
+  .pick-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    /* 先讓出排序的寬度，選了好幾種狀態時才截短 */
+    flex: none;
+    max-width: 62%;
+  }
+  .pick-status span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pick-status svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+  .compact .sort {
+    flex: 0 1 auto;
+    min-width: 0;
+    text-align: right;
+    text-overflow: ellipsis;
+  }
+  .code {
+    font-size: 12px;
+    overflow-wrap: anywhere;
   }
   .sort {
     appearance: none;
