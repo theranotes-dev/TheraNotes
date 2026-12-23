@@ -343,8 +343,6 @@
   "record.draftKept": "已暫存為草稿",
   "record.loading": "正在讀取紀錄",
   "record.loadFailed": "無法讀取紀錄",
-  "record.template.notes": "晤談內容：\n\n評估：\n\n後續計畫（下次晤談註記）：\n",
-  "record.template.psychologist": "對晤談的想法：\n\n困惑/好奇/疑問：\n\n督導意見：\n",
   "casePanel.clinical": "臨床資訊",
   "caseForm.new.title": "新增個案",
   "caseForm.edit.title": "編輯個案",
@@ -1045,5 +1043,7 @@
   "error.databaseEmpty": "資料庫檔案沒有內容。",
   "error.databaseAlreadyExists": "此資料夾已出現另一個 .tndb 資料庫。",
   "error.databaseVersionUnknown": "無法辨識此資料庫的版本。",
-  "files.field.choose": "選擇檔案"
+  "files.field.choose": "選擇檔案",
+  "case.hiddenFilled.other": "另有 {count} 個已填寫的欄位未顯示，因為在設定的「表單欄位」中已關閉。",
+  "backup.never": "尚未備份"
 }

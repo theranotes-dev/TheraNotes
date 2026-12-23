@@ -301,6 +301,7 @@
 {:else if view === 'setup'}
   <SetupWizard
     canReturn={!firstRun}
+    initialMode={firstRun ? 'new' : 'existing'}
     {busy}
     {error}
     onreturn={showLogin}

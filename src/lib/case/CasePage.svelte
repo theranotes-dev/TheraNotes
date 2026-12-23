@@ -243,6 +243,15 @@
   // 設定的表單欄位關閉「附件」時沒有附件分頁
   const showFiles = $derived(visibility?.attachments !== false);
   const showStatus = $derived(!!item?.case_status && isVisible('case_status', visibility));
+  // 有內容、但在設定的表單欄位關閉的欄位：不說明的話會以為資料不見了
+  const hiddenFilled = $derived.by(() => {
+    const current = item;
+    if (!current) return 0;
+    return BASIC_PANELS.flatMap((panel) => [...panel.fields, ...(panel.sub?.fields ?? [])]).filter(
+      (field) =>
+        field !== 'is_recorded' && !isVisible(field, visibility) && hasValue(current, field)
+    ).length;
+  });
   const tabs = $derived(CASE_TABS.filter((id) => id !== 'files' || showFiles));
 
   function tabLabel(id: CaseTab): string {
@@ -593,7 +602,11 @@
         <div class="cp-row cp-cap note-line">
           <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" />
-          </svg>{t('case.collapsed')}
+          </svg>
+          <span>
+            {t('case.collapsed')}
+            {#if hiddenFilled > 0}{plural('case.hiddenFilled', hiddenFilled)}{/if}
+          </span>
         </div>
         <div class="cp-row danger-row">
           <div class="cp-col">

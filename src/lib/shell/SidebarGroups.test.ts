@@ -130,6 +130,10 @@ describe('SidebarGroups', () => {
     await fireEvent.click(screen.getByRole('button', { name: '新增群組' }));
     const input = screen.getByRole('textbox', { name: '新增群組' });
     await fireEvent.input(input, { target: { value: '學校轉介' } });
+    // 選字中的 Enter 屬於輸入法（macOS 送出的 keyCode 是 229）
+    await fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(screen.getByRole('textbox')).toBeTruthy();
+    expect(groupNames()).not.toContain('學校轉介');
     await fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(groupNames()).toContain('學校轉介'));
     expect(screen.queryByRole('textbox')).toBeNull();

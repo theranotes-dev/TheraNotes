@@ -51,6 +51,7 @@ tauri-plugin-single-instance = "~2.5"
 too_many_arguments = "allow"
 
 [dev-dependencies]
+plist = "1"
 tempfile = "3"
 
 # 金鑰導出（PBKDF2 256000 次）在未最佳化的建置下要好幾秒，開發與測試時單獨最佳化這幾個套件。

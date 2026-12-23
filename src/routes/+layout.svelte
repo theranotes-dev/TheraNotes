@@ -12,7 +12,10 @@
   import LegacyAttachmentMove from '#lib/shell/LegacyAttachmentMove.svelte';
   import OpenedFile from '#lib/shell/OpenedFile.svelte';
   import Shortcuts from '#lib/shell/Shortcuts.svelte';
+  import { invoke } from '@tauri-apps/api/core';
   import { moveLegacyDrafts } from '#lib/drafts.ts';
+  import { getLocale } from '#lib/i18n/index.svelte.ts';
+  import { isMac } from '#lib/shortcuts.ts';
   import { onMount, type Snippet } from 'svelte';
   let { children }: { children: Snippet } = $props();
 
@@ -20,6 +23,16 @@
   $effect(() => {
     if ($isAuthenticated) {
       void moveLegacyDrafts();
+    }
+  });
+
+  // Mac 畫面最上方的選單列跟著介面語言
+  $effect(() => {
+    const zh = getLocale() !== 'en';
+    if (isMac()) {
+      invoke<void>('set_menu_language', { zh }).catch((error: unknown) => {
+        console.error('切換選單語言失敗:', error);
+      });
     }
   });
 

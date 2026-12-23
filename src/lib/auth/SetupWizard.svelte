@@ -22,6 +22,8 @@
     canReturn?: boolean;
     /** 正在建立資料庫 */
     busy?: boolean;
+    /** 一開始選好的做法。已經用過程式的人多半是要開啟原本的資料庫，不預選「全新開始」 */
+    initialMode?: 'new' | 'existing';
     /** 建立資料庫失敗時的訊息 */
     error?: string;
     onreturn?: () => void;
@@ -33,6 +35,7 @@
 
   let {
     canReturn = false,
+    initialMode = 'new',
     busy = false,
     error = '',
     onreturn,
@@ -41,7 +44,8 @@
   }: Props = $props();
 
   let step = $state<1 | 2 | 3>(1);
-  let mode = $state<'new' | 'existing'>('new');
+  // svelte-ignore state_referenced_locally
+  let mode = $state<'new' | 'existing'>(initialMode);
 
   // 步驟 2：資料庫位置
   type Place = 'local' | 'pdrive' | 'custom';

@@ -107,6 +107,8 @@
           bind:value={newName}
           oninput={() => (nameError = '')}
           onkeydown={(event) => {
+            // 正在選字（注音、拼音）時按的 Enter 屬於輸入法
+            if (event.isComposing || event.keyCode === 229) return;
             if (event.key === 'Enter') {
               event.preventDefault();
               void addGroup();

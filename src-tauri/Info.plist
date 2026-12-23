@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- 告訴 macOS 程式有哪些語言，存檔、開檔這類系統視窗才會用使用者的語言顯示 -->
+  <key>CFBundleDevelopmentRegion</key>
+  <string>zh_TW</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>zh_TW</string>
+    <string>en</string>
+  </array>
+
+  <!--
+    .tndb 檔案在 Finder 的圖示。Tauri 依 tauri.conf.json 的 fileAssociations 產生下面兩個項目，但不能指定圖示，
+    所以在這裡整份寫出來（這個檔案的項目會取代 Tauri 產生的）。兩邊要一致，由 tests/file_type.rs 檢查。
+  -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>TheraNotes.Database</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>tndb</string>
+      </array>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>com.orilee.theranotes.tndb</string>
+      </array>
+      <key>CFBundleTypeIconFile</key>
+      <string>icon.icns</string>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.orilee.theranotes.tndb</string>
+      <key>UTTypeDescription</key>
+      <string>TheraNotes 資料庫</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.data</string>
+      </array>
+      <key>UTTypeIconFile</key>
+      <string>icon.icns</string>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>tndb</string>
+        </array>
+        <key>public.mime-type</key>
+        <string>application/vnd.theranotes.database</string>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>

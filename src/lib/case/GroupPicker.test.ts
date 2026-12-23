@@ -73,6 +73,8 @@ describe('GroupPicker', () => {
     render(GroupPicker, { open: true, caseId: 7, name: '測試甲' });
     const input = screen.getByRole('textbox', { name: '新增群組', hidden: true });
     await fireEvent.input(input, { target: { value: '學校轉介' } });
+    await fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(input).toHaveValue('學校轉介');
     await fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(box('學校轉介')).toBeChecked());
     expect(input).toHaveValue('');

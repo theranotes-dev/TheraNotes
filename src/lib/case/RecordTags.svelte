@@ -82,13 +82,18 @@
   }
 
   function onFocusOut(event: FocusEvent) {
-    // 切換到其他程式時視窗也會失去焦點，回來後繼續輸入
-    if (!adding || !document.hasFocus()) return;
+    const group = event.currentTarget as HTMLElement;
     const next = event.relatedTarget as Node | null;
-    if (next && (event.currentTarget as HTMLElement).contains(next)) return;
-    // 打了字就去按別的地方（例如儲存紀錄），視為要加入
-    commit();
-    void finish(false);
+    if (next && group.contains(next)) return;
+    // Windows（Chromium）移除有焦點的按鈕時也會送出這個事件，例如「新增標籤」換成輸入框的那一刻。
+    // 等畫面更新、焦點移到定位之後再看是否真的離開
+    setTimeout(() => {
+      // 切換到其他程式時視窗也會失去焦點，回來後繼續輸入
+      if (!adding || !document.hasFocus() || group.contains(document.activeElement)) return;
+      // 打了字就去按別的地方（例如儲存紀錄），視為要加入
+      commit();
+      void finish(false);
+    });
   }
 
   async function remove(tag: string) {

@@ -351,8 +351,6 @@
   "record.draftKept": "Kept as draft",
   "record.loading": "Loading record",
   "record.loadFailed": "Could not load the record",
-  "record.template.notes": "Session content:\n\nAssessment:\n\nPlan (notes for next session):\n",
-  "record.template.psychologist": "Thoughts on the session:\n\nQuestions:\n\nSupervisor's comments:\n",
   "casePanel.clinical": "Clinical",
   "caseForm.new.title": "New client",
   "caseForm.edit.title": "Edit client",
@@ -1073,5 +1071,8 @@
   "error.databaseEmpty": "The database file is empty.",
   "error.databaseAlreadyExists": "Another .tndb database has appeared in this folder.",
   "error.databaseVersionUnknown": "The version of this database is not recognized.",
-  "files.field.choose": "Choose file"
+  "files.field.choose": "Choose file",
+  "case.hiddenFilled.one": "{count} filled-in field is not shown because it is turned off in Settings, Form fields.",
+  "case.hiddenFilled.other": "{count} filled-in fields are not shown because they are turned off in Settings, Form fields.",
+  "backup.never": "Not backed up yet"
 }

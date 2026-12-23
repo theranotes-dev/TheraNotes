@@ -281,6 +281,14 @@ describe('找不到資料庫', () => {
     expect(await screen.findByLabelText('資料庫密碼')).toBeInTheDocument();
     expect(authFlow).toMatchObject({ occupied: false, missing: false });
   });
+
+  it('重新選擇位置時預選「使用現有資料庫」，不會順手建立一個空的', async () => {
+    backend.exists = false;
+    render(AuthScreen);
+    await fireEvent.click(await screen.findByRole('button', { name: '選擇資料庫位置' }));
+    expect(await screen.findByLabelText(/使用現有資料庫/)).toBeChecked();
+    expect(screen.getByLabelText(/全新開始/)).not.toBeChecked();
+  });
 });
 
 describe('找不到資料庫，但預設的資料夾裡另有一個', () => {
@@ -358,6 +366,7 @@ describe('首次設定', () => {
     expect(await screen.findByRole('heading', { name: '歡迎使用 TheraNotes' })).toBeInTheDocument();
     // 第一次開啟程式沒有登入頁可以返回
     expect(screen.queryByText('返回登入')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/全新開始/)).toBeChecked();
     await fireEvent.click(screen.getByRole('button', { name: '繼續' }));
 
     expect(await screen.findByText('本機（建議）')).toBeInTheDocument();

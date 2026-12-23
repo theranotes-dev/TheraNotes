@@ -214,8 +214,8 @@
           sessionDate: request?.date || toYmd(new Date()),
           sessionTime: request?.time || fixedTime,
           title: t('today.slot.number', { number: list.length + 1 }),
-          notes: t('record.template.notes'),
-          psychologistNotes: t('record.template.psychologist'),
+          notes: '',
+          psychologistNotes: '',
           tags: '',
           files: ''
         };
@@ -229,20 +229,18 @@
         console.error('讀取草稿失敗:', error);
       }
       ready = true;
-      if (!editingSession) await startTyping(start);
+      if (!editingSession) await startTyping();
     } catch (error) {
       console.error('讀取紀錄失敗:', error);
       failed = errorText(error);
     }
   }
 
-  /** 寫新的紀錄時直接就能打字：游標放在範本第一段的標題後面，接續草稿時放在最後 */
-  async function startTyping(start: Fields) {
+  /** 寫新的紀錄時直接就能打字；接續草稿時游標放在最後 */
+  async function startTyping() {
     await tick();
-    const firstLine = form.notes === start.notes ? form.notes.indexOf('\n') : -1;
-    const at = firstLine < 0 ? form.notes.length : firstLine;
     notesInput?.focus({ preventScroll: true });
-    notesInput?.setSelectionRange(at, at);
+    notesInput?.setSelectionRange(form.notes.length, form.notes.length);
   }
 
   async function loadVisibility() {
@@ -653,12 +651,14 @@
   .writing :global(.date) {
     width: 170px;
   }
+  /* Windows 的時間欄位會加上「上午／下午」，太窄時看不到分鐘 */
   .writing :global(.time) {
-    width: 120px;
+    width: 150px;
   }
-  /* 與輸入框的中線對齊（標籤加間距約 27px，輸入框高 40px） */
+  /* 與高 40px 的輸入框中線對齊；放不下而換到下一行時，上方也不會空一大段 */
   .time-hint {
-    padding-top: 37px;
+    align-self: flex-end;
+    padding-bottom: 11px;
   }
   .grow {
     flex: 1;

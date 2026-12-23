@@ -90,7 +90,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   }
 ];
 
-const isMac = () => /^Mac/.test(navigator.platform);
+export const isMac = () => /^Mac/.test(navigator.platform);
 const keysNow = () => (isMac() ? MAC_KEYS : KEYS);
 
 /** 要按的按鍵，依序排列，例如 ['Ctrl', 'F'] */

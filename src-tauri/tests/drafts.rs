@@ -2,7 +2,7 @@
 //! 舊版 localStorage 草稿的移入，以及草稿內容不會以明文出現在檔案裡。全部使用假資料。
 
 use rusqlite::Connection;
-use theranotes_lib::drafts::{self, DraftError, Target, MAX_CONTENT_BYTES};
+use theranotes_lib::drafts::{self, DraftError, Target, Unwritten, MAX_CONTENT_BYTES};
 use theranotes_lib::migrations::run_migrations;
 use theranotes_lib::tndb;
 
@@ -397,4 +397,107 @@ fn draft_text_is_not_readable_in_the_database_file() {
         .unwrap()
         .unwrap();
     assert!(content.contains(&marker));
+}
+
+#[test]
+fn unwritten_drafts_are_saved_when_the_program_ends() {
+    let conn = database();
+    let case_id = add_case(&conn, "甲");
+    let session = Target::new("new_session", Some(case_id), None);
+    let form = Target::new("edit_case", Some(case_id), None);
+    let unwritten = Unwritten::default();
+
+    // 每個目標只留最新的一份
+    unwritten.keep(session, "一".to_string()).unwrap();
+    unwritten.keep(session, "一二".to_string()).unwrap();
+    unwritten.keep(form, "表單".to_string()).unwrap();
+    assert_eq!(draft_count(&conn), 0);
+
+    assert_eq!(unwritten.write_all(&conn), 0);
+    assert_eq!(drafts::load(&conn, session).unwrap().unwrap(), "一二");
+    assert_eq!(drafts::load(&conn, form).unwrap().unwrap(), "表單");
+
+    // 寫過就不再留著
+    drafts::discard(&conn, session).unwrap();
+    assert_eq!(unwritten.write_all(&conn), 0);
+    assert!(drafts::load(&conn, session).unwrap().is_none());
+}
+
+#[test]
+fn only_content_that_was_not_written_yet_is_kept() {
+    let conn = database();
+    let case_id = add_case(&conn, "甲");
+    let target = Target::new("new_session", Some(case_id), None);
+    let unwritten = Unwritten::default();
+
+    // 寫入「一」的期間又打了「二」：較新的留著
+    unwritten.keep(target, "一".to_string()).unwrap();
+    unwritten.keep(target, "一二".to_string()).unwrap();
+    unwritten.written(target, "一");
+    unwritten.write_all(&conn);
+    assert_eq!(drafts::load(&conn, target).unwrap().unwrap(), "一二");
+
+    // 已經寫入的、捨棄的、換了資料庫的都不補寫
+    drafts::discard(&conn, target).unwrap();
+    unwritten.keep(target, "已寫入".to_string()).unwrap();
+    unwritten.written(target, "已寫入");
+    unwritten.write_all(&conn);
+    unwritten.keep(target, "已捨棄".to_string()).unwrap();
+    unwritten.forget(target);
+    unwritten.write_all(&conn);
+    unwritten.keep(target, "另一個資料庫".to_string()).unwrap();
+    unwritten.clear();
+    unwritten.write_all(&conn);
+    assert_eq!(draft_count(&conn), 0);
+}
+
+#[test]
+fn unwritten_drafts_follow_the_same_rules_and_report_failures() {
+    let conn = database();
+    let unwritten = Unwritten::default();
+    assert!(matches!(
+        unwritten.keep(Target::new("edit_case", None, None), String::new()),
+        Err(DraftError::InvalidTarget(_))
+    ));
+    assert!(matches!(
+        unwritten.keep(
+            Target::new("new_case", None, None),
+            "x".repeat(MAX_CONTENT_BYTES + 1)
+        ),
+        Err(DraftError::TooLarge)
+    ));
+
+    unwritten
+        .keep(Target::new("new_case", None, None), "一".to_string())
+        .unwrap();
+    conn.execute_batch("DROP TABLE drafts").unwrap();
+    assert_eq!(unwritten.write_all(&conn), 1);
+}
+
+#[test]
+fn text_that_could_not_be_written_is_offered_again_but_not_to_someone_else() {
+    let conn = database();
+    let case_id = add_case(&conn, "甲");
+    let other = add_case(&conn, "乙");
+    let record = Target::new("new_session", Some(case_id), None);
+    let edited = Target::new("edit_session", Some(case_id), Some(7));
+    let kept = Target::new("new_session", Some(other), None);
+    let unwritten = Unwritten::default();
+    assert!(unwritten.is_empty());
+    assert_eq!(unwritten.latest(record), None);
+
+    // 寫入失敗後回到表單，看到的是最後輸入的內容
+    unwritten.keep(record, "較新".to_string()).unwrap();
+    unwritten.keep(edited, "編輯".to_string()).unwrap();
+    unwritten.keep(kept, "乙的".to_string()).unwrap();
+    assert_eq!(unwritten.latest(record).as_deref(), Some("較新"));
+    assert!(!unwritten.is_empty());
+
+    // 刪除後編號可能由新的紀錄或個案沿用，不可變成它的草稿
+    unwritten.forget_session(7);
+    assert_eq!(unwritten.latest(edited), None);
+    assert!(unwritten.latest(record).is_some());
+    unwritten.forget_case(case_id);
+    assert_eq!(unwritten.latest(record), None);
+    assert_eq!(unwritten.latest(kept).as_deref(), Some("乙的"));
 }

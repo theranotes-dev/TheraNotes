@@ -228,6 +228,15 @@ describe('個案頁', () => {
     await fireEvent.click(screen.getByRole('tab', { name: '基本資料' }));
     expect(screen.queryByText('0912-●●●-●●8')).not.toBeInTheDocument();
     expect(screen.getByText('A2●●●●●●21')).toBeInTheDocument();
+    // 已填寫卻沒顯示的要說明，才不會以為資料不見了
+    expect(screen.getByText(/另有 2 個已填寫的欄位未顯示/)).toBeInTheDocument();
+  });
+
+  it('沒有關閉任何已填寫的欄位時，只說明未填寫的欄位已收合', async () => {
+    await renderPage();
+    await fireEvent.click(screen.getByRole('tab', { name: '基本資料' }));
+    expect(screen.getByText(/未填寫的欄位已收合/)).toBeInTheDocument();
+    expect(screen.queryByText(/未顯示/)).not.toBeInTheDocument();
   });
 
   it('關掉附件與家庭圖就沒有附件分頁，關掉危機程度與個案狀態就不標出', async () => {
