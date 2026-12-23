@@ -30,6 +30,10 @@ pub mod search;
 pub mod sidebar;
 // 直接修改個案狀態
 pub mod case_status;
+// 在個案頁點選資料直接修改
+pub mod case_edit;
+// 每位個案各自調整要顯示的欄位
+pub mod case_fields;
 // 使用者自訂的紀錄範本
 pub mod templates;
 // 宣告 migrations 模組供 lib 使用

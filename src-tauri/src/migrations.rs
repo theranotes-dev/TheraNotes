@@ -1,14 +1,14 @@
 use rusqlite::Connection;
 
 /// 當前應用程式期望的資料庫 schema 版本
-pub const CURRENT_SCHEMA_VERSION: u32 = 21;
+pub const CURRENT_SCHEMA_VERSION: u32 = 22;
 
 /// 所有出現過的 schema 版本，由舊到新。
 ///
 /// v1 至 v8 是 1.x；2.0 從 20 開始。中間刻意跳過：1.6.x 的程式會接受版本號 10 以內的
 /// 資料庫並照常開啟（當時的 `MAX_COMPATIBLE_OFFSET` 是 2），若 2.0 使用 9 或 10，舊版會在
 /// 看不到新資料表的情況下繼續寫入。跳到 20 之後，舊版一律拒絕開啟並提示更新。
-pub const SCHEMA_VERSIONS: &[u32] = &[1, 2, 3, 4, 5, 6, 7, 8, 20, 21];
+pub const SCHEMA_VERSIONS: &[u32] = &[1, 2, 3, 4, 5, 6, 7, 8, 20, 21, 22];
 
 /// 應用程式可以相容的最小資料庫版本（向後相容）
 /// 設為 0 表示支援全新資料庫和所有舊版本的升級
@@ -146,6 +146,7 @@ fn execute_migration(conn: &Connection, to_version: u32) -> Result<(), Migration
         8 => migrate_to_v8(conn),
         20 => migrate_to_v20(conn),
         21 => migrate_to_v21(conn),
+        22 => migrate_to_v22(conn),
         _ => Err(MigrationError::VersionError(format!(
             "未知的遷移版本: {}",
             to_version
@@ -618,6 +619,26 @@ fn migrate_to_v21(conn: &Connection) -> Result<(), MigrationError> {
         CREATE INDEX IF NOT EXISTS idx_event_exceptions_date ON event_exceptions (event_date);",
     )?;
     println!("  [v21] 完成");
+    Ok(())
+}
+
+/// Migration 22: 每位個案各自調整要顯示的欄位。只新增資料表，不更動既有資料。
+///
+/// - `case_fields`：只存與預設（設定的「表單欄位」）不同的選擇。`field` 是欄位選項的代號，
+///   `shown` 是 1（顯示）或 0（隱藏）；沒有列出的欄位跟著預設。
+fn migrate_to_v22(conn: &Connection) -> Result<(), MigrationError> {
+    println!("  [v22] 建立個案欄位選擇的資料表");
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS case_fields (
+            id       INTEGER PRIMARY KEY AUTOINCREMENT,
+            case_id  INTEGER NOT NULL,
+            field    TEXT NOT NULL,
+            shown    INTEGER NOT NULL,
+            UNIQUE (case_id, field),
+            FOREIGN KEY (case_id) REFERENCES cases (id) ON DELETE CASCADE
+        );",
+    )?;
+    println!("  [v22] 完成");
     Ok(())
 }
 

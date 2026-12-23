@@ -337,10 +337,19 @@ fn version_20_only_adds_tables_and_columns() {
 #[test]
 fn version_21_only_adds_tables() {
     let (before, mut after) = upgrade_and_check("schema_v20.sql");
-    for table in ["record_templates", "event_exceptions"] {
+    for table in ["record_templates", "event_exceptions", "case_fields"] {
         assert!(!before.contains_key(table), "{table}");
         assert_eq!(after.remove(table).unwrap().len(), 0, "{table}");
     }
+    assert_eq!(before, after);
+}
+
+/// 個案的欄位選擇：只新增一張空的資料表，其他資料表的內容完全不變
+#[test]
+fn version_22_only_adds_a_table() {
+    let (before, mut after) = upgrade_and_check("schema_v21.sql");
+    assert!(!before.contains_key("case_fields"));
+    assert_eq!(after.remove("case_fields").unwrap().len(), 0);
     assert_eq!(before, after);
 }
 

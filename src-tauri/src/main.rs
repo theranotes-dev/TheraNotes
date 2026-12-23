@@ -1215,6 +1215,7 @@ fn delete_case(
     unwritten.forget_case(id);
     theranotes_lib::today::forget_case(conn, id).map_err(|e| e.to_string())?;
     theranotes_lib::sidebar::forget_case(conn, id).map_err(|e| e.code())?;
+    theranotes_lib::case_fields::forget_case(conn, id).map_err(|e| e.to_string())?;
 
     // 先刪除關聯的諮商紀錄
     conn.execute(
@@ -1821,6 +1822,46 @@ fn restore_case_status(
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::case_status::restore(conn, case_id, &value).map_err(|e| e.code())
+}
+
+// --- 點選個案資料直接修改、調整欄位 ---
+
+/// 只寫入指定的欄位，回傳這些欄位修改前的內容（復原時再傳回來）
+#[tauri::command]
+fn update_case_fields(
+    case_id: i64,
+    changes: theranotes_lib::case_edit::Fields,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::case_edit::Fields, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
+    theranotes_lib::case_edit::save(conn, case_id, &changes).map_err(|e| e.code())
+}
+
+/// 這位個案與預設不同的欄位選擇
+#[tauri::command]
+fn list_case_field_choices(
+    case_id: i64,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::case_fields::Choices, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
+    theranotes_lib::case_fields::list(conn, case_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_case_field_choices(
+    case_id: i64,
+    choices: theranotes_lib::case_fields::Choices,
+    db_conn: State<DbConnection>,
+) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
+    if theranotes_lib::case_fields::save(conn, case_id, &choices).map_err(|e| e.to_string())? {
+        Ok(())
+    } else {
+        Err(theranotes_lib::case_fields::CASE_NOT_FOUND.to_string())
+    }
 }
 
 // --- 紀錄範本 ---
@@ -3952,6 +3993,9 @@ fn main() {
             arrange_sidebar_blocks,
             change_case_status,
             restore_case_status,
+            update_case_fields,
+            list_case_field_choices,
+            save_case_field_choices,
             list_record_templates,
             add_record_template,
             update_record_template,
