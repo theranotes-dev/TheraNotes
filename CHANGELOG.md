@@ -2,6 +2,23 @@
 
 本檔案記錄 TheraNotes 各版本的變更。1.6.6 之後的版本由 [release-please](https://github.com/googleapis/release-please) 依 commit 訊息自動產生。
 
+## [2.0.0-beta.3](https://github.com/theranotes-dev/TheraNotes/compare/v2.0.0-beta.2...v2.0.0-beta.3) (2026-12-23)
+
+
+### ✨ 新功能 Features
+
+* **backup:** keep backups and settings out of the database's folder ([b5fee9f](https://github.com/theranotes-dev/TheraNotes/commit/b5fee9fe27b8568e8bf01c4a5f8df31f3ac55386))
+* **clients:** choose which fields each client shows ([b5fee9f](https://github.com/theranotes-dev/TheraNotes/commit/b5fee9fe27b8568e8bf01c4a5f8df31f3ac55386))
+* **clients:** edit a client's details in place ([b5fee9f](https://github.com/theranotes-dev/TheraNotes/commit/b5fee9fe27b8568e8bf01c4a5f8df31f3ac55386))
+* **search:** find calendar events, and search events and session records by date and time ([b5fee9f](https://github.com/theranotes-dev/TheraNotes/commit/b5fee9fe27b8568e8bf01c4a5f8df31f3ac55386))
+* **ui:** collapse the sidebar and the client list, and keep the list visible in narrow windows ([b5fee9f](https://github.com/theranotes-dev/TheraNotes/commit/b5fee9fe27b8568e8bf01c4a5f8df31f3ac55386))
+
+
+### 🐛 錯誤修正 Bug Fixes
+
+* **clients:** show the closing date in the client summary ([b5fee9f](https://github.com/theranotes-dev/TheraNotes/commit/b5fee9fe27b8568e8bf01c4a5f8df31f3ac55386))
+* **ui:** remove the extra eye icon in password fields on Windows ([b5fee9f](https://github.com/theranotes-dev/TheraNotes/commit/b5fee9fe27b8568e8bf01c4a5f8df31f3ac55386))
+
 ## [2.0.0-beta.2](https://github.com/theranotes-dev/TheraNotes/compare/v2.0.0-beta.1...v2.0.0-beta.2) (2026-12-23)
 
 
