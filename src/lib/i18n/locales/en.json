@@ -351,8 +351,6 @@
   "record.draftKept": "Kept as draft",
   "record.loading": "Loading record",
   "record.loadFailed": "Could not load the record",
-  "record.template.notes": "Session content:\n\nAssessment:\n\nPlan (notes for next session):\n",
-  "record.template.psychologist": "Thoughts on the session:\n\nQuestions:\n\nSupervisor's comments:\n",
   "casePanel.clinical": "Clinical",
   "caseForm.new.title": "New client",
   "caseForm.edit.title": "Edit client",

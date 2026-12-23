@@ -343,8 +343,6 @@
   "record.draftKept": "已暫存為草稿",
   "record.loading": "正在讀取紀錄",
   "record.loadFailed": "無法讀取紀錄",
-  "record.template.notes": "晤談內容：\n\n評估：\n\n後續計畫（下次晤談註記）：\n",
-  "record.template.psychologist": "對晤談的想法：\n\n困惑/好奇/疑問：\n\n督導意見：\n",
   "casePanel.clinical": "臨床資訊",
   "caseForm.new.title": "新增個案",
   "caseForm.edit.title": "編輯個案",

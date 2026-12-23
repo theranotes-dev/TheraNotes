@@ -96,14 +96,13 @@ async function renderEditor(sessionId: number | null = null) {
 }
 
 describe('撰寫紀錄', () => {
-  it('新增時帶入今天、固定時段、第幾次晤談與範本，右邊是上次紀錄', async () => {
+  it('新增時帶入今天、固定時段與第幾次晤談，內容空白，右邊是上次紀錄', async () => {
     const title = await renderEditor();
     expect(title.value).toBe('第 3 次晤談');
     expect((screen.getByLabelText('諮商日期') as HTMLInputElement).value).toBe('2026-12-19');
     expect((screen.getByLabelText('諮商時間') as HTMLInputElement).value).toBe('14:00');
-    expect((screen.getByLabelText('諮商紀錄') as HTMLTextAreaElement).value).toContain(
-      '晤談內容：'
-    );
+    expect((screen.getByLabelText('諮商紀錄') as HTMLTextAreaElement).value).toBe('');
+    expect((screen.getByLabelText('心理師札記') as HTMLTextAreaElement).value).toBe('');
     expect(screen.getByText('依固定時段帶入，可修改。')).toBeInTheDocument();
     expect(screen.getByText('危機 高')).toBeInTheDocument();
     expect(screen.getByText('睡眠較前兩週穩定。')).toBeInTheDocument();
@@ -111,11 +110,10 @@ describe('撰寫紀錄', () => {
     expect(screen.getByRole('tab', { name: '全部紀錄 2' })).toBeInTheDocument();
   });
 
-  it('新增時游標放在範本第一段的標題後面，直接就能打字；修改既有紀錄時不移動焦點', async () => {
+  it('新增時游標在諮商紀錄，直接就能打字；修改既有紀錄時不移動焦點', async () => {
     const { unmount } = render(RecordEditor, { caseId: 1 });
     const notes = await screen.findByLabelText<HTMLTextAreaElement>('諮商紀錄');
     await waitFor(() => expect(notes).toHaveFocus());
-    expect(notes.value.slice(0, notes.selectionStart)).toBe('晤談內容：');
     unmount();
 
     render(RecordEditor, { caseId: 1, sessionId: 4 });
@@ -140,7 +138,7 @@ describe('撰寫紀錄', () => {
         sessionTime: '14:00',
         title: '第 3 次晤談',
         notes: '今天的內容',
-        psychologistNotes: expect.stringContaining('對晤談的想法：'),
+        psychologistNotes: '',
         sessionTags: null
       })
     );
@@ -380,9 +378,7 @@ describe('撰寫紀錄', () => {
     expect(toast?.action?.label).toBe('捨棄草稿');
     await toast?.action?.run();
     await waitFor(() =>
-      expect((screen.getByLabelText('諮商紀錄') as HTMLTextAreaElement).value).toContain(
-        '晤談內容：'
-      )
+      expect((screen.getByLabelText('諮商紀錄') as HTMLTextAreaElement).value).toBe('')
     );
     await waitFor(() => expect(drafts.size).toBe(0));
   });

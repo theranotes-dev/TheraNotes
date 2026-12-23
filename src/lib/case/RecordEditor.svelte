@@ -214,8 +214,8 @@
           sessionDate: request?.date || toYmd(new Date()),
           sessionTime: request?.time || fixedTime,
           title: t('today.slot.number', { number: list.length + 1 }),
-          notes: t('record.template.notes'),
-          psychologistNotes: t('record.template.psychologist'),
+          notes: '',
+          psychologistNotes: '',
           tags: '',
           files: ''
         };
@@ -229,20 +229,18 @@
         console.error('讀取草稿失敗:', error);
       }
       ready = true;
-      if (!editingSession) await startTyping(start);
+      if (!editingSession) await startTyping();
     } catch (error) {
       console.error('讀取紀錄失敗:', error);
       failed = errorText(error);
     }
   }
 
-  /** 寫新的紀錄時直接就能打字：游標放在範本第一段的標題後面，接續草稿時放在最後 */
-  async function startTyping(start: Fields) {
+  /** 寫新的紀錄時直接就能打字；接續草稿時游標放在最後 */
+  async function startTyping() {
     await tick();
-    const firstLine = form.notes === start.notes ? form.notes.indexOf('\n') : -1;
-    const at = firstLine < 0 ? form.notes.length : firstLine;
     notesInput?.focus({ preventScroll: true });
-    notesInput?.setSelectionRange(at, at);
+    notesInput?.setSelectionRange(form.notes.length, form.notes.length);
   }
 
   async function loadVisibility() {

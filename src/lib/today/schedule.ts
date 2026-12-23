@@ -465,7 +465,7 @@ export function buildToday(input: {
 }
 
 /**
- * 把紀錄內容整理成一段摘要：去掉只有標題、沒有內容的行（例如範本裡的「評估：」），其餘接成一段。
+ * 把紀錄內容整理成一段摘要：去掉只有標題、沒有內容的行（例如「評估：」），其餘接成一段。
  */
 export function excerpt(text: string | null | undefined): string {
   return (text ?? '')
