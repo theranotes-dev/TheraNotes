@@ -2,7 +2,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 import { t } from '#lib/i18n/index.svelte.ts';
-import type { AppointmentInput, CalendarEvent, RepeatRule } from './week.ts';
+import type { AppointmentInput, CalendarEvent, EventException, RepeatRule } from './week.ts';
 
 /** 行程標題最多幾個字（與後端相同） */
 export const EVENT_TITLE_MAX = 60;
@@ -15,6 +15,8 @@ export type EventInput = {
   repeat_rule: RepeatRule;
   repeat_until: string | null;
   notes: string | null;
+  /** 重複的行程中單獨調整過的幾次 */
+  exceptions: EventException[];
 };
 
 /**

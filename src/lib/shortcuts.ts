@@ -15,12 +15,17 @@ export type ShortcutId =
   | 'save'
   | 'paste'
   | 'zoom'
-  | 'help';
+  | 'help'
+  | CalendarShortcut;
+
+/** 只在行事曆有作用，與 Google 行事曆相同（畫布 A113） */
+export type CalendarShortcut = 'thisWeek' | 'nextWeek' | 'prevWeek' | 'newEvent' | 'undo';
+type GlobalShortcut = Exclude<ShortcutId, CalendarShortcut>;
 
 /** 滾輪不是按鍵，顯示時換成目前語言的文字 */
 const WHEEL = 'Wheel';
 
-const KEYS: Record<ShortcutId, string> = {
+const KEYS: Record<GlobalShortcut, string> = {
   search: 'Ctrl F',
   today: 'Alt 1',
   cases: 'Alt 2',
@@ -35,7 +40,7 @@ const KEYS: Record<ShortcutId, string> = {
 };
 
 /** macOS 的寫法與選單相同：⌘ 是 Command，⇧ 是 Shift */
-const MAC_KEYS: Record<ShortcutId, string> = {
+const MAC_KEYS: Record<GlobalShortcut, string> = {
   search: '⌘ F',
   today: '⌘ 1',
   cases: '⌘ 2',
@@ -50,10 +55,19 @@ const MAC_KEYS: Record<ShortcutId, string> = {
   help: '⌘ /'
 };
 
+const CALENDAR_KEYS: Record<CalendarShortcut, string> = {
+  thisWeek: 'T',
+  nextWeek: 'J',
+  prevWeek: 'K',
+  newEvent: 'C',
+  undo: 'Ctrl Z'
+};
+const MAC_CALENDAR_KEYS: Record<CalendarShortcut, string> = { ...CALENDAR_KEYS, undo: '⌘ Z' };
+
 /** 沒有列在說明裡、但同樣有效的按鍵 */
-const ALSO: Record<string, ShortcutId> = { 'Ctrl /': 'help' };
+const ALSO: Record<string, GlobalShortcut> = { 'Ctrl /': 'help' };
 // 1.x 在 Mac 上也可以按 Control S 儲存
-const MAC_ALSO: Record<string, ShortcutId> = { F1: 'help', '⌃ S': 'save' };
+const MAC_ALSO: Record<string, GlobalShortcut> = { F1: 'help', '⌃ S': 'save' };
 
 type ShortcutGroup = {
   title: MessageKey;
@@ -82,6 +96,16 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     ]
   },
   {
+    title: 'nav.calendar',
+    items: [
+      { id: 'thisWeek', label: 'calendar.backToThisWeek' },
+      { id: 'nextWeek', label: 'calendar.nextWeek' },
+      { id: 'prevWeek', label: 'calendar.prevWeek' },
+      { id: 'newEvent', label: 'calendar.newEvent' },
+      { id: 'undo', label: 'shortcuts.undo' }
+    ]
+  },
+  {
     title: 'shortcuts.view',
     items: [
       { id: 'zoom', label: 'shortcuts.zoom' },
@@ -92,12 +116,12 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
 
 export const isMac = () => /^Mac/.test(navigator.platform);
 const keysNow = () => (isMac() ? MAC_KEYS : KEYS);
+const calendarKeysNow = () => (isMac() ? MAC_CALENDAR_KEYS : CALENDAR_KEYS);
 
 /** 要按的按鍵，依序排列，例如 ['Ctrl', 'F'] */
 export function shortcutKeys(id: ShortcutId): string[] {
-  return keysNow()
-    [id].split(' ')
-    .map((key) => (key === WHEEL ? t('shortcuts.wheel') : key));
+  const keys: Record<ShortcutId, string> = { ...keysNow(), ...calendarKeysNow() };
+  return keys[id].split(' ').map((key) => (key === WHEEL ? t('shortcuts.wheel') : key));
 }
 
 /** 寫成一段文字的按鍵，例如「Ctrl F」 */
@@ -125,8 +149,8 @@ function mainKey({ key, code }: KeyboardEvent): string | null {
   return /^(?:Key|Digit)([A-Z0-9])$/.exec(code)?.[1] ?? null;
 }
 
-/** 按下的組合對應哪一個快捷鍵。貼上由瀏覽器處理，不在這裡 */
-export function matchShortcut(event: KeyboardEvent): Exclude<ShortcutId, 'paste' | 'zoom'> | null {
+/** 按下的組合，寫法與說明相同，例如「Ctrl F」；無法判斷時是 null */
+function pressedKeys(event: KeyboardEvent): string | null {
   const key = mainKey(event);
   if (!key) return null;
   // 有些鍵盤配置的 / 要按住 Shift 才打得出來
@@ -134,10 +158,26 @@ export function matchShortcut(event: KeyboardEvent): Exclude<ShortcutId, 'paste'
   const held = isMac()
     ? [event.ctrlKey && '⌃', event.altKey && '⌥', shift && '⇧', event.metaKey && '⌘']
     : [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', shift && 'Shift', event.metaKey && 'Meta'];
-  const pressed = [...held, key].filter(Boolean).join(' ');
+  return [...held, key].filter(Boolean).join(' ');
+}
 
-  const also = isMac() ? MAC_ALSO : ALSO;
-  const found =
-    also[pressed] ?? Object.entries(keysNow()).find(([, keys]) => keys === pressed)?.[0];
-  return !found || found === 'paste' ? null : (found as Exclude<ShortcutId, 'paste' | 'zoom'>);
+const idOf = <Id extends string>(keys: Record<Id, string>, pressed: string) =>
+  (Object.keys(keys) as Id[]).find((id) => keys[id] === pressed) ?? null;
+
+/** 按下的組合對應哪一個快捷鍵。貼上由瀏覽器處理，不在這裡 */
+export function matchShortcut(
+  event: KeyboardEvent
+): Exclude<GlobalShortcut, 'paste' | 'zoom'> | null {
+  const pressed = pressedKeys(event);
+  if (!pressed) return null;
+  const found = (isMac() ? MAC_ALSO : ALSO)[pressed] ?? idOf(keysNow(), pressed);
+  return !found || found === 'paste' || found === 'zoom' ? null : found;
+}
+
+/** 行事曆的快捷鍵；正在輸入文字時不作用 */
+export function matchCalendarShortcut(event: KeyboardEvent): CalendarShortcut | null {
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest('input, textarea, select, [contenteditable="true"]')) return null;
+  const pressed = pressedKeys(event);
+  return pressed ? idOf(calendarKeysNow(), pressed) : null;
 }

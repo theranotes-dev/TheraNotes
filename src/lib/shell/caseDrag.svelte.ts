@@ -1,10 +1,10 @@
 // 拖曳個案到側欄（畫布 A110、A111、A121）的過程：從按下到放開。
-// 用指標事件自己做：Tauri 在 Windows 上會攔下瀏覽器內建的拖放。
 // 放在哪裡會發生什麼事見 caseDrop.ts；跟著滑鼠的說明是 CaseDragTip.svelte。
 import type { Attachment } from 'svelte/attachments';
 
 import { t } from '#lib/i18n/index.svelte.ts';
 import { closeMenu } from '#lib/ui/menu.svelte.ts';
+import { startsDrag, trackDrag } from '#lib/ui/pointerDrag.ts';
 import { dismissProblem, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
 import {
   changesOf,
@@ -19,8 +19,6 @@ import { arrangeSidebar, setGroupCollapsed, sidebar } from './sidebarData.svelte
 type DraggedCase = { id: number; name: string };
 type Drag = { item: DraggedCase; source: DragSource; x: number; y: number };
 
-/** 移動超過這個距離才算拖曳，否則是一般的點選 */
-const START_DISTANCE = 5;
 /** 停在收合的群組上多久後展開 */
 const EXPAND_MS = 500;
 /** 靠近側欄上下緣多近時自動捲動 */
@@ -116,11 +114,11 @@ async function finish(current: Drag, target: DropPlace | null) {
 }
 
 function start(event: PointerEvent, element: HTMLElement, item: DraggedCase, source: DragSource) {
-  const { pointerId, clientX: startX, clientY: startY } = event;
   let expandTimer: ReturnType<typeof setTimeout> | undefined;
   let expandId: number | null = null;
   let scrollTimer: ReturnType<typeof setInterval> | undefined;
   let scrollBy = 0;
+  let target: DropPlace | null = null;
 
   function update(x: number, y: number) {
     if (!drag) return;
@@ -139,13 +137,9 @@ function start(event: PointerEvent, element: HTMLElement, item: DraggedCase, sou
     }
   }
 
-  function onMove(moved: PointerEvent) {
-    if (moved.pointerId !== pointerId) return;
-    const { clientX: x, clientY: y } = moved;
-    if (!drag) {
-      if (Math.hypot(x - startX, y - startY) < START_DISTANCE) return;
+  trackDrag(event, element, {
+    start() {
       closeMenu();
-      window.getSelection()?.removeAllRanges();
       document.documentElement.classList.add('dragging-case');
       // 側欄很長時，靠近上下緣就捲動
       scrollTimer = setInterval(() => {
@@ -153,63 +147,39 @@ function start(event: PointerEvent, element: HTMLElement, item: DraggedCase, sou
         document.querySelector('.tn-sidebar')?.scrollBy(0, scrollBy);
         update(drag.x, drag.y);
       }, 16);
+    },
+    move(x, y) {
+      drag = { item, source, x, y };
+      update(x, y);
+      const box = document.querySelector('.tn-sidebar')?.getBoundingClientRect();
+      const inside = !!box && x >= box.left && x <= box.right;
+      scrollBy = !inside
+        ? 0
+        : y < box.top + SCROLL_EDGE
+          ? -8
+          : y > box.bottom - SCROLL_EDGE
+            ? 8
+            : 0;
+    },
+    end() {
+      clearTimeout(expandTimer);
+      clearInterval(scrollTimer);
+      document.documentElement.classList.remove('dragging-case');
+      target = place;
+      drag = null;
+      place = null;
+    },
+    drop(x, y) {
+      void finish({ item, source, x, y }, target);
     }
-    moved.preventDefault();
-    drag = { item, source, x, y };
-    update(x, y);
-    const box = document.querySelector('.tn-sidebar')?.getBoundingClientRect();
-    const inside = !!box && x >= box.left && x <= box.right;
-    scrollBy = !inside ? 0 : y < box.top + SCROLL_EDGE ? -8 : y > box.bottom - SCROLL_EDGE ? 8 : 0;
-  }
-
-  function stop() {
-    clearTimeout(expandTimer);
-    clearInterval(scrollTimer);
-    document.documentElement.classList.remove('dragging-case');
-    window.removeEventListener('pointermove', onMove);
-    window.removeEventListener('pointerup', onUp);
-    window.removeEventListener('pointercancel', stop);
-    window.removeEventListener('blur', stop);
-    window.removeEventListener('keydown', onKey, true);
-    drag = null;
-    place = null;
-  }
-
-  function onUp(released: PointerEvent) {
-    if (released.pointerId !== pointerId) return;
-    const current = drag;
-    const target = place;
-    stop();
-    if (!current) return;
-    // 放開時瀏覽器可能接著送出點選，不可因此開啟個案
-    const ignore = (click: MouseEvent) => {
-      click.preventDefault();
-      click.stopPropagation();
-    };
-    element.addEventListener('click', ignore, { capture: true, once: true });
-    setTimeout(() => element.removeEventListener('click', ignore, true), 0);
-    void finish(current, target);
-  }
-
-  function onKey(pressed: KeyboardEvent) {
-    if (!drag || pressed.key !== 'Escape') return;
-    pressed.preventDefault();
-    pressed.stopPropagation();
-    stop();
-  }
-
-  window.addEventListener('pointermove', onMove);
-  window.addEventListener('pointerup', onUp);
-  window.addEventListener('pointercancel', stop);
-  window.addEventListener('blur', stop);
-  window.addEventListener('keydown', onKey, true);
+  });
 }
 
 /** 讓這個元素（個案的連結）可以拖到側欄。觸控時留給捲動，不拖曳 */
 export function draggableCase(item: DraggedCase, source: DragSource): Attachment<HTMLElement> {
   return (element) => {
     const onDown = (event: PointerEvent) => {
-      if (event.button !== 0 || event.ctrlKey || event.pointerType === 'touch') return;
+      if (!startsDrag(event)) return;
       start(event, element, { id: item.id, name: item.name }, source);
     };
     // 連結預設會被瀏覽器當成網址拖走

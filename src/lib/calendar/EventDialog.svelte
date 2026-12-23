@@ -1,5 +1,6 @@
 <!--
-  新增行程（畫布 A4），也用來編輯既有的行程。重複的行程一次改整個系列。
+  新增行程（畫布 A4），也用來編輯既有的行程。重複的行程一次改整個系列；
+  單獨調整過的那一次（拖曳後選「僅這一次」）說明改到什麼時候，並可還原。
   畫布上「也寫入 Google 行事曆」那一區等外部行事曆連結做好才放。
 -->
 <script lang="ts">
@@ -12,20 +13,32 @@
   import '#lib/case/case.css';
   import TextField from '#lib/ui/TextField.svelte';
   import { EVENT_TITLE_MAX, eventErrorText, type EventInput } from './calendarData.ts';
+  import { keptExceptions } from './repeat.ts';
   import type { CalendarEvent, RepeatRule } from './week.ts';
 
   type Props = {
     open?: boolean;
     /** 要編輯的行程；新增時是 null */
     event: CalendarEvent | null;
-    /** 新增時預設的日期與開始時間 */
-    defaults: { date: string; start: string; end: string };
+    /** 新增時預設的內容 */
+    defaults: { title: string; notes: string; date: string; start: string; end: string };
+    /** 點選的這一次單獨改到什麼時候；沒有調整過時是 null */
+    adjustedTo?: string | null;
     /** 回傳後端的錯誤代碼（或其他錯誤）；成功時回傳 null */
     onsave: (input: EventInput) => Promise<unknown>;
     ondelete: (event: CalendarEvent) => void;
+    onrestore?: () => void;
   };
 
-  let { open = $bindable(false), event, defaults, onsave, ondelete }: Props = $props();
+  let {
+    open = $bindable(false),
+    event,
+    defaults,
+    adjustedTo = null,
+    onsave,
+    ondelete,
+    onrestore
+  }: Props = $props();
 
   const REPEATS: RepeatRule[] = ['none', 'weekly', 'monthly'];
 
@@ -41,12 +54,12 @@
 
   $effect(() => {
     if (!open) return;
-    title = event?.title ?? '';
+    title = event?.title ?? defaults.title;
     date = event?.event_date ?? defaults.date;
     start = event?.start_time ?? defaults.start;
     end = event?.end_time ?? defaults.end;
     repeat = event?.repeat_rule ?? 'none';
-    notes = event?.notes ?? '';
+    notes = event ? (event.notes ?? '') : defaults.notes;
     errors = {};
     saving = false;
   });
@@ -76,15 +89,19 @@
     errors = check();
     if (errors.title || errors.date || errors.time) return;
     saving = true;
-    const error = await onsave({
-      title: title.trim(),
+    const series = {
       event_date: date,
-      start_time: start,
-      end_time: end,
       repeat_rule: repeat,
       // 結束重複的日期還沒有欄位，編輯時保留原本的設定
-      repeat_until: repeat === 'none' ? null : (event?.repeat_until ?? null),
-      notes: notes.trim() || null
+      repeat_until: repeat === 'none' ? null : (event?.repeat_until ?? null)
+    };
+    const error = await onsave({
+      title: title.trim(),
+      ...series,
+      start_time: start,
+      end_time: end,
+      notes: notes.trim() || null,
+      exceptions: keptExceptions(event?.exceptions ?? [], series)
     });
     saving = false;
     if (error === null) {
@@ -128,6 +145,14 @@
       </div>
       {#if event && event.repeat_rule !== 'none'}
         <span class="cp-cap">{t('event.repeatNote')}</span>
+      {/if}
+      {#if event && adjustedTo}
+        <span class="cp-cap">
+          {t('event.adjusted', { slot: adjustedTo })}
+          <button type="button" class="cp-link" onclick={onrestore}>
+            {t('calendar.menu.restoreEvent')}
+          </button>
+        </span>
       {/if}
     </div>
     <div class="tn-field">

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import en from './i18n/locales/en.json';
 import {
   holdsZoomKey,
+  matchCalendarShortcut,
   matchShortcut,
   SHORTCUT_GROUPS,
   shortcutKeys,
@@ -85,19 +86,54 @@ describe('macOS', () => {
   });
 });
 
+describe('行事曆', () => {
+  const pressIn = (target: EventTarget, key: string, options: KeyboardEventInit = {}) => {
+    let found: ReturnType<typeof matchCalendarShortcut> = null;
+    const listen = (event: Event) => (found = matchCalendarShortcut(event as KeyboardEvent));
+    target.addEventListener('keydown', listen);
+    target.dispatchEvent(new KeyboardEvent('keydown', { key, ...options }));
+    target.removeEventListener('keydown', listen);
+    return found;
+  };
+
+  it('T、J、K、C 與復原，不算其他頁面的快捷鍵', () => {
+    expect(pressIn(window, 't')).toBe('thisWeek');
+    expect(pressIn(window, 'j')).toBe('nextWeek');
+    expect(pressIn(window, 'k')).toBe('prevWeek');
+    expect(pressIn(window, 'c')).toBe('newEvent');
+    expect(pressIn(window, 'z', { ctrlKey: true })).toBe('undo');
+    expect(pressIn(window, 'z')).toBeNull();
+    expect(press('t')).toBeNull();
+    expect(press('z', { ctrlKey: true })).toBeNull();
+    // 複製不會變成新增行程
+    expect(pressIn(window, 'c', { ctrlKey: true })).toBeNull();
+    onMac();
+    expect(pressIn(window, 'z', { metaKey: true })).toBe('undo');
+    expect(pressIn(window, 'c', { metaKey: true })).toBeNull();
+  });
+
+  it('正在輸入文字時不作用', () => {
+    for (const name of ['input', 'textarea', 'select']) {
+      const field = document.createElement(name);
+      expect(pressIn(field, 't')).toBeNull();
+      expect(pressIn(field, 'z', { ctrlKey: true })).toBeNull();
+    }
+  });
+});
+
 describe('說明的內容', () => {
   it('每個快捷鍵都有列出，而且只列一次', () => {
     const ids = SHORTCUT_GROUPS.flatMap((group) => group.items.map((item) => item.id));
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toHaveLength(11);
+    expect(ids).toHaveLength(16);
   });
 
   it('每一組按鍵都不重複', () => {
     const texts = () =>
       SHORTCUT_GROUPS.flatMap((group) => group.items.map((item) => shortcutText(item.id)));
-    expect(new Set(texts()).size).toBe(11);
+    expect(new Set(texts()).size).toBe(16);
     onMac();
-    expect(new Set(texts()).size).toBe(11);
+    expect(new Set(texts()).size).toBe(16);
   });
 
   it('滾輪用目前語言的文字', () => {

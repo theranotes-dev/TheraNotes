@@ -1,0 +1,169 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  adjustOnce,
+  isRepeatDate,
+  keptExceptions,
+  moveSeries,
+  occurrencesOn,
+  restoreOnce
+} from './repeat.ts';
+import type { CalendarEvent, EventException } from './week.ts';
+
+// 2026-12-14（週一）到 12-20（週日）
+const DATES = Array.from({ length: 7 }, (_, index) => `2026-12-${14 + index}`);
+
+function makeEvent(fields: Partial<CalendarEvent> = {}): CalendarEvent {
+  return {
+    id: 1,
+    title: '團體督導',
+    event_date: '2026-12-16',
+    start_time: '13:00',
+    end_time: '14:00',
+    repeat_rule: 'none',
+    repeat_until: null,
+    notes: null,
+    exceptions: [],
+    ...fields
+  };
+}
+
+const exception = (original: string, date: string, start = '15:00'): EventException => ({
+  original_date: original,
+  event_date: date,
+  start_time: start,
+  end_time: '16:00'
+});
+const dates = (fields: Partial<CalendarEvent>) =>
+  occurrencesOn(makeEvent(fields), DATES).map((item) => item.date);
+
+describe('重複的行程在哪幾天', () => {
+  it('不重複、每週、每月與結束重複', () => {
+    expect(dates({})).toEqual(['2026-12-16']);
+    expect(dates({ event_date: '2026-11-04', repeat_rule: 'weekly' })).toEqual(['2026-12-16']);
+    expect(
+      dates({ event_date: '2026-11-04', repeat_rule: 'weekly', repeat_until: '2026-12-15' })
+    ).toEqual([]);
+    expect(dates({ event_date: '2026-10-18', repeat_rule: 'monthly' })).toEqual(['2026-12-18']);
+    // 還沒開始的重複行程不顯示
+    expect(dates({ event_date: '2026-12-21', repeat_rule: 'weekly' })).toEqual([]);
+    // 31 日每月一次：12 月 31 日不在這一週
+    expect(dates({ event_date: '2026-10-31', repeat_rule: 'monthly' })).toEqual([]);
+  });
+
+  it('單次調整：離開原本的日期，出現在新的日期', () => {
+    const weekly = { event_date: '2026-11-04', repeat_rule: 'weekly' as const };
+    expect(dates({ ...weekly, exceptions: [exception('2026-12-16', '2026-12-18')] })).toEqual([
+      '2026-12-18'
+    ]);
+    // 移到別週：這一週沒有；從別週移進來：這一週有兩次
+    expect(dates({ ...weekly, exceptions: [exception('2026-12-16', '2026-12-22')] })).toEqual([]);
+    expect(dates({ ...weekly, exceptions: [exception('2026-12-23', '2026-12-17')] })).toEqual([
+      '2026-12-16',
+      '2026-12-17'
+    ]);
+    // 對不上重複規則的調整不顯示
+    expect(dates({ ...weekly, exceptions: [exception('2026-12-15', '2026-12-17')] })).toEqual([
+      '2026-12-16'
+    ]);
+  });
+});
+
+describe('僅調整這一次', () => {
+  const event = makeEvent({ event_date: '2026-11-04', repeat_rule: 'weekly' });
+  const moved = { date: '2026-12-18', start: '15:00', end: '16:00' };
+
+  it('只加上一筆調整，系列不變；再改一次時取代原本那筆', () => {
+    const first = adjustOnce(event, '2026-12-16', moved);
+    expect(first).toMatchObject({ event_date: '2026-11-04', start_time: '13:00' });
+    expect(first.exceptions).toEqual([exception('2026-12-16', '2026-12-18')]);
+    const second = adjustOnce({ ...event, ...first }, '2026-12-16', { ...moved, start: '15:30' });
+    expect(second.exceptions).toEqual([exception('2026-12-16', '2026-12-18', '15:30')]);
+  });
+
+  it('改回原本的時間，或還原，就沒有調整', () => {
+    const adjusted = makeEvent({
+      ...event,
+      exceptions: [exception('2026-12-09', '2026-12-10'), exception('2026-12-16', '2026-12-18')]
+    });
+    const rest = [exception('2026-12-09', '2026-12-10')];
+    const back = { date: '2026-12-16', start: '13:00', end: '14:00' };
+    expect(adjustOnce(adjusted, '2026-12-16', back).exceptions).toEqual(rest);
+    expect(restoreOnce(adjusted, '2026-12-16').exceptions).toEqual(rest);
+  });
+
+  it('改過重複規則後，只留下對得上的調整', () => {
+    const kept = [exception('2026-12-16', '2026-12-18')];
+    expect(keptExceptions(kept, event)).toEqual(kept);
+    expect(keptExceptions(kept, { ...event, repeat_rule: 'none' })).toEqual([]);
+    expect(keptExceptions(kept, { ...event, event_date: '2026-11-05' })).toEqual([]);
+    expect(keptExceptions(kept, { ...event, repeat_until: '2026-12-10' })).toEqual([]);
+  });
+});
+
+describe('移動所有重複的行程', () => {
+  const slot = (date: string, start = '17:00', end = '18:00') => ({ date, start, end });
+
+  it('不重複的行程就是改日期與時間', () => {
+    expect(moveSeries(makeEvent(), '2026-12-16', slot('2026-12-18'))).toMatchObject({
+      event_date: '2026-12-18',
+      start_time: '17:00',
+      end_time: '18:00',
+      repeat_until: null
+    });
+  });
+
+  it('每週：第一次也移動一樣的天數，過去的次數仍在', () => {
+    const event = makeEvent({ event_date: '2026-11-04', repeat_rule: 'weekly' });
+    const moved = moveSeries(event, '2026-12-16', slot('2026-12-18'));
+    expect(moved.event_date).toBe('2026-11-06');
+    expect(isRepeatDate(moved, '2026-12-18')).toBe(true);
+    expect(isRepeatDate(moved, '2026-12-16')).toBe(false);
+  });
+
+  it('其他單獨調整過的維持在調整後的時間，被移動的那一次不再是例外', () => {
+    const event = makeEvent({
+      event_date: '2026-11-04',
+      repeat_rule: 'weekly',
+      exceptions: [exception('2026-12-09', '2026-12-10'), exception('2026-12-16', '2026-12-17')]
+    });
+    const moved = moveSeries(event, '2026-12-16', slot('2026-12-18'));
+    expect(moved.exceptions).toEqual([exception('2026-12-11', '2026-12-10')]);
+  });
+
+  it('有結束日期時，移動前後的次數相同', () => {
+    const count = (series: Parameters<typeof isRepeatDate>[0]) => {
+      let total = 0;
+      for (let day = new Date(2026, 9, 1); day < new Date(2027, 5, 1);) {
+        const month = String(day.getMonth() + 1).padStart(2, '0');
+        const text = `${day.getFullYear()}-${month}-${String(day.getDate()).padStart(2, '0')}`;
+        if (isRepeatDate(series, text)) total += 1;
+        day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+      }
+      return total;
+    };
+    for (const until of ['2026-12-16', '2026-12-18', '2026-12-22', '2026-12-23']) {
+      const event = makeEvent({
+        event_date: '2026-11-04',
+        repeat_rule: 'weekly',
+        repeat_until: until
+      });
+      for (const target of ['2026-12-14', '2026-12-18', '2026-12-20']) {
+        const moved = moveSeries(event, '2026-12-16', slot(target));
+        expect(count(moved), `${until} → ${target}`).toBe(count(event));
+      }
+    }
+  });
+
+  it('每月：改的是每月幾號；沒有那一天的月份略過', () => {
+    const event = makeEvent({ event_date: '2026-10-15', repeat_rule: 'monthly' });
+    expect(moveSeries(event, '2026-12-15', slot('2026-12-18')).event_date).toBe('2026-10-18');
+    // 改到 31 日：11 月沒有 31 日，從 10 月 31 日開始
+    expect(moveSeries(event, '2026-12-15', slot('2026-12-31')).event_date).toBe('2026-10-31');
+    // 第一次所在的月份沒有 31 日時，從下一個有的月份開始
+    const november = makeEvent({ event_date: '2026-11-15', repeat_rule: 'monthly' });
+    const moved = moveSeries(november, '2026-12-15', slot('2026-12-31'));
+    expect(moved.event_date).toBe('2026-12-31');
+    expect(isRepeatDate(moved, '2026-12-31')).toBe(true);
+  });
+});
