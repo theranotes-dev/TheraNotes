@@ -56,6 +56,25 @@ describe('個案的右鍵選單', () => {
     expect(toasts.at(-1)?.message).toBe('已從「週六個案」移除');
   });
 
+  it('在群組或釘選裡開啟時可以上移、下移，最前與最後的不列出', async () => {
+    const second = { ...item, id: 2, name: '測試乙' };
+    sidebar.groups[0].members = [item, second];
+    sidebar.pinned = [item, second];
+    invoke.mockImplementation(async (command: string) =>
+      command === 'sidebar_data' ? { pinned: [], groups: [], recent: [] } : []
+    );
+    expect(labels(caseMenu(item, 1))).toContain('下移');
+    expect(labels(caseMenu(item, 1))).not.toContain('上移');
+    expect(labels(caseMenu(second, 'pinned'))).toContain('上移');
+    expect(labels(caseMenu(second, 'pinned'))).not.toContain('下移');
+
+    await find(caseMenu(second, 1), '上移').run?.();
+    expect(invoke).toHaveBeenCalledWith('arrange_sidebar_blocks', {
+      blocks: [{ group_id: 1, case_ids: [2, 1] }]
+    });
+    expect(toasts.at(-1)?.message).toBe('已調整順序');
+  });
+
   it('加入群組的下一層列出所有群組，已加入的打勾', () => {
     const groups = find(caseMenu(item), '加入群組').items!;
     expect(groups).toMatchObject([

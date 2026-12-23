@@ -33,7 +33,7 @@ describe('修改密碼', () => {
     await fill('current', 'current', 'current');
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '密碼至少 4 個字元，且不可與目前的密碼相同。'
+      '密碼至少 8 個字元，且不可與目前的密碼相同。'
     );
     expect(invoke).not.toHaveBeenCalled();
   });

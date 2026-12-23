@@ -47,17 +47,17 @@ describe('關於頁（畫布 A39）', () => {
     const story = screen.getByRole('region', { name: '開發 TheraNotes 的初衷' });
     expect(within(story).getByText(/嗨，我是開發 TheraNotes 的製作者 Ori_Lee/)).toBeInTheDocument();
     expect(within(story).getByText(/希望為你提供一個可靠的平台/)).toBeInTheDocument();
-    expect(within(story).queryByText(/碩三實習/)).not.toBeInTheDocument();
+    expect(within(story).queryByText(/從我開始接案以來/)).not.toBeInTheDocument();
 
     const more = within(story).getByRole('button', { name: '閱讀全文' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
     await fireEvent.click(more);
-    expect(within(story).getByText(/碩三實習/)).toBeInTheDocument();
+    expect(within(story).getByText(/從我開始接案以來/)).toBeInTheDocument();
     expect(within(story).getByText(/請隨喜 :D$/)).toBeInTheDocument();
     expect(within(story).getByText('2025.10.6')).toBeInTheDocument();
     expect(within(story).queryByText(/希望為你提供一個可靠的平台/)).not.toBeInTheDocument();
     await fireEvent.click(within(story).getByRole('button', { name: '收合' }));
-    expect(within(story).queryByText(/碩三實習/)).not.toBeInTheDocument();
+    expect(within(story).queryByText(/從我開始接案以來/)).not.toBeInTheDocument();
   });
 
   it('連結交給系統的瀏覽器開啟', async () => {

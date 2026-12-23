@@ -79,6 +79,20 @@ function names() {
 }
 
 describe('ClientList', () => {
+  it('開啟的個案不在目前的狀態時切換過去，之後不再干涉使用者的選擇', async () => {
+    const view = render(ClientList, { activeId: 4 });
+    await waitFor(() => expect(names()).toEqual(['測試丁']));
+    expect(screen.getByRole('link', { current: true })).toHaveTextContent('測試丁');
+
+    await fireEvent.click(screen.getByRole('button', { name: '結案 1' }));
+    await fireEvent.click(screen.getByRole('button', { name: '晤談中 4' }));
+    expect(names()).not.toContain('測試丁');
+
+    // 狀態相同的個案不改篩選
+    await view.rerender({ activeId: 1 });
+    expect(names()).toHaveLength(4);
+  });
+
   it('預設只列晤談中的個案，依下次晤談排序', async () => {
     render(ClientList);
     await ready();

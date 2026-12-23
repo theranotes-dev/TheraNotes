@@ -716,13 +716,19 @@
     flex: 999 1 560px;
     min-width: 0;
   }
+  /* 放在右側時一列只容得下一張卡片；視窗較窄、移到下方時左右並排 */
   .side {
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
+    align-items: flex-start;
     gap: 16px;
     flex: 1 1 320px;
-    max-width: 380px;
     min-width: 0;
+  }
+  .side > * {
+    flex: 1 1 280px;
+    min-width: 0;
+    box-sizing: border-box;
   }
   .title {
     display: flex;

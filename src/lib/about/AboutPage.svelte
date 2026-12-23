@@ -1,7 +1,7 @@
 <!-- 關於（畫布 A39）：版本、開發初衷、連結、贊助與使用說明。 -->
 <script lang="ts">
   import '#lib/case/case.css';
-  import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
+  import { BASE_LOCALE, getLocale, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
   import { shortcutText } from '#lib/shortcuts.ts';
   import Button from '#lib/ui/Button.svelte';
   import { startTour } from '#lib/tour/tour.svelte.ts';
@@ -21,8 +21,7 @@
     'about.story.6',
     'about.story.7',
     'about.story.8',
-    'about.story.9',
-    'about.story.10'
+    'about.story.9'
   ] as const satisfies readonly MessageKey[];
 
   const links: { name: LinkName; label: MessageKey; shown: string }[] = [
@@ -66,8 +65,11 @@
           {#if fullStory}
             {#each STORY as key (key)}<p>{t(key)}</p>{/each}
             <p class="signature">
-              {t('about.story.role')}<br />{t('about.story.name')}<br />
+              {t('about.story.name')}<br />
               <span class="cp-cap">{t('about.story.date')}</span>
+              {#if getLocale() !== BASE_LOCALE}
+                <br /><span class="cp-cap">{t('about.story.translated')}</span>
+              {/if}
             </p>
           {:else}
             <p>{t('about.story.1')}</p>

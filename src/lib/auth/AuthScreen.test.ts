@@ -81,6 +81,14 @@ beforeEach(() => {
       case 'reset_password_with_recovery_code':
         backend.password = args.newPassword as string;
         return NEW_CODE;
+      case 'get_backup_settings':
+        return {
+          enabled: false,
+          backup_dir: null,
+          default_folder: '/backups',
+          frequency: 'weekly',
+          keep_count: 10
+        };
       case 'get_default_db_dirs':
         return ['/data'];
       default:
@@ -357,7 +365,7 @@ describe('以還原碼重設密碼', () => {
 });
 
 describe('首次設定', () => {
-  it('依序選擇全新開始、位置、密碼，建立後顯示還原碼', async () => {
+  it('依序選擇全新開始、位置、密碼，建立後顯示還原碼，最後詢問自動備份', async () => {
     backend.firstRun = true;
     backend.exists = false;
     backend.hasCode = false;
@@ -381,10 +389,10 @@ describe('首次設定', () => {
     );
 
     expect(await screen.findByRole('heading', { name: '設定資料庫密碼' })).toBeInTheDocument();
-    await typeInto('密碼', 'abc');
-    await typeInto('確認密碼', 'abc');
+    await typeInto('密碼', 'abcdefg');
+    await typeInto('確認密碼', 'abcdefg');
     await fireEvent.click(screen.getByRole('button', { name: '建立資料庫' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('密碼至少 4 個字元。');
+    expect(await screen.findByRole('alert')).toHaveTextContent('密碼至少 8 個字元。');
     expect(screen.getByLabelText('密碼')).toHaveFocus();
 
     await typeInto('密碼', 'long-enough');
@@ -397,7 +405,87 @@ describe('首次設定', () => {
       'unlock_database',
       expect.objectContaining({ password: 'long-enough', createIfNotExists: true })
     );
+
+    await fireEvent.click(screen.getByLabelText('已將還原碼保存於安全的地方'));
+    await fireEvent.click(screen.getByRole('button', { name: '繼續' }));
+    expect(await screen.findByRole('heading', { name: '自動備份' })).toHaveFocus();
+    expect(screen.getByLabelText('啟用自動備份')).toBeChecked();
+    expect(screen.getByText('/backups')).toBeInTheDocument();
+    expect(get(isAuthenticated)).toBe(false);
+    await fireEvent.click(screen.getByRole('button', { name: '開始使用' }));
+    await waitFor(() => expect(get(isAuthenticated)).toBe(true));
+    expect(invoke).toHaveBeenCalledWith('save_backup_settings', {
+      settings: { enabled: true, backup_dir: null, frequency: 'weekly', keep_count: 10 }
+    });
   });
+
+  async function setUpToBackup() {
+    backend.firstRun = true;
+    backend.exists = false;
+    backend.hasCode = false;
+    render(AuthScreen);
+    await fireEvent.click(await screen.findByRole('button', { name: '繼續' }));
+    await screen.findByText('本機（建議）');
+    await fireEvent.click(screen.getByRole('button', { name: '繼續' }));
+    await typeInto('密碼', 'long-enough');
+    await typeInto('確認密碼', 'long-enough');
+    await fireEvent.click(screen.getByRole('button', { name: '建立資料庫' }));
+    await fireEvent.click(await screen.findByLabelText('已將還原碼保存於安全的地方'));
+    await fireEvent.click(screen.getByRole('button', { name: '繼續' }));
+  }
+
+  it('自動備份可以改選資料夾', async () => {
+    await setUpToBackup();
+    open.mockReset().mockResolvedValue('/usb/備份');
+    await fireEvent.click(await screen.findByRole('button', { name: /瀏覽/ }));
+    expect(await screen.findByText('/usb/備份')).toBeInTheDocument();
+
+    // 關閉時不顯示資料夾，再開啟時仍是選過的
+    await fireEvent.click(screen.getByLabelText('啟用自動備份'));
+    expect(screen.getByText('/usb/備份')).not.toBeVisible();
+    expect(screen.getByText(/之後可於.*啟用/)).toBeInTheDocument();
+    await fireEvent.click(screen.getByLabelText('啟用自動備份'));
+    await fireEvent.click(screen.getByRole('button', { name: '開始使用' }));
+    await waitFor(() => expect(get(isAuthenticated)).toBe(true));
+    expect(invoke).toHaveBeenCalledWith('save_backup_settings', {
+      settings: { enabled: true, backup_dir: '/usb/備份', frequency: 'weekly', keep_count: 10 }
+    });
+  });
+
+  it('自動備份選過資料夾後可以改回預設位置', async () => {
+    await setUpToBackup();
+    open.mockReset().mockResolvedValue('/usb/備份');
+    expect(await screen.findByText('/backups')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '改用預設位置' })).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: /瀏覽/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: '改用預設位置' }));
+    expect(screen.getByText('/backups')).toBeInTheDocument();
+  });
+
+  it('關閉自動備份後進入程式', async () => {
+    await setUpToBackup();
+    await fireEvent.click(await screen.findByLabelText('啟用自動備份'));
+    await fireEvent.click(screen.getByRole('button', { name: '開始使用' }));
+    await waitFor(() => expect(get(isAuthenticated)).toBe(true));
+    expect(invoke).toHaveBeenCalledWith('save_backup_settings', {
+      settings: { enabled: false, backup_dir: null, frequency: 'weekly', keep_count: 10 }
+    });
+  });
+
+  it.each(['get_backup_settings', 'save_backup_settings'])(
+    '自動備份的設定讀不到或存不了（%s）時仍進入程式',
+    async (failing) => {
+      const respond = invoke.getMockImplementation()!;
+      invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+        if (command === failing) throw 'disk';
+        return respond(command, args);
+      });
+      await setUpToBackup();
+      if (failing === 'save_backup_settings')
+        await fireEvent.click(await screen.findByRole('button', { name: '開始使用' }));
+      await waitFor(() => expect(get(isAuthenticated)).toBe(true));
+    }
+  );
 
   it('資料夾不能用時說明原因，切換語言時跟著換', async () => {
     backend.firstRun = true;

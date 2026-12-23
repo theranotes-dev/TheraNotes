@@ -13,7 +13,7 @@
   type Props = {
     info: RecoveryCodeInfo;
     variant: 'created' | 'reset';
-    /** 接在首次設定之後時，上方顯示三個步驟都已完成 */
+    /** 接在首次設定之後時，上方顯示三個步驟都已完成，後面還有自動備份 */
     afterSetup?: boolean;
     ondone: () => void;
   };
@@ -41,7 +41,11 @@
   <div class="auth-actions">
     <span class="spacer"></span>
     <Button variant="primary" disabled={!saved} onclick={ondone}>
-      {variant === 'created' ? t('recoveryCode.start') : t('common.done')}
+      {#if variant === 'reset'}
+        {t('common.done')}
+      {:else}
+        {t(afterSetup ? 'common.continue' : 'recoveryCode.start')}
+      {/if}
     </Button>
   </div>
 </AuthLayout>
