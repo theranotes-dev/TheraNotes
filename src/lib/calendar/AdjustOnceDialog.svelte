@@ -55,7 +55,7 @@
     const saved = await onapply({ date, start, end });
     saving = false;
     if (saved) close();
-    else errors = { other: t('calendar.failed') };
+    else errors = { other: t('calendar.failed.inDialog') };
   }
 </script>
 

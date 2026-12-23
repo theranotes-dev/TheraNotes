@@ -366,7 +366,12 @@
 
   <div class="cp-col items">
     {#if failed}
-      <Alert tone="danger" title={t('clientList.loadFailed')}>{failed}</Alert>
+      <Alert tone="danger" title={t('clientList.loadFailed')}>
+        {failed}
+        {#snippet actions()}
+          <Button onclick={() => void load()}>{t('case.retry')}</Button>
+        {/snippet}
+      </Alert>
     {:else if cases === null}
       <div class="waiting"><Loader size="sm" label={t('clientList.loading')} /></div>
     {:else if shown.length === 0}
@@ -564,6 +569,12 @@
   }
   .item b {
     font-weight: 700;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .item .cp-mono {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;

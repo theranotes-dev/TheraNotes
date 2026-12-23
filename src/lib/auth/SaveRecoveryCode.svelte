@@ -21,15 +21,19 @@
   let { info, variant, afterSetup = false, ondone }: Props = $props();
 
   let saved = $state(false);
+  // 前一個畫面的按鈕已消失，焦點從新的標題開始
+  const focusTitle = (node: HTMLElement) => node.focus({ preventScroll: true });
 </script>
 
 <AuthLayout step={afterSetup ? 4 : undefined}>
   <div class="auth-head">
     {#if variant === 'created'}
-      <h1 class="auth-title">{t('recoveryCode.save.title')}</h1>
+      <h1 class="auth-title" tabindex="-1" {@attach focusTitle}>{t('recoveryCode.save.title')}</h1>
       <p class="auth-cap">{t('recoveryCode.save.help')}</p>
     {:else}
-      <h1 class="auth-title">{t('recoveryCode.saveNew.title')}</h1>
+      <h1 class="auth-title" tabindex="-1" {@attach focusTitle}>
+        {t('recoveryCode.saveNew.title')}
+      </h1>
       <p class="auth-cap">{t('recoveryCode.saveNew.help.passwordChanged')}</p>
     {/if}
   </div>

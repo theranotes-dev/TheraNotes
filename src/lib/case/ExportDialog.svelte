@@ -293,7 +293,9 @@
     gap: 12px;
   }
   .who {
-    gap: 1em;
+    gap: 0 1em;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
   }
   .chips {
     gap: 6px;

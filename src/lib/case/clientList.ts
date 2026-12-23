@@ -29,6 +29,11 @@ export function statusCounts(cases: Case[]): { status: string; count: number }[]
   return [...counts].map(([status, count]) => ({ status, count }));
 }
 
+/** 中文輸入法打出來的 # 可能是全形，開頭的幾個都換成半形 */
+function halfWidthHash(text: string): string {
+  return text.replace(/^[#＃]+/, (marks) => '#'.repeat(marks.length));
+}
+
 /** 個案的標籤（不含 #、小寫） */
 function tagList(item: Case): string[] {
   return tagsOf(item).map((tag) => tag.replace(/^#+/, '').toLowerCase());
@@ -39,8 +44,7 @@ function tagList(item: Case): string[] {
  * 以 # 開頭時只找標籤。關鍵字是空的就全部符合。
  */
 export function matchesQuery(item: Case, query: string): boolean {
-  // 中文輸入法打出來的 # 可能是全形
-  const term = query.trim().toLowerCase().replace(/^＃/, '#');
+  const term = halfWidthHash(query.trim().toLowerCase());
   if (!term) return true;
   if (term.startsWith('#')) {
     const tag = term.replace(/^#+/, '');
@@ -128,7 +132,7 @@ export function frequentTags(
   query: string,
   limit: number = FREQUENT_TAG_LIMIT
 ): string[] {
-  const term = query.trim();
+  const term = halfWidthHash(query.trim());
   if (term && !term.startsWith('#')) return [];
   const typed = term.replace(/^#+/, '').toLowerCase();
   const counts = new Map<string, number>();

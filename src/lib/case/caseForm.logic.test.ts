@@ -45,8 +45,15 @@ describe('新個案的預設值', () => {
   });
 
   it('個案代號建議為民國年加三位流水號', () => {
-    expect(suggestClientId(14, new Date(2026, 11, 21))).toBe('115015');
-    expect(suggestClientId(0, new Date(2027, 0, 1))).toBe('116001');
+    const cases = Array.from({ length: 14 }, (_, index) => makeCase({ client_id: `A${index}` }));
+    expect(suggestClientId(cases, new Date(2026, 11, 21))).toBe('115015');
+    expect(suggestClientId([], new Date(2027, 0, 1))).toBe('116001');
+  });
+
+  it('刪除過個案時，不建議已有人使用的代號', () => {
+    // 原本有三位，刪掉 115001 之後剩兩位
+    const cases = [makeCase({ client_id: '115002' }), makeCase({ client_id: '115003' })];
+    expect(suggestClientId(cases, new Date(2026, 11, 21))).toBe('115004');
   });
 });
 

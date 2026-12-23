@@ -402,7 +402,24 @@ describe('撰寫紀錄', () => {
 
   it('找不到要修改的紀錄時說明', async () => {
     render(RecordEditor, { caseId: 1, sessionId: 99 });
-    expect((await screen.findAllByText('無法讀取紀錄')).length).toBeGreaterThan(0);
+    expect(await screen.findByText('無法讀取紀錄')).toBeInTheDocument();
+    expect(screen.getByText('找不到此筆紀錄，可能已刪除。')).toBeInTheDocument();
+  });
+
+  it('修改沒有標題的紀錄時，路徑寫「未命名」而不是「新增紀錄」', async () => {
+    sessions[1].title = '';
+    await renderEditor(4);
+    expect(screen.getByRole('navigation')).toHaveTextContent('未命名');
+    expect(screen.getByRole('navigation')).not.toHaveTextContent('新增紀錄');
+  });
+
+  it('離開後收起「已帶入先前的草稿」', async () => {
+    drafts.set('new_session|1|', JSON.stringify({ notes: '寫到一半' }));
+    const { unmount } = render(RecordEditor, { caseId: 1, sessionId: null });
+    await screen.findByLabelText('標題');
+    await waitFor(() => expect(toasts).toHaveLength(1));
+    unmount();
+    expect(toasts).toHaveLength(0);
   });
 });
 

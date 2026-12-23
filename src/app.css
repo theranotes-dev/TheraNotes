@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+/* 沒有空格的長字串（姓名、網址、檔名）在放不下時折行，不超出版面 */
+body {
+  overflow-wrap: break-word;
+}
+
 /* 設計系統的勾號以 content-box 計算大小；Tailwind 的重設改成 border-box，勾號會變小 */
 .tn-check input:checked::after {
   box-sizing: content-box;

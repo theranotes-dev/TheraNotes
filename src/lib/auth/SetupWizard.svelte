@@ -47,6 +47,9 @@
   // svelte-ignore state_referenced_locally
   let mode = $state<'new' | 'existing'>(initialMode);
 
+  // 換到下一步時，按下的按鈕已不在畫面上。把焦點放到新的標題，鍵盤與螢幕閱讀器才接得上
+  const focusTitle = (node: HTMLElement) => node.focus({ preventScroll: true });
+
   // 步驟 2：資料庫位置
   type Place = 'local' | 'pdrive' | 'custom';
   let place = $state<Place>('local');
@@ -62,6 +65,8 @@
   let password = $state('');
   let confirm = $state('');
   let tried = $state(false);
+  let passwordField = $state<PasswordField>();
+  let confirmField = $state<PasswordField>();
   let tooShort = $derived([...password].length < MIN_PASSWORD_LENGTH);
   let mismatch = $derived(password !== confirm);
 
@@ -136,7 +141,10 @@
     event.preventDefault();
     if (busy) return;
     tried = true;
-    if (tooShort || mismatch) return;
+    if (tooShort || mismatch) {
+      (tooShort ? passwordField : confirmField)?.focus();
+      return;
+    }
     oncreate(password);
   }
 </script>
@@ -168,7 +176,7 @@
     </div>
   {:else if step === 2}
     <div class="auth-head">
-      <h1 class="auth-title">{t('setup.location.title')}</h1>
+      <h1 class="auth-title" tabindex="-1" {@attach focusTitle}>{t('setup.location.title')}</h1>
       <p class="auth-cap">
         {mode === 'existing' ? t('setup.mode.existing.help') : t('setup.location.help')}
       </p>
@@ -235,6 +243,7 @@
     </div>
     <form class="auth-form" onsubmit={submitPassword}>
       <PasswordField
+        bind:this={passwordField}
         bind:value={password}
         label={t('password.label')}
         toggle
@@ -245,6 +254,7 @@
         error={tried && tooShort ? t('password.rule.min') : ''}
       />
       <PasswordField
+        bind:this={confirmField}
         bind:value={confirm}
         label={t('password.confirm')}
         autocomplete="new-password"

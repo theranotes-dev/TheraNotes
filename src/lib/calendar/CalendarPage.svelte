@@ -6,7 +6,7 @@
   畫布上的「外部行事曆」一區等 Google／Apple 行事曆連結做好才放。
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { invoke } from '@tauri-apps/api/core';
   import { errorText } from '#lib/errors.ts';
@@ -541,6 +541,12 @@
     try {
       const saved = before ? await updateEvent(before.id, input) : await addEvent(input);
       await load();
+      // 行程可能在格線捲動範圍之外（例如晚上），捲到看得見的地方
+      void tick().then(() =>
+        scroller
+          ?.querySelector(`[data-key^="event-${saved.id}-"]`)
+          ?.scrollIntoView?.({ block: 'nearest' })
+      );
       offerUndo(
         before
           ? t('calendar.toast.eventSaved', { title: saved.title })

@@ -370,6 +370,8 @@ describe('首次設定', () => {
     await fireEvent.click(screen.getByRole('button', { name: '繼續' }));
 
     expect(await screen.findByText('本機（建議）')).toBeInTheDocument();
+    // 焦點跟著換到新的畫面，不留在已消失的按鈕
+    expect(document.activeElement?.tagName).toBe('H1');
     await fireEvent.click(screen.getByRole('button', { name: '繼續' }));
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('set_custom_db_dir', {
@@ -383,6 +385,7 @@ describe('首次設定', () => {
     await typeInto('確認密碼', 'abc');
     await fireEvent.click(screen.getByRole('button', { name: '建立資料庫' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('密碼至少 4 個字元。');
+    expect(screen.getByLabelText('密碼')).toHaveFocus();
 
     await typeInto('密碼', 'long-enough');
     await typeInto('確認密碼', 'long-enough');

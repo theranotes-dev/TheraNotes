@@ -165,7 +165,7 @@
       others = list;
 
       const now = new Date();
-      const start = emptyForm(toYmd(now), suggestClientId(list.length, now));
+      const start = emptyForm(toYmd(now), suggestClientId(list, now));
       draft = createDraft({ kind: 'new_case' }, draftResult);
       initial = serialize(start);
       form = start;
@@ -175,6 +175,9 @@
         console.error('讀取草稿失敗:', error);
       }
       ready = true;
+      // 個案代號已帶入，第一個要填的是姓名
+      await tick();
+      document.getElementById(`${uid}-f-name`)?.focus({ preventScroll: true });
     } catch (error) {
       console.error('讀取個案資料失敗:', error);
       failed = errorText(error);

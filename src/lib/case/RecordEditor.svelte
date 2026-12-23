@@ -111,7 +111,9 @@
     item && (item.risk_level === '中' || item.risk_level === '高') ? item.risk_level : null
   );
   let files = $derived(form.files ? form.files.split('\n').map(fromPath) : []);
-  let crumbTitle = $derived(form.title.trim() || t('record.new'));
+  let crumbTitle = $derived(
+    form.title.trim() || t(editingSession ? 'case.records.untitled' : 'record.new')
+  );
 
   function changed(a: Fields, b: Fields): boolean {
     return (Object.keys(a) as (keyof Fields)[]).some((key) => a[key] !== b[key]);
@@ -138,6 +140,9 @@
     sharedDraft = null;
     await Promise.all([draft?.discard(), shared?.discard()]);
   }
+
+  /** 「已帶入先前的草稿」那則訊息 */
+  let restoredNote: number | null = null;
 
   async function restoreDraft(start: Fields) {
     const own = draft;
@@ -180,7 +185,7 @@
       await own.flush();
     }
     unsavedDraft = true;
-    showToast(t('record.draftRestored'), {
+    restoredNote = showToast(t('record.draftRestored'), {
       action: {
         label: t('record.draftDiscard'),
         run: () => {
@@ -212,7 +217,7 @@
       ]);
       const existing = sessionId === null ? null : list.find((entry) => entry.id === sessionId);
       if (sessionId !== null && !existing) {
-        failed = t('record.loadFailed');
+        failed = t('error.recordNotFound');
         return;
       }
       item = details;
@@ -332,6 +337,9 @@
 
   // 離開時把還沒寫入的草稿寫進資料庫（已儲存或已捨棄的不再寫）
   onDestroy(() => {
+    // 這兩則訊息上的按鈕只對這個畫面有意義，離開後不留著
+    if (restoredNote !== null) dismissToast(restoredNote);
+    if (applied !== null) dismissToast(applied);
     if (left) return;
     void draft?.finish().then((saved) => {
       if (!saved)

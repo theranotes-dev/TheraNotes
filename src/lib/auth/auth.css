@@ -69,3 +69,7 @@
 .auth-form .tn-field {
   width: auto;
 }
+/* 換畫面時由程式移到標題上的焦點，不是可操作的項目，不畫外框 */
+.auth-title:focus {
+  outline: none;
+}

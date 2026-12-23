@@ -126,6 +126,16 @@
   font-size: 13px;
   color: var(--ink-muted);
 }
+/* 很長的姓名或標題截短，完整的內容在下方的標題 */
+.cp-crumb > a,
+.cp-crumb > b,
+.cp-crumb > button {
+  max-width: 24em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .cp-crumb a {
   color: var(--ink-muted);
   text-decoration: none;
