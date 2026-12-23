@@ -160,7 +160,7 @@
   "recoveryCode.meta.updated": "Database: {path} · Updated {date}",
   "recoveryCode.label": "Recovery code",
   "recoveryCode.copy": "Copy",
-  "recoveryCode.download": "Download text file",
+  "recoveryCode.download": "Download",
   "recoveryCode.print": "Print",
   "recoveryCode.warning": "Anyone with the recovery code can open the database. Keep it separate from the password.",
   "recoveryCode.confirmSaved": "The recovery code has been saved in a safe place",
