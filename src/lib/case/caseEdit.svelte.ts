@@ -155,6 +155,8 @@ export class CaseEditing {
   readonly caseId: number;
   #page: Page;
   #draft: Draft;
+  /** 目前的草稿是哪一欄正在寫的內容；null 是沒有，或上次留下、還沒有決定的 */
+  #writing: FieldName | null = null;
   /** 已離開這位個案的頁面 */
   #left = false;
 
@@ -221,6 +223,8 @@ export class CaseEditing {
       draft.save(JSON.stringify({ field, value }));
       await draft.finish();
       await openCase(this.caseId);
+      // 已經回到這位個案的頁面時不會重新讀取，要另外通知
+      window.dispatchEvent(new CustomEvent('case-draft-saved'));
       return;
     }
     await this.#page.showField(field);
@@ -229,16 +233,21 @@ export class CaseEditing {
 
   discardUnfinished() {
     this.unfinished = null;
-    void this.#draft.discard();
+    // 另一欄正在寫的話，草稿已經是那一欄的內容
+    if (!this.#writing) void this.#draft.discard();
   }
 
   /** 長篇文字邊打邊存成草稿，程式突然關閉時才不會遺失 */
   keepDraft(field: FieldName, value: string) {
     if (this.unfinished?.field === field) this.unfinished = null;
+    this.#writing = field;
     this.#draft.save(JSON.stringify({ field, value }));
   }
 
-  dropDraft() {
+  /** 這一欄寫完或取消了。草稿若是另一欄的內容就不動 */
+  dropDraft(field: FieldName) {
+    if (this.#writing !== field) return;
+    this.#writing = null;
     // 每位個案只有一份草稿：另一欄上次沒寫完的內容還在等使用者決定，放回去
     if (this.unfinished) this.#draft.save(JSON.stringify(this.unfinished));
     else void this.#draft.discard();

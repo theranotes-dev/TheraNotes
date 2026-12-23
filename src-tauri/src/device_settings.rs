@@ -8,7 +8,7 @@
 
 use std::fs;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -123,8 +123,8 @@ impl DeviceSettings {
     /// 找出 `database` 的設定，依序是：
     ///
     /// 1. 同一個位置的同一個資料庫。
-    /// 2. 識別碼相同、位置不同：原本的檔案已經不在，就是搬了位置，沿用同一筆；還在，就是複本，
-    ///    另記一筆並視為還沒有備份過。由 v1.6.x 的 `.db` 升級而來的（原檔留在旁邊），視為搬了位置。
+    /// 2. 識別碼相同、位置不同：原本的檔案確定不在了，就是搬了位置，沿用同一筆；還在，或因為
+    ///    外接硬碟沒接而無法確定，就當成複本，另記一筆並視為還沒有備份過。由 v1.6.x 的 `.db` 升級而來的（原檔留在旁邊），視為搬了位置。
     /// 3. 位置相同、識別碼不同：檔案換成了另一個資料庫（例如還原），沿用選擇，紀錄從頭開始。
     fn find(entries: &[Entry], database: &Database) -> Option<Found> {
         let path = database.path_text();
@@ -157,7 +157,7 @@ impl DeviceSettings {
             let other = Path::new(&entries[*index].path);
             !open_file::is_same(other, &database.path)
                 && !is_upgraded(other, &database.path)
-                && convert::database_id(other).as_ref() == Some(id)
+                && may_be(other, database)
         };
         if let Some(&moved) = others.iter().rev().find(|index| !still_there(index)) {
             return Some(update(moved, database.id.clone()));
@@ -377,11 +377,86 @@ fn is_upgraded(old: &Path, new: &Path) -> bool {
         && convert::has_tndb_extension(new)
 }
 
-/// `path` 是不是與 `database` 識別碼相同的檔案。所在的硬碟沒接或檔案讀不到時無法確定，視為是
+/// `path` 是不是與 `database` 識別碼相同的檔案。無法確定時視為是：弄錯的話，另一個檔案的
+/// 備份會被當成舊備份清掉。
 fn may_be(path: &Path, database: &Database) -> bool {
     if !path.exists() {
-        return !path.parent().is_some_and(Path::is_dir);
+        // 在同一個磁碟、原本的資料夾也還在，才能確定檔案不在了。不同的磁碟可能只是沒接，
+        // 或同一個代號（例如 E:）現在接的是另一個隨身碟
+        let folder_is_there = path.parent().is_some_and(Path::is_dir);
+        return !(folder_is_there && volume(path) == volume(&database.path));
     }
     let id = convert::database_id(path);
     id.is_none() || id == database.id
+}
+
+/// 檔案在哪一個磁碟：Windows 是磁碟代號或網路位置，其他系統是外接磁碟掛載的資料夾。
+/// 內建的磁碟是空的路徑。
+fn volume(path: &Path) -> PathBuf {
+    if let Some(Component::Prefix(prefix)) = path.components().next() {
+        return match prefix.kind() {
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
+                PathBuf::from(char::from(letter.to_ascii_uppercase()).to_string())
+            }
+            Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
+                Path::new(&server.to_ascii_lowercase()).join(share.to_ascii_lowercase())
+            }
+            _ => PathBuf::from(prefix.as_os_str()),
+        };
+    }
+    // 掛載的資料夾在第幾層
+    let depth = [
+        ("/Volumes", 3),
+        ("/mnt", 3),
+        ("/media", 4),
+        ("/run/media", 5),
+    ]
+    .into_iter()
+    .find(|(folder, _)| path.starts_with(folder))
+    .map_or(0, |(_, depth)| depth);
+    path.components().take(depth).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn volumes_are_told_apart() {
+        let same = |a: &str, b: &str| volume(Path::new(a)) == volume(Path::new(b));
+        assert!(same("/Users/a/x.tndb", "/Users/a/文件/x.tndb"));
+        assert!(same("/Volumes/USB/x.tndb", "/Volumes/USB/舊的/x.tndb"));
+        assert!(!same("/Volumes/USB/x.tndb", "/Users/a/x.tndb"));
+        assert!(!same("/Volumes/USB/x.tndb", "/Volumes/備份碟/x.tndb"));
+        assert!(!same("/media/a/USB/x.tndb", "/home/a/x.tndb"));
+        assert!(!same("/run/media/a/USB/x.tndb", "/run/media/a/B/x.tndb"));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn volumes_are_told_apart() {
+        let same = |a: &str, b: &str| volume(Path::new(a)) == volume(Path::new(b));
+        assert!(same(r"C:\a\x.tndb", r"c:\b\x.tndb"));
+        assert!(same(r"C:\a\x.tndb", r"\\?\C:\b\x.tndb"));
+        assert!(!same(r"E:\x.tndb", r"C:\x.tndb"));
+        assert!(same(r"\\NAS\個案\x.tndb", r"\\nas\個案\b\x.tndb"));
+        assert!(!same(r"\\nas\a\x.tndb", r"\\nas\b\x.tndb"));
+    }
+
+    #[test]
+    fn a_file_on_another_volume_may_still_be_there() {
+        // 資料夾還在、檔案不在，但在另一個磁碟：可能換成了另一個隨身碟
+        let database = Database {
+            path: PathBuf::from("/Volumes/USB/x.tndb"),
+            id: Some("1".into()),
+        };
+        let missing = std::env::temp_dir().join("theranotes-沒有這個檔案.tndb");
+        assert!(may_be(&missing, &database));
+        let beside = Database {
+            path: std::env::temp_dir().join("x.tndb"),
+            ..database
+        };
+        assert!(!may_be(&missing, &beside));
+    }
 }

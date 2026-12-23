@@ -239,6 +239,19 @@ describe('儲存途中與離開頁面', () => {
     expect(updates()).toHaveLength(2);
   });
 
+  it('儲存途中又打了字就離開，也會存入', async () => {
+    const page = await renderPage();
+    await editPlace('線上');
+    const release = holdSaving();
+    await fireEvent.keyDown(input('晤談地點'), { key: 'Enter' });
+    await fireEvent.input(input('晤談地點'), { target: { value: '線上（視訊）' } });
+    page.unmount();
+    release();
+    await waitFor(() => expect(updates()).toHaveLength(2));
+    expect(updates().at(-1)).toEqual({ counseling_location: '線上（視訊）' });
+    expect(problems).toHaveLength(0);
+  });
+
   it('關閉程式時，儲存途中又打的字也會存入', async () => {
     await renderPage();
     await editPlace('線上');
@@ -409,6 +422,24 @@ describe('固定時段', () => {
   });
 });
 
+describe('再點一次固定時段', () => {
+  it('沒有改就關閉；改過之後不關閉，也不會未經儲存就寫入', async () => {
+    await renderPage();
+    const value = await field('固定時段：每週六 14:00');
+    const panel = () => screen.queryByRole('dialog', { name: '修改固定時段' });
+    await fireEvent.click(value);
+    expect(panel()).toBeInTheDocument();
+    await fireEvent.click(value);
+    expect(panel()).not.toBeInTheDocument();
+
+    await fireEvent.click(value);
+    await fireEvent.click(within(panel()!).getByRole('button', { name: '星期二' }));
+    await fireEvent.click(value);
+    expect(panel()).toBeInTheDocument();
+    expect(updates()).toEqual([]);
+  });
+});
+
 describe('固定時段改到一半就離開', () => {
   const change = async (label: string, value?: string) => {
     await renderPage();
@@ -496,6 +527,22 @@ describe('長篇文字', () => {
     expect(updates()).toEqual([]);
   });
 
+  it('取消後又點了同一欄再復原，仍回到取消前的內容', async () => {
+    await open();
+    await fireEvent.input(input('個案概念化'), { target: { value: '改寫中' } });
+    await fireEvent.keyDown(input('個案概念化'), { key: 'Escape' });
+    await fireEvent.click(await field('個案概念化：以認知重建為主軸。'));
+    expect(input('個案概念化')).toHaveValue('以認知重建為主軸。');
+    // 按「復原」也是點選別處
+    await clickElsewhere();
+    await toasts.at(-1)?.action?.run();
+    await waitFor(() => expect(input('個案概念化')).toHaveValue('改寫中'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(input('個案概念化')).toHaveValue('改寫中');
+    await waitFor(() => expect(JSON.parse(draft ?? '{}').value).toBe('改寫中'));
+    expect(updates()).toEqual([]);
+  });
+
   it('取消後換到別的分頁再復原，會回到原本的分頁', async () => {
     await open();
     await fireEvent.input(input('個案概念化'), { target: { value: '改寫中' } });
@@ -514,6 +561,28 @@ describe('長篇文字', () => {
     await toasts.at(-1)?.action?.run();
     await waitFor(() => expect(goto).toHaveBeenCalledWith(expect.stringMatching(/\/cases\/1$/)));
     expect(JSON.parse(draft ?? '')).toEqual({ field: 'case_conceptualization', value: '改寫中' });
+  });
+
+  it('取消後離開又回來才復原，頁面會詢問是否繼續編輯', async () => {
+    const page = await open();
+    await fireEvent.input(input('個案概念化'), { target: { value: '改寫中' } });
+    await fireEvent.keyDown(input('個案概念化'), { key: 'Escape' });
+    page.unmount();
+    await renderPage();
+    await toasts.at(-1)?.action?.run();
+    expect(await screen.findByText('「個案概念化」有尚未儲存的內容')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }));
+    await waitFor(() => expect(input('個案概念化')).toHaveValue('改寫中'));
+  });
+
+  it('另一欄存入時，不會清掉這一欄還沒決定的內容', async () => {
+    draft = JSON.stringify({ field: 'medical_history', value: '寫到一半' });
+    await open();
+    await screen.findByText(/有尚未儲存的內容/);
+    await fireEvent.input(input('個案概念化'), { target: { value: '改寫中' } });
+    await fireEvent.click(screen.getByRole('button', { name: '儲存' }));
+    await waitFor(() => expect(updates()).toHaveLength(1));
+    await waitFor(() => expect(JSON.parse(draft ?? '{}').field).toBe('medical_history'));
   });
 
   it('上次沒有儲存就關閉的內容，可以繼續編輯或捨棄', async () => {

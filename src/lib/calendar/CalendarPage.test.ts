@@ -37,6 +37,7 @@ let cases: Case[];
 let appointments: Appointment[];
 let events: CalendarEvent[];
 let replaced: { caseId: number; from: string; to: string; rows: unknown[] }[];
+let updated: { caseId: number; changes: Record<string, unknown> }[];
 let failCases = false;
 
 beforeEach(() => {
@@ -63,6 +64,7 @@ beforeEach(() => {
     }
   ];
   replaced = [];
+  updated = [];
   failCases = false;
   invoke.mockReset();
   goto.mockReset();
@@ -115,6 +117,21 @@ beforeEach(() => {
         const removed = events.find((item) => item.id === args.id);
         events = events.filter((item) => item.id !== args.id);
         return removed;
+      }
+      case 'get_field_visibility_settings':
+        return {};
+      case 'update_case_fields': {
+        updated.push(args as (typeof updated)[number]);
+        const target = cases.find((item) => item.id === args.caseId) as unknown as Record<
+          string,
+          unknown
+        >;
+        const changes = args.changes as Record<string, unknown>;
+        const before = Object.fromEntries(
+          Object.keys(changes).map((key) => [key, target[key] ?? null])
+        );
+        cases = cases.map((item) => (item.id === args.caseId ? { ...item, ...changes } : item));
+        return before;
       }
       default:
         throw new Error(`未預期的指令 ${command}`);
@@ -179,6 +196,36 @@ describe('行事曆', () => {
     await fireEvent.click(within(menu).getByRole('menuitem', { name: '寫紀錄' }));
     expect(takeRecordRequest(2)).toEqual({ date: '2026-12-19', time: '14:00' });
     expect(goto).toHaveBeenCalled();
+  });
+
+  it('固定時段改到一半又開啟另一位個案的，兩位的內容不會混在一起', async () => {
+    await renderPage();
+    const openEditor = async (name: RegExp) => {
+      await fireEvent.click(block(name));
+      await fireEvent.click(screen.getByRole('menuitem', { name: '變更固定時段…' }));
+      return screen.findByRole('dialog', { name: '修改固定時段' });
+    };
+    const first = await openEditor(/^測試甲/);
+    await fireEvent.click(within(first).getByRole('button', { name: '星期四' }));
+    await openEditor(/^測試乙/);
+
+    // 改過的存給原本那一位；開啟的是第二位自己的時段
+    await waitFor(() => expect(updated).toHaveLength(1));
+    expect(updated[0]).toMatchObject({ caseId: 1, changes: { recurr_day_of_week: 4 } });
+    const second = await screen.findByRole('dialog', { name: '修改固定時段' });
+    const pressed = within(second)
+      .getAllByRole('button', { pressed: true })
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent?.trim());
+    expect(pressed).toContain('星期六');
+    expect(pressed).not.toContain('星期四');
+    await waitFor(() => expect(toasts.at(-1)?.message).toBe('固定時段已更新'));
+    expect(screen.getByRole('dialog', { name: '修改固定時段' })).toBeTruthy();
+
+    await fireEvent.click(within(second).getByRole('button', { name: '星期日' }));
+    await fireEvent.click(within(second).getByRole('button', { name: '儲存' }));
+    await waitFor(() => expect(updated).toHaveLength(2));
+    expect(updated[1]).toMatchObject({ caseId: 2, changes: { recurr_day_of_week: 7 } });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '修改固定時段' })).toBeNull());
   });
 
   it('本週請假後顯示在原本的位置，可以復原', async () => {

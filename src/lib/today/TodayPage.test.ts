@@ -40,6 +40,7 @@ let manualBackup: string | null;
 let backupFailure: { at: string; detail: string } | null;
 let elsewhere: { frequency: string; keep_count: number } | null;
 let failOnce = false;
+let unreadable: boolean;
 let preferences: { pendingDays: number; sessionMinutes: number };
 let general: GeneralPreferences;
 
@@ -66,6 +67,7 @@ beforeEach(() => {
   manualBackup = null;
   backupFailure = null;
   elsewhere = null;
+  unreadable = false;
   preferences = { pendingDays: 14, sessionMinutes: 50 };
   general = { startPage: 'today', showHideButton: true, hideHours: 12, hideForever: false };
   invoke.mockReset();
@@ -87,6 +89,7 @@ beforeEach(() => {
       case 'get_general_preferences':
         return general;
       case 'get_backup_settings':
+        if (unreadable) throw 'Permission denied';
         return {
           enabled: elsewhere === null,
           backup_dir: null,
@@ -150,6 +153,13 @@ describe('今日頁', () => {
     expect(await screen.findByText('自動備份未完成')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: '檢視' }));
     expect(goto).toHaveBeenCalledWith(expect.stringContaining('/settings/backup'));
+  });
+
+  it('讀不到備份設定時也說明自動備份未完成', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    unreadable = true;
+    render(TodayPage);
+    expect(await screen.findByText('自動備份未完成')).toBeInTheDocument();
   });
 
   it('資料庫啟用過自動備份、這台電腦還沒有時提醒；手動備份過仍會提醒', async () => {

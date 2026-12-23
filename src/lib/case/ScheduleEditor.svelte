@@ -31,7 +31,8 @@
     /** 小視窗貼著這個元素 */
     anchor: HTMLElement;
     flexible: boolean;
-    onsave: (changes: CaseChanges) => Promise<void>;
+    /** caseId：開啟時的那位個案。離開時才存入的話，item 可能已經換成別人 */
+    onsave: (caseId: number, changes: CaseChanges) => Promise<void>;
     /** refocus：焦點要不要回到原本的欄位（點選別處關閉時不要） */
     oncancel: (refocus: boolean) => void;
   };
@@ -42,6 +43,8 @@
   const WIDTH = 400;
   const GAP = 6;
 
+  // svelte-ignore state_referenced_locally
+  const caseId = item.id;
   // svelte-ignore state_referenced_locally
   let form = $state(fromCase(item));
   // svelte-ignore state_referenced_locally
@@ -66,9 +69,7 @@
   let slot = $derived(
     `${weekdays.find((entry) => entry.day === form.recurr_day_of_week)?.long ?? ''} ${time}`.trim()
   );
-  let conflicts = $derived(
-    slotConflicts(form, others, schedulePreferences.sessionMinutes, item.id)
-  );
+  let conflicts = $derived(slotConflicts(form, others, schedulePreferences.sessionMinutes, caseId));
   const changed = () => JSON.stringify(scheduleChanges(form, today)) !== before;
 
   function place() {
@@ -129,6 +130,11 @@
     oncancel(refocus);
   }
 
+  /** 再點一次原本的欄位：與點選別處相同，改過之後不關閉 */
+  export function dismiss() {
+    if (!changed()) cancel(true);
+  }
+
   /** 只填了星期或只填了時間時的說明 */
   function missing(): string {
     if (form.is_flexible_time || Boolean(form.recurr_day_of_week) === Boolean(time)) return '';
@@ -160,7 +166,7 @@
     saving = true;
     settled = true;
     try {
-      await onsave(scheduleChanges(form, today));
+      await onsave(caseId, scheduleChanges(form, today));
       return true;
     } catch (reason) {
       console.error('儲存固定時段失敗:', reason);

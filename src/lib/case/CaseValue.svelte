@@ -102,6 +102,7 @@
   let refused = false;
   let committing: Promise<boolean> | null = null;
   let scheduling = $state(false);
+  let scheduleEditor = $state<ScheduleEditor>();
   let addingFile = $state(false);
   let destroyed = false;
 
@@ -125,7 +126,7 @@
   function close() {
     active = false;
     error = '';
-    if (kind === 'long') editing?.dropDraft();
+    if (kind === 'long') editing?.dropDraft(field);
   }
 
   /** 存入修改的內容。回傳 false 表示存不了，留在修改狀態 */
@@ -152,8 +153,9 @@
     if (error) return fail(error);
     try {
       await editing?.save({ [field]: value || null }, label);
-      if (text !== typed && !destroyed) {
-        // 儲存的期間又打了字：留在修改狀態，之後再存一次
+      if (text !== typed) {
+        // 儲存的期間又打了字：留在修改狀態，之後再存一次；已經離開就立即存
+        if (destroyed) return await write();
         refused = false;
         return false;
       }
@@ -211,7 +213,12 @@
     if (resuming?.field !== field) return;
     untrack(() => {
       if (editing) editing.resuming = null;
-      void start(resuming.value).then(() => root?.scrollIntoView({ block: 'nearest' }));
+      if (active) {
+        // 按「復原」之前又點了這一欄：換回上次的內容，也不當成點選別處而存入
+        clearTimeout(leavingTimer);
+        text = resuming.value;
+        area?.focus();
+      } else void start(resuming.value).then(() => root?.scrollIntoView({ block: 'nearest' }));
       editing?.keepDraft(field, resuming.value);
     });
   });
@@ -229,6 +236,7 @@
 
   // 點選別處時儲存。等這一下點擊結束才收起輸入框，否則版面移動後會點不到原本要點的地方
   let leaving = false;
+  let leavingTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
     if (!active) return;
     leaving = false;
@@ -239,7 +247,7 @@
       if (leaving) {
         // 打到一半的標籤先加進來：這一下點擊若切換分頁，之後就讀不到了
         tagInput?.commit();
-        setTimeout(() => void commit());
+        leavingTimer = setTimeout(() => void commit());
       }
       leaving = false;
     };
@@ -326,8 +334,10 @@
       // 這一欄上次有沒寫完的內容時，從那裡接著改
       if (waiting?.field === field) editing?.resume(field, waiting.value);
       else void start(undefined, caret);
-    } else if (kind === 'schedule') scheduling = !scheduling;
-    else if (kind === 'file' && !filled) void chooseFile();
+    } else if (kind === 'schedule') {
+      if (scheduling) scheduleEditor?.dismiss();
+      else scheduling = true;
+    } else if (kind === 'file' && !filled) void chooseFile();
     else openMenu();
   }
 
@@ -426,7 +436,7 @@
         bind:value={text}
         aria-label={label}
         aria-describedby="{uid}-hint"
-        oninput={() => (changed() ? editing?.keepDraft(field, text) : editing?.dropDraft())}
+        oninput={() => (changed() ? editing?.keepDraft(field, text) : editing?.dropDraft(field))}
       ></textarea>
       <span class="cp-row foot">
         <span class="cp-cap" id="{uid}-hint">{t('case.long.hint')}</span>
@@ -509,10 +519,11 @@
 
 {#if scheduling && trigger && editing}
   <ScheduleEditor
+    bind:this={scheduleEditor}
     {item}
     {flexible}
     anchor={trigger}
-    onsave={async (changes) => {
+    onsave={async (_caseId, changes) => {
       await editing.save(changes, label);
       scheduling = false;
       trigger?.focus();

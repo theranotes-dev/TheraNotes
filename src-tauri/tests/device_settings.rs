@@ -172,6 +172,38 @@ fn a_copy_and_the_original_do_not_prune_the_backups_of_each_other() {
     assert!(!s.device.has_copy(&a).unwrap());
 }
 
+/// 原檔在外接硬碟，沒接的時候第一次開啟複本
+#[test]
+fn a_copy_opened_while_the_original_is_away_is_not_taken_for_a_moved_file() {
+    let s = Setup::new();
+    let a = s.database("外接/a.tndb", 1);
+    let made = PathBuf::from("外接的備份.tndb");
+    s.device
+        .update_backup(&a, |settings| {
+            enable(settings);
+            settings.add_created(made.clone());
+        })
+        .unwrap();
+    let copy = s.database("a.tndb", 1);
+    fs::rename(s.folder().join("外接"), s.folder().join("沒接")).unwrap();
+
+    // 選擇沿用，但不知道原檔的備份是自己的
+    s.device
+        .update_backup(&copy, |settings| {
+            settings.last_backup_time = Some(MORNING.into());
+        })
+        .unwrap();
+    let settings = s.backup(&copy);
+    assert!(settings.enabled);
+    assert!(settings.created.is_empty());
+    assert!(s.device.has_copy(&copy).unwrap());
+
+    // 接回來之後，原檔仍記得自己的設定與備份
+    fs::rename(s.folder().join("沒接"), s.folder().join("外接")).unwrap();
+    assert_eq!(s.backup(&a).created, [made]);
+    assert!(s.device.has_copy(&a).unwrap());
+}
+
 #[test]
 fn a_database_upgraded_from_1_x_is_not_a_copy_of_the_old_file() {
     let s = Setup::new();

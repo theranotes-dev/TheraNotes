@@ -127,7 +127,11 @@
       backupUndecided = settings.enabled_elsewhere ? settings : null;
       backupKnown = true;
     } catch (error) {
+      // 讀不到設定時也不會自動備份，不能沒有任何說明；原因寫在備份設定頁
       console.error('讀取備份狀態失敗:', error);
+      backupFailed = true;
+      backupUndecided = null;
+      backupKnown = true;
     }
   }
 

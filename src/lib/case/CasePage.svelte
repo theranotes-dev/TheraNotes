@@ -245,14 +245,20 @@
       void refreshDetails();
       void loadVisibility();
     };
+    // 離開後按「復原」留下的草稿
+    const onDraftSaved = () => {
+      if (item) void editing.loadUnfinished(item);
+    };
     window.addEventListener('show-record', onShowRecord);
     window.addEventListener('export-records', onExport);
     window.addEventListener('cases-changed', onChanged);
+    window.addEventListener('case-draft-saved', onDraftSaved);
     return () => {
       stopWatching();
       window.removeEventListener('show-record', onShowRecord);
       window.removeEventListener('export-records', onExport);
       window.removeEventListener('cases-changed', onChanged);
+      window.removeEventListener('case-draft-saved', onDraftSaved);
     };
   });
 

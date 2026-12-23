@@ -2808,7 +2808,14 @@ fn backup_before_restore(
     app_handle: &AppHandle,
     current: &Path,
 ) -> std::io::Result<Option<PathBuf>> {
-    let settings = load_backup_settings(app_handle)?;
+    // 讀不到設定時不擋下還原，備份改放在預設的位置
+    let (settings, unread) = match load_backup_settings(app_handle) {
+        Ok(settings) => (settings, false),
+        Err(e) => {
+            eprintln!("讀取備份設定失敗，改放在預設的位置: {}", e);
+            (BackupSettings::default(), true)
+        }
+    };
     let chosen = settings.chosen_folder();
     let now = Local::now().naive_local();
     let create = |chosen: Option<&Path>| {
@@ -2820,7 +2827,7 @@ fn backup_before_restore(
             eprintln!("無法備份到設定的資料夾，改放在預設的位置: {}", e);
             create(None).map(Some)
         }
-        result => result.map(|_| None),
+        result => result.map(|path| unread.then_some(path)),
     }
 }
 

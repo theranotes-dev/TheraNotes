@@ -317,7 +317,8 @@
     const before = await write(changes);
     await load();
     actionFailed = '';
-    slotEditing = null;
+    // 離開時才存入的話，小視窗可能已經換成另一位個案
+    if (slotEditing?.item.id === caseId) slotEditing = null;
     offerUndo(t('case.fieldUpdated', { label: t('caseField.schedule') }), () => write(before));
   }
 
@@ -1283,15 +1284,16 @@
 {/if}
 
 {#if slotEditing}
-  <ScheduleEditor
-    item={slotEditing.item}
-    anchor={slotEditing.anchor}
-    flexible={slotEditing.flexible}
-    onsave={async (changes) => {
-      if (slotEditing) await saveSlot(slotEditing.item.id, changes);
-    }}
-    oncancel={closeSlotEditor}
-  />
+  <!-- 換成另一位個案時重新開啟，不沿用上一位填到一半的內容 -->
+  {#key slotEditing.item.id}
+    <ScheduleEditor
+      item={slotEditing.item}
+      anchor={slotEditing.anchor}
+      flexible={slotEditing.flexible}
+      onsave={saveSlot}
+      oncancel={closeSlotEditor}
+    />
+  {/key}
 {/if}
 
 <RescheduleDialog
