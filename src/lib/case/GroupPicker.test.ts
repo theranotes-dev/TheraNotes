@@ -21,7 +21,7 @@ beforeEach(async () => {
         id: 1,
         name: '週六個案',
         is_collapsed: false,
-        members: [{ id: 7, name: '測試甲', client_id: '115007' }]
+        members: [{ id: 7, name: '測試甲', client_id: '115007', case_status: '晤談中' }]
       },
       { id: 2, name: '督導討論', is_collapsed: false, members: [] }
     ],

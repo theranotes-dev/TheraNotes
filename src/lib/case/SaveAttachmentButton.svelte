@@ -1,11 +1,8 @@
 <!-- 另存檔案（設計系統 tn-expand）：選擇位置後把附件的內容寫成一般檔案。 -->
 <script lang="ts">
-  import { invoke } from '@tauri-apps/api/core';
-  import { save } from '@tauri-apps/plugin-dialog';
-
   import { t } from '#lib/i18n/index.svelte.ts';
-  import { showToast } from '#lib/ui/toast.svelte.ts';
-  import { attachmentErrorText, type Attachment } from './attachments.ts';
+  import type { Attachment } from './attachments.ts';
+  import { saveAttachment } from './saveAttachment.ts';
 
   type Props = { item: Attachment; onfailed: (text: string) => void };
   let { item, onfailed }: Props = $props();
@@ -15,17 +12,9 @@
   async function saveAs() {
     busy = true;
     onfailed('');
-    try {
-      const path = await save({ defaultPath: item.fileName });
-      if (!path) return;
-      await invoke('save_attachment_as', { reference: item.reference, path });
-      showToast(t('files.save.done'));
-    } catch (error) {
-      console.error('另存附件失敗:', error);
-      onfailed(attachmentErrorText(error));
-    } finally {
-      busy = false;
-    }
+    const reason = await saveAttachment(item);
+    if (reason) onfailed(reason);
+    busy = false;
   }
 </script>
 

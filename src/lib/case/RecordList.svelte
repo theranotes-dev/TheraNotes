@@ -1,6 +1,6 @@
 <!--
   紀錄清單（畫布 A1 的時間軸、A6 對照欄的紀錄）：由新到舊，一次展開一筆，其餘只顯示摘要。
-  onedit、ondelete 有給才顯示編輯與刪除（對照欄只能看）。
+  onedit、ondelete、onexport 有給才有對應的按鈕與右鍵選單（對照欄只能看）。
 -->
 <script lang="ts">
   import './case.css';
@@ -10,6 +10,7 @@
   import type { Session } from '#lib/types.ts';
   import { parseHashTags } from '#lib/utils/tagUtils.ts';
   import DeleteButton from '#lib/ui/DeleteButton.svelte';
+  import { contextMenu, type MenuContent, type MenuEntry } from '#lib/ui/menu.svelte.ts';
   import { sessionStamp } from './caseView.ts';
 
   type Props = {
@@ -19,8 +20,10 @@
     compact?: boolean;
     onedit?: (session: Session) => void;
     ondelete?: (session: Session) => void;
+    /** 只匯出這一筆（右鍵選單） */
+    onexport?: (session: Session) => void;
   };
-  let { sessions, initialOpen, compact = false, onedit, ondelete }: Props = $props();
+  let { sessions, initialOpen, compact = false, onedit, ondelete, onexport }: Props = $props();
 
   // svelte-ignore state_referenced_locally
   let openId = $state<number | null>(
@@ -28,6 +31,29 @@
   );
   const uid = $props.id();
   const titleOf = (session: Session) => session.title?.trim() || t('case.records.untitled');
+
+  /** 右鍵選單（畫布 A109）；只能看的清單沒有 */
+  function recordMenu(session: Session): MenuContent | null {
+    if (!onedit) return null;
+    const open = openId === session.id;
+    const items: MenuEntry[] = [
+      { label: t('recordMenu.edit'), run: () => onedit(session) },
+      {
+        label: t(open ? 'recordMenu.collapse' : 'recordMenu.expand'),
+        run: () => (openId = open ? null : session.id)
+      }
+    ];
+    if (onexport)
+      items.push('separator', { label: t('recordMenu.export'), run: () => onexport(session) });
+    if (ondelete) {
+      items.push('separator', {
+        label: t('recordMenu.delete'),
+        danger: true,
+        run: () => ondelete(session)
+      });
+    }
+    return { heading: titleOf(session), items };
+  }
 
   /** 展開指定的紀錄並捲到看得見的位置（從搜尋結果過來時） */
   export async function reveal(id: number) {
@@ -44,7 +70,7 @@
   {@const open = openId === session.id}
   {@const bodyId = `record-${uid}-${session.id}`}
   {@const tags = parseHashTags(session.session_tags ?? '')}
-  <article class="cp-note cp-col" class:open>
+  <article class="cp-note cp-col" class:open oncontextmenu={contextMenu(() => recordMenu(session))}>
     <div class="cp-row head">
       <button
         type="button"

@@ -10,6 +10,7 @@
   import { plural, t } from '#lib/i18n/index.svelte.ts';
   import { formatMonth, formatWeekday, toDate } from '#lib/i18n/format.ts';
   import { openCase, startNewCase } from '#lib/navigation.ts';
+  import { draggableCase, isDraggedFrom } from '#lib/shell/caseDrag.svelte.ts';
   import { openSearch } from '#lib/shell/search.svelte.ts';
   import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
   import {
@@ -37,6 +38,8 @@
     statusCounts,
     type SortBy
   } from './clientList.ts';
+  import { contextMenu } from '#lib/ui/menu.svelte.ts';
+  import { caseMenu } from './caseActions.svelte.ts';
   import { valueText } from './values.ts';
   import './case.css';
 
@@ -338,8 +341,11 @@
       {#each rows as { item, when } (item.id)}
         <a
           class="item"
+          class:dragged={isDraggedFrom({ kind: 'list' }, item.id)}
           href={resolve('/cases/[id=integer]', { id: item.id })}
           aria-current={item.id === activeId ? 'true' : undefined}
+          oncontextmenu={contextMenu(() => caseMenu(item))}
+          {@attach draggableCase(item, { kind: 'list' })}
         >
           <span class="cp-row line">
             <b>{item.name}</b>
@@ -453,6 +459,13 @@
     min-height: 0;
     overflow-y: auto;
     gap: 2px;
+  }
+  /* 清單會捲動，框線畫在外側時左右會被裁掉 */
+  .item:focus-visible {
+    outline-offset: -2px;
+  }
+  .item.dragged {
+    opacity: 0.45;
   }
   .item {
     display: flex;

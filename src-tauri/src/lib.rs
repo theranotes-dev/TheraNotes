@@ -28,6 +28,10 @@ pub mod today;
 pub mod search;
 // 側欄的釘選、自訂群組與最近開啟
 pub mod sidebar;
+// 直接修改個案狀態
+pub mod case_status;
+// 使用者自訂的紀錄範本
+pub mod templates;
 // 宣告 migrations 模組供 lib 使用
 pub mod migrations;
 // .tndb 單一檔案資料庫格式（2.0）

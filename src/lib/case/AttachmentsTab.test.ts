@@ -56,13 +56,15 @@ const sessions = [
 
 let refuse: Record<string, string>;
 const onopen = vi.fn();
+const onexternal = vi.fn();
 const onchanged = vi.fn();
 
 beforeEach(() => {
   refuse = {};
   toasts.length = 0;
   problems.length = 0;
-  for (const mock of [invoke, pick, save, onopen, onchanged, unlisten]) mock.mockReset();
+  for (const mock of [invoke, pick, save, onopen, onexternal, onchanged, unlisten])
+    mock.mockReset();
   invoke.mockImplementation(async (command: string, args: Record<string, unknown>) => {
     const reason = refuse[String(args.path ?? command)];
     if (reason) throw reason;
@@ -78,6 +80,7 @@ async function show(changes: Record<string, unknown> = {}) {
     sessions,
     genogram: 'attachment:6/家庭圖.png',
     onopen,
+    onexternal,
     onchanged,
     ...changes
   });

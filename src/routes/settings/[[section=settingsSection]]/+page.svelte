@@ -10,6 +10,7 @@
   import AppearanceSettings from '#lib/settings/AppearanceSettings.svelte';
   import SidebarSettings from '#lib/settings/SidebarSettings.svelte';
   import FormFieldSettings from '#lib/settings/FormFieldSettings.svelte';
+  import TemplateSettings from '#lib/settings/TemplateSettings.svelte';
   import BackupSettings from '#lib/settings/BackupSettings.svelte';
   import ShortcutSettings from '#lib/settings/ShortcutSettings.svelte';
 
@@ -20,6 +21,7 @@
     appearance: 'settings.section.appearance',
     sidebar: 'settings.section.sidebar',
     form: 'settings.section.form',
+    templates: 'settings.section.templates',
     backup: 'settings.section.backup',
     shortcuts: 'settings.section.shortcuts'
   } satisfies Record<SettingsSection, MessageKey>;
@@ -56,6 +58,8 @@
         <SidebarSettings />
       {:else if section === 'form'}
         <FormFieldSettings />
+      {:else if section === 'templates'}
+        <TemplateSettings />
       {:else if section === 'shortcuts'}
         <ShortcutSettings />
       {:else}

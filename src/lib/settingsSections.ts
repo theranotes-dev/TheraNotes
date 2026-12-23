@@ -4,6 +4,7 @@ export const SETTINGS_SECTIONS = [
   'appearance',
   'sidebar',
   'form',
+  'templates',
   'backup',
   'shortcuts'
 ] as const;

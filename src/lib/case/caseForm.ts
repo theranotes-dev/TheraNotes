@@ -283,15 +283,41 @@ export function toCase(values: CaseFormValues, original: Case, now = new Date())
   } as Case;
 }
 
-/** 草稿與「有沒有改過」的比對都用這個字串 */
+/** 「有沒有改過」的比對用這個字串 */
 export function serialize(values: CaseFormValues): string {
   return JSON.stringify(values);
+}
+
+/** 不必開啟表單就能改的欄位：在個案頁或右鍵選單直接變更狀態 */
+const STATUS_FIELDS = ['case_status', 'case_close_date'];
+
+/**
+ * 狀態在別處改過（opened 變成 latest）時，表單裡沒有動過的就跟著更新，
+ * 儲存表單才不會改回去。使用者在表單裡改過其中一項時，兩項都保留表單的內容。
+ */
+export function followStatus(
+  values: CaseFormValues,
+  opened: Record<string, unknown>,
+  latest: CaseFormValues
+): CaseFormValues {
+  if (STATUS_FIELDS.some((field) => values.text[field] !== opened[field])) return values;
+  const text = { ...values.text };
+  for (const field of STATUS_FIELDS) text[field] = latest.text[field];
+  return { ...values, text };
+}
+
+/** 草稿的內容。連同開啟表單時的狀態一起存，帶回時才知道使用者有沒有在表單裡改過 */
+export function serializeDraft(values: CaseFormValues, opened: CaseFormValues): string {
+  const status = Object.fromEntries(STATUS_FIELDS.map((field) => [field, opened.text[field]]));
+  return JSON.stringify({ ...values, opened: status });
 }
 
 /** 讀回草稿；格式不對時回傳 null */
 export function parseDraft(saved: string, base: CaseFormValues): CaseFormValues | null {
   try {
-    const data = JSON.parse(saved) as Partial<CaseFormValues>;
+    const data = JSON.parse(saved) as Partial<CaseFormValues> & {
+      opened?: Record<string, unknown>;
+    };
     if (!data || typeof data !== 'object' || typeof data.text !== 'object' || !data.text) {
       return null;
     }
@@ -303,7 +329,7 @@ export function parseDraft(saved: string, base: CaseFormValues): CaseFormValues 
       if (FILE_SLOTS.includes(field) && value !== '') continue;
       text[field] = value;
     }
-    return {
+    const values: CaseFormValues = {
       client_id: typeof data.client_id === 'string' ? data.client_id : base.client_id,
       name: typeof data.name === 'string' ? data.name : base.name,
       recurr_day_of_week:
@@ -325,6 +351,8 @@ export function parseDraft(saved: string, base: CaseFormValues): CaseFormValues 
       is_recorded: Boolean(data.is_recorded),
       text
     };
+    // 較早的草稿沒有記下開啟時的狀態
+    return data.opened ? followStatus(values, data.opened, base) : values;
   } catch {
     return null;
   }

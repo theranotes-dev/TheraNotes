@@ -53,6 +53,8 @@ pub struct SidebarCase {
     pub id: i64,
     pub name: String,
     pub client_id: String,
+    /// 目前的狀態，右鍵選單的「變更狀態」用來標示
+    pub case_status: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -75,12 +77,13 @@ fn case_from_row(row: &rusqlite::Row) -> rusqlite::Result<SidebarCase> {
         id: row.get(0)?,
         name: row.get(1)?,
         client_id: row.get(2)?,
+        case_status: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
     })
 }
 
 fn find_case(conn: &Connection, case_id: i64) -> rusqlite::Result<Option<SidebarCase>> {
     conn.query_row(
-        "SELECT id, name, client_id FROM cases WHERE id = ?1",
+        "SELECT id, name, client_id, case_status FROM cases WHERE id = ?1",
         params![case_id],
         case_from_row,
     )
@@ -91,7 +94,7 @@ fn find_case(conn: &Connection, case_id: i64) -> rusqlite::Result<Option<Sidebar
 pub fn load(conn: &Connection) -> Result<SidebarData> {
     let pinned = conn
         .prepare(
-            "SELECT id, name, client_id FROM cases
+            "SELECT id, name, client_id, case_status FROM cases
              WHERE pin_order IS NOT NULL ORDER BY pin_order, id",
         )?
         .query_map([], case_from_row)?
@@ -110,7 +113,7 @@ pub fn load(conn: &Connection) -> Result<SidebarData> {
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
     let mut members = conn.prepare(
-        "SELECT c.id, c.name, c.client_id FROM case_group_members m
+        "SELECT c.id, c.name, c.client_id, c.case_status FROM case_group_members m
          JOIN cases c ON c.id = m.case_id
          WHERE m.group_id = ?1 ORDER BY m.sort_order, m.id",
     )?;
@@ -122,7 +125,7 @@ pub fn load(conn: &Connection) -> Result<SidebarData> {
 
     let recent = conn
         .prepare(
-            "SELECT id, name, client_id FROM cases
+            "SELECT id, name, client_id, case_status FROM cases
              WHERE last_opened_at IS NOT NULL
              ORDER BY last_opened_at DESC, id DESC LIMIT ?1",
         )?
@@ -361,6 +364,73 @@ pub fn restore_spot(conn: &mut Connection, case_id: i64, spot: &CaseSpot) -> Res
     }
     tx.commit()?;
     Ok(())
+}
+
+/// 一個區塊（釘選或某個群組）裡的個案，依顯示順序
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockCases {
+    /// `None` 是釘選，否則是群組的編號
+    pub group_id: Option<i64>,
+    pub case_ids: Vec<i64>,
+}
+
+fn cases_in(conn: &Connection, group_id: Option<i64>) -> rusqlite::Result<Vec<i64>> {
+    match group_id {
+        None => conn
+            .prepare("SELECT id FROM cases WHERE pin_order IS NOT NULL ORDER BY pin_order, id")?
+            .query_map([], |row| row.get(0))?
+            .collect(),
+        Some(id) => conn
+            .prepare(
+                "SELECT case_id FROM case_group_members WHERE group_id = ?1 ORDER BY sort_order, id",
+            )?
+            .query_map(params![id], |row| row.get(0))?
+            .collect(),
+    }
+}
+
+/// 側欄拖曳：把列出的區塊整個換成新的內容與順序，沒列到的區塊不變。全部寫入成功才算數。
+///
+/// 回傳這些區塊原本的內容，原樣送回即可復原。已刪除的群組或個案會略過。
+pub fn arrange_blocks(conn: &Connection, blocks: &[BlockCases]) -> Result<Vec<BlockCases>> {
+    let tx = conn.unchecked_transaction()?;
+    let mut previous = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        previous.push(BlockCases {
+            group_id: block.group_id,
+            case_ids: cases_in(&tx, block.group_id)?,
+        });
+        match block.group_id {
+            None => {
+                tx.execute(
+                    "UPDATE cases SET pin_order = NULL WHERE pin_order IS NOT NULL",
+                    [],
+                )?;
+                for (index, case_id) in block.case_ids.iter().enumerate() {
+                    tx.execute(
+                        "UPDATE cases SET pin_order = ?2 WHERE id = ?1",
+                        params![case_id, index as i64 + 1],
+                    )?;
+                }
+            }
+            Some(group_id) => {
+                tx.execute(
+                    "DELETE FROM case_group_members WHERE group_id = ?1",
+                    params![group_id],
+                )?;
+                for (index, case_id) in block.case_ids.iter().enumerate() {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO case_group_members (group_id, case_id, sort_order)
+                         SELECT g.id, c.id, ?3 FROM case_groups g, cases c
+                         WHERE g.id = ?1 AND c.id = ?2",
+                        params![group_id, case_id, index as i64 + 1],
+                    )?;
+                }
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(previous)
 }
 
 /// 記下剛開啟的個案，排到最近開啟的最前面。

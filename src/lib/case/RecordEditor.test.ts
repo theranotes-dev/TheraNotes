@@ -10,12 +10,15 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({ open: (...args: unknown[]) => pick
 
 import { startRecord } from '#lib/navigation.ts';
 import type { Case, Session } from '#lib/types.ts';
-import { toasts } from '#lib/ui/toast.svelte.ts';
+import MenuHost from '#lib/ui/MenuHost.svelte';
+import { runToastAction, toasts } from '#lib/ui/toast.svelte.ts';
+import type { RecordTemplates, TemplateText } from './recordTemplates.ts';
 import RecordEditor from './RecordEditor.svelte';
 
 let item: Case;
 let sessions: Session[];
 let drafts: Map<string, string>;
+let templates: RecordTemplates;
 
 const draftKey = (args: Record<string, unknown>) =>
   `${args.kind}|${args.caseId ?? ''}|${args.sessionId ?? ''}`;
@@ -59,6 +62,7 @@ beforeEach(() => {
     }
   ];
   drafts = new Map();
+  templates = { templates: [], default_id: null };
   toasts.length = 0;
   invoke.mockReset();
   goto.mockReset();
@@ -75,6 +79,10 @@ beforeEach(() => {
       case 'save_draft':
         drafts.set(draftKey(args), String(args.content));
         return null;
+      case 'list_record_templates':
+        return templates;
+      case 'add_record_template':
+        return { id: 9, ...(args.template as TemplateText) };
       case 'list_record_tags':
         return ['#家庭 #睡眠', '#睡眠', '#作息'];
       case 'list_cases':
@@ -395,5 +403,112 @@ describe('撰寫紀錄', () => {
   it('找不到要修改的紀錄時說明', async () => {
     render(RecordEditor, { caseId: 1, sessionId: 99 });
     expect((await screen.findAllByText('無法讀取紀錄')).length).toBeGreaterThan(0);
+  });
+});
+
+describe('紀錄範本', () => {
+  const area = (label: string) => screen.getByLabelText<HTMLTextAreaElement>(label);
+  const draftSaves = () => invoke.mock.calls.filter(([command]) => command === 'save_draft');
+
+  beforeEach(() => {
+    templates = {
+      templates: [
+        { id: 1, name: '一般晤談', notes: '晤談內容：', psychologist_notes: '督導意見：' },
+        { id: 2, name: '初談', notes: '主訴：', psychologist_notes: '' }
+      ],
+      default_id: 1
+    };
+  });
+
+  async function openMenu() {
+    await fireEvent.click(screen.getByRole('button', { name: '範本' }));
+    return within(await screen.findByRole('menu'));
+  }
+
+  it('新增紀錄時帶入預設的範本；沒有修改就不算草稿', async () => {
+    await renderEditor();
+    expect(area('諮商紀錄').value).toBe('晤談內容：');
+    expect(area('心理師札記').value).toBe('督導意見：');
+    await fireEvent.click(screen.getByRole('button', { name: '暫存為草稿' }));
+    await waitFor(() => expect(goto).toHaveBeenCalled());
+    expect(draftSaves()).toEqual([]);
+  });
+
+  it('修改既有紀錄與接續草稿時不帶入範本', async () => {
+    drafts.set('new_session|1|', JSON.stringify({ notes: '寫到一半', psychologistNotes: '' }));
+    const { unmount } = render(RecordEditor, { caseId: 1 });
+    await screen.findByLabelText('標題');
+    expect(area('諮商紀錄').value).toBe('寫到一半');
+    expect(area('心理師札記').value).toBe('');
+    unmount();
+
+    await renderEditor(4);
+    expect(area('諮商紀錄').value).toBe('睡眠較前兩週穩定。');
+  });
+
+  it('套用範本接在現有文字之後，並可復原', async () => {
+    render(MenuHost);
+    await renderEditor(4);
+    await fireEvent.click((await openMenu()).getByRole('menuitem', { name: '一般晤談' }));
+    expect(area('諮商紀錄').value).toBe('睡眠較前兩週穩定。\n\n晤談內容：');
+    expect(area('心理師札記').value).toBe('下次可溫和探問。\n\n督導意見：');
+    expect(toasts[0].message).toBe('已套用範本「一般晤談」');
+
+    await runToastAction(toasts[0]);
+    await waitFor(() => expect(area('諮商紀錄').value).toBe('睡眠較前兩週穩定。'));
+    expect(area('心理師札記').value).toBe('下次可溫和探問。');
+  });
+
+  it('套用後繼續輸入就收起「復原」，不會蓋掉剛打的字', async () => {
+    render(MenuHost);
+    await renderEditor(4);
+    await fireEvent.click((await openMenu()).getByRole('menuitem', { name: '初談' }));
+    expect(toasts).toHaveLength(1);
+    await fireEvent.input(area('諮商紀錄'), { target: { value: '主訴：睡眠' } });
+    expect(toasts).toHaveLength(0);
+  });
+
+  it('把內容存為範本：含有個案姓名時提醒，仍可儲存', async () => {
+    render(MenuHost);
+    await renderEditor(4);
+    await fireEvent.input(area('諮商紀錄'), { target: { value: '測試甲談到作業。' } });
+    await fireEvent.click(
+      (await openMenu()).getByRole('menuitem', { name: '將目前內容存為範本…' })
+    );
+    const dialog = within(await screen.findByRole('dialog', { name: '存為範本' }));
+    const notes = dialog.getByLabelText<HTMLTextAreaElement>('諮商紀錄');
+    expect(notes.value).toBe('測試甲談到作業。');
+    expect(notes).toHaveAccessibleDescription('內容含有此個案的姓名或個案代號。');
+
+    await fireEvent.input(notes, { target: { value: '作業：' } });
+    expect(dialog.queryByText('內容含有此個案的姓名或個案代號。')).not.toBeInTheDocument();
+    await fireEvent.input(dialog.getByLabelText('名稱'), { target: { value: '作業追蹤' } });
+    await fireEvent.click(dialog.getByRole('button', { name: '儲存範本' }));
+    await waitFor(() => expect(toasts.at(-1)?.message).toBe('已儲存範本「作業追蹤」'));
+    expect(invoke).toHaveBeenCalledWith('add_record_template', {
+      template: { name: '作業追蹤', notes: '作業：', psychologist_notes: '下次可溫和探問。' }
+    });
+    // 正在撰寫的內容不受影響
+    expect(area('諮商紀錄').value).toBe('測試甲談到作業。');
+    expect((await openMenu()).getByRole('menuitem', { name: '作業追蹤' })).toBeInTheDocument();
+  });
+
+  it('沒有內容時不能存為範本；讀不到範本仍可撰寫', async () => {
+    invoke.mockImplementation(
+      (
+        (original) =>
+        async (command: string, args = {}) => {
+          if (command === 'list_record_templates') throw 'disk I/O error';
+          return original?.(command, args);
+        }
+      )(invoke.getMockImplementation())
+    );
+    render(MenuHost);
+    await renderEditor();
+    expect(area('諮商紀錄').value).toBe('');
+    const menu = await openMenu();
+    expect(menu.getByRole('menuitem', { name: '將目前內容存為範本…' })).toBeDisabled();
+    await fireEvent.click(menu.getByRole('menuitem', { name: '管理範本' }));
+    expect(goto).toHaveBeenCalled();
   });
 });

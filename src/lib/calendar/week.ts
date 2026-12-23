@@ -5,6 +5,7 @@
 // 一位個案一週一筆調整，cancelled 是請假，scheduled 是改期或不固定時段的排定。
 
 import type { Appointment, Case } from '#lib/types.ts';
+import { occurrencesOn } from './repeat.ts';
 import {
   addDays,
   DEFAULT_DURATION,
@@ -27,10 +28,16 @@ export const HOUR_HEIGHT = 58;
 /** 一場晤談可以設定的長度（分鐘），與設定裡的預設長度相同 */
 export const DURATION_MIN = 10;
 export const DURATION_MAX = 240;
-/** 拖曳排定時間時對齊的間隔（分鐘） */
-export const SNAP_MINUTES = 15;
 
 export type RepeatRule = 'none' | 'weekly' | 'monthly';
+
+/** 重複的行程中單獨調整過的一次：原本是 original_date 那天，改到 event_date */
+export type EventException = {
+  original_date: string;
+  event_date: string;
+  start_time: string;
+  end_time: string;
+};
 
 /** 其他行程（events 資料表） */
 export type CalendarEvent = {
@@ -42,6 +49,7 @@ export type CalendarEvent = {
   repeat_rule: RepeatRule;
   repeat_until: string | null;
   notes: string | null;
+  exceptions: EventException[];
 };
 
 /** 送給 replace_week_appointments 的一筆調整 */
@@ -84,6 +92,10 @@ export type EventBlock = {
   type: 'event';
   key: string;
   event: CalendarEvent;
+  /** 依重複規則原本的日期；沒有單獨調整過時與 date 相同 */
+  original: string;
+  /** 這一次單獨調整過 */
+  adjusted: boolean;
   date: string;
   time: string;
   duration: number;
@@ -141,7 +153,8 @@ export function dateOfWeekday(dates: string[], weekday: number): string {
   return dates.find((date) => weekdayOf(date) === weekday) ?? dates[0];
 }
 
-function timeText(minutes: number): string {
+/** 從午夜起算的分鐘數寫成 HH:MM */
+export function timeText(minutes: number): string {
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
@@ -159,25 +172,10 @@ export function isoWeek(date: Date): { year: number; week: number } {
   return { year: thursday.getFullYear(), week };
 }
 
-/** 某個行程在這一週落在哪幾天 */
-export function eventDates(event: CalendarEvent, dates: string[]): string[] {
-  const start = parseYmd(event.event_date);
-  if (!start) return [];
-  return dates.filter((date) => {
-    if (date < event.event_date) return false;
-    if (event.repeat_rule === 'none') return date === event.event_date;
-    if (event.repeat_until && date > event.repeat_until) return false;
-    const day = parseYmd(date);
-    if (!day) return false;
-    if (event.repeat_rule === 'weekly') return day.getDay() === start.getDay();
-    // 每月：同一個日期；該月沒有這一天（例如 31 日）就略過
-    return day.getDate() === start.getDate();
-  });
-}
-
-function eventDuration(event: CalendarEvent): number {
-  const start = minutesOfDay(event.start_time);
-  const end = minutesOfDay(event.end_time);
+/** 從開始到結束有幾分鐘；時間不對時當作一小時 */
+export function minutesBetween(startTime: string, endTime: string): number {
+  const start = minutesOfDay(startTime);
+  const end = minutesOfDay(endTime);
   return start !== null && end !== null && end > start ? end - start : 60;
 }
 
@@ -320,15 +318,17 @@ export function buildWeek(input: {
   if (upcoming[0] && dates.includes(today)) upcoming[0].next = true;
 
   for (const event of events) {
-    for (const date of eventDates(event, dates)) {
-      if (minutesOfDay(event.start_time) === null) continue;
+    for (const { original, date, start, end, adjusted: changed } of occurrencesOn(event, dates)) {
+      if (minutesOfDay(start) === null) continue;
       blocks.push({
         type: 'event',
-        key: `event-${event.id}-${date}`,
+        key: `event-${event.id}-${original}`,
         event,
+        original,
+        adjusted: changed,
         date,
-        time: normalizeTime(event.start_time),
-        duration: eventDuration(event)
+        time: normalizeTime(start),
+        duration: minutesBetween(start, end)
       });
     }
   }
@@ -381,18 +381,23 @@ export function buildWeek(input: {
   };
 }
 
-/** 行程在格線上的位置（px） */
-export function blockBox(block: Block, startHour: number): { top: number; height: number } {
-  const top = ((startOf(block) - startHour * 60) * HOUR_HEIGHT) / 60;
-  const height = Math.max(24, Math.round((block.duration * HOUR_HEIGHT) / 60));
-  return { top: Math.round(top), height };
-}
+/** 相鄰的兩個色塊之間留的空隙（px） */
+export const BLOCK_GAP = 3;
+/** 色塊至少這麼高，再短的行程也點得到（px） */
+const BLOCK_MIN_HEIGHT = 21;
 
-/** 格線上的位置（px）換成時間，對齊 SNAP_MINUTES */
-export function timeAt(offset: number, startHour: number): string {
-  const raw = startHour * 60 + (offset * 60) / HOUR_HEIGHT;
-  const snapped = Math.round(raw / SNAP_MINUTES) * SNAP_MINUTES;
-  return timeText(Math.max(0, Math.min(24 * 60 - SNAP_MINUTES, snapped)));
+/** 行程在格線上的位置（px） */
+export function blockBox(
+  block: { time: string; duration: number },
+  startHour: number
+): { top: number; height: number } {
+  const start = minutesOfDay(block.time) ?? 0;
+  const top = ((start - startHour * 60) * HOUR_HEIGHT) / 60;
+  const height = Math.max(
+    BLOCK_MIN_HEIGHT,
+    Math.round((block.duration * HOUR_HEIGHT) / 60) - BLOCK_GAP
+  );
+  return { top: Math.round(top), height };
 }
 
 /**

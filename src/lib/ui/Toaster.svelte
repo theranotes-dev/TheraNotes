@@ -9,7 +9,7 @@
     runToastAction
   } from './toast.svelte.ts';
 
-  /** raised：右下角有贊助提示的按鈕時，訊息往上移，兩者不重疊 */
+  /** raised：右下角有贊助提示的按鈕，或個案表單的「儲存」時，訊息往上移，兩者不重疊 */
   let { raised = false }: { raised?: boolean } = $props();
 
   let region = $state<HTMLElement>();

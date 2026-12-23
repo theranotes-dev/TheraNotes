@@ -30,12 +30,14 @@
     controlOf,
     emptyForm,
     FILE_SLOTS,
+    followStatus,
     fromCase,
     genderOptions,
     nextSlotDates,
     nextTurn,
     parseDraft,
     serialize,
+    serializeDraft,
     slotConflicts,
     suggestClientId,
     toAddArgs,
@@ -56,7 +58,8 @@
   let pending = $state<Record<string, NewFile | null>>(
     Object.fromEntries(FILE_SLOTS.map((slot) => [slot, null]))
   );
-  let initial = '';
+  /** 開啟表單時的內容，用來比對有沒有改過 */
+  let initial = $state('');
   let draft: Draft | null = null;
   let ready = $state(false);
   let failed = $state('');
@@ -196,12 +199,35 @@
     }
   }
 
+  /** 從側欄或個案清單直接改了這位個案的狀態：沒有在表單裡動過的話，跟著更新 */
+  async function onCasesChanged() {
+    if (!ready || !original || left) return;
+    try {
+      const details = await invoke<Case>('get_case_details', { id: original.id });
+      if (left) return;
+      const opened = JSON.parse(initial) as CaseFormValues;
+      const latest = fromCase(details);
+      const { case_status, case_close_date } = details;
+      original = { ...original, case_status, case_close_date };
+      initial = serialize(followStatus(opened, opened.text, latest));
+      form = followStatus(form, opened.text, latest);
+      if (restoredOver) restoredOver = followStatus(restoredOver, opened.text, latest);
+    } catch (error) {
+      console.error('重新讀取個案狀態失敗:', error);
+    }
+  }
+
   onMount(() => {
     void load();
     // Ctrl S
     const onSave = () => void save();
+    const onChanged = () => void onCasesChanged();
     window.addEventListener('app-save-trigger', onSave);
-    return () => window.removeEventListener('app-save-trigger', onSave);
+    window.addEventListener('cases-changed', onChanged);
+    return () => {
+      window.removeEventListener('app-save-trigger', onSave);
+      window.removeEventListener('cases-changed', onChanged);
+    };
   });
 
   // 離開時把還沒寫入的草稿寫進資料庫（已儲存或已取消的不再寫）
@@ -218,7 +244,7 @@
     const content = serialize(form);
     if (!ready || !draft || left) return;
     if (content !== initial) {
-      draft.save(content);
+      draft.save(serializeDraft(form, JSON.parse(initial) as CaseFormValues));
       unsavedDraft = true;
     } else if (unsavedDraft) {
       unsavedDraft = false;

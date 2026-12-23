@@ -3,6 +3,8 @@
   import './case.css';
   import { t } from '#lib/i18n/index.svelte.ts';
   import type { Case } from '#lib/types.ts';
+  import ColumnResizer from '#lib/ui/ColumnResizer.svelte';
+  import { columnCss } from '#lib/ui/columnWidths.svelte.ts';
   import {
     fieldLabel,
     fieldText,
@@ -50,7 +52,12 @@
 {#if bare}
   <div class="cp-col bare">{@render body()}</div>
 {:else}
-  <aside class="cp-pane cp-col summary" aria-label={t('case.summary.title')}>
+  <aside
+    class="cp-pane cp-col summary"
+    aria-label={t('case.summary.title')}
+    style:--column-width={columnCss('summary')}
+  >
+    <ColumnResizer column="summary" label={t('columns.summary')} gap={24} />
     <h2 class="cp-lbl">{t('case.summary.title')}</h2>
     {@render body()}
   </aside>
@@ -58,10 +65,18 @@
 
 <style>
   .summary {
-    width: 280px;
+    position: relative;
+    width: var(--column-width);
     flex: none;
+    box-sizing: border-box;
     padding: 16px 18px;
     gap: 14px;
+  }
+  /* 摘要排在紀錄下方時沒有左右可調（.records 的寬度放不下兩欄） */
+  @container records (max-width: 763px) {
+    .summary :global(.resizer) {
+      display: none;
+    }
   }
   .bare {
     gap: 14px;

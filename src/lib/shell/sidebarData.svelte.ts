@@ -5,9 +5,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { errorText } from '#lib/errors.ts';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 import { showProblem } from '#lib/ui/toast.svelte.ts';
+import type { BlockCases } from './caseDrop.ts';
 import { arrangeBlocks, groupIdsIn, withGroupOrder } from './sidebarLayout.ts';
 
-export type SidebarCase = { id: number; name: string; client_id: string };
+export type SidebarCase = { id: number; name: string; client_id: string; case_status: string };
 export type SidebarGroup = {
   id: number;
   name: string;
@@ -198,6 +199,21 @@ export async function setCaseGroups(
   await invoke('set_case_groups', { caseId, groupIds });
   await loadSidebar();
   return undoWith(caseId, spot);
+}
+
+/** 存入拖曳個案後的區塊內容，回傳復原的動作 */
+export async function arrangeSidebar(blocks: BlockCases[]): Promise<UndoSidebarChange> {
+  const before = await invoke<BlockCases[]>('arrange_sidebar_blocks', { blocks });
+  await loadSidebar();
+  return async () => {
+    try {
+      await invoke('arrange_sidebar_blocks', { blocks: before });
+      await loadSidebar();
+    } catch (error) {
+      console.error('復原側欄的變更失敗:', error);
+      showProblem(t('common.undoFailed'), t('sidebar.undoFailed.next'));
+    }
+  };
 }
 
 /** 記下剛開啟的個案。失敗不影響使用，只留在主控台 */

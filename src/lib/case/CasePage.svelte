@@ -18,10 +18,11 @@
     goToCases,
     newRecord,
     notifyCasesChanged,
+    takeExportRequest,
     takeShownRecord
   } from '#lib/navigation.ts';
   import { loadSchedulePreferences } from '#lib/preferences.svelte.ts';
-  import { recordRecent, setPinned, sidebar } from '#lib/shell/sidebarData.svelte.ts';
+  import { recordRecent, sidebar } from '#lib/shell/sidebarData.svelte.ts';
   import {
     lookaheadEnd,
     nextOccurrenceFor,
@@ -34,20 +35,19 @@
   import Button from '#lib/ui/Button.svelte';
   import DeleteButton from '#lib/ui/DeleteButton.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
-  import { menuKeys } from '#lib/ui/menuKeys.ts';
   import Loader from '#lib/ui/Loader.svelte';
-  import { dismissProblem, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
+  import { isMenuOpen, toggleMenu, type MenuContent } from '#lib/ui/menu.svelte.ts';
+  import { showToast } from '#lib/ui/toast.svelte.ts';
   import { deleteErrorText, findByReference, type Attachment } from './attachments.ts';
   import AttachmentsTab from './AttachmentsTab.svelte';
   import AttachmentViewer from './AttachmentViewer.svelte';
+  import { copyClientId, pickGroups, statusEntries, togglePinned } from './caseActions.svelte.ts';
   import CaseSummary from './CaseSummary.svelte';
-  import GroupPicker from './GroupPicker.svelte';
   import {
     BASIC_PANELS,
     CASE_TABS,
     CLINICAL_MAIN,
     CLINICAL_SIDE,
-    fieldLabel,
     hasValue,
     isVisible,
     newestFirst,
@@ -70,30 +70,19 @@
   let attachments = $state.raw<Attachment[]>([]);
   // 正在開啟的附件，與開啟失敗的原因
   let viewing = $state.raw<Attachment | null>(null);
+  let viewer = $state<AttachmentViewer>();
   let fileFailed = $state('');
   let visibility = $state<Record<string, boolean> | null>(null);
   let next = $state<Occurrence | null>(null);
   let failed = $state('');
   let tab = $state<CaseTab>('records');
-  let menuOpen = $state(false);
-  let pickingGroups = $state(false);
+  let statusButton = $state<HTMLButtonElement>();
+  let moreButton = $state<HTMLButtonElement>();
   let pinned = $derived(sidebar.pinned.some((own) => own.id === caseId));
 
-  async function togglePinned() {
-    menuOpen = false;
-    const next = !pinned;
-    try {
-      dismissProblem('case.pinFailed');
-      const undo = await setPinned(caseId, next);
-      showToast(t(next ? 'case.pinned' : 'case.unpinned'), {
-        action: { label: t('common.undo'), run: undo }
-      });
-    } catch (error) {
-      console.error('變更釘選失敗:', error);
-      showProblem(t('case.pinFailed'), t('common.tryAgainLater'), 'case.pinFailed');
-    }
-  }
   let exporting = $state(false);
+  /** 匯出視窗一開始只選這幾筆（由單筆紀錄的右鍵選單開啟）；null 是預設的選擇 */
+  let exportIds = $state.raw<number[] | null>(null);
   /** 打不開資料夾的檔案位置 */
   let folderFailed = $state('');
   /** 在刪除個案的視窗裡匯出的結果，留在那個視窗顯示 */
@@ -154,12 +143,31 @@
       attachments = files;
       failed = '';
       void revealRecord();
+      if (takeExportRequest(caseId)) startExport();
       void loadNext(details);
       void recordRecent(caseId);
     } catch (error) {
       console.error('讀取個案資料失敗:', error);
       failed = errorText(error);
     }
+  }
+
+  /** 在別處（右鍵選單、復原）變更了這位個案的資料時，更新顯示的內容 */
+  async function refreshDetails() {
+    if (!item) return;
+    try {
+      const details = await invoke<Case>('get_case_details', { id: caseId });
+      item = details;
+      void loadNext(details);
+    } catch (error) {
+      // 個案剛被刪除時讀不到，接著就會離開這一頁
+      console.error('更新個案資料失敗:', error);
+    }
+  }
+
+  function startExport(ids: number[] | null = null) {
+    exportIds = ids;
+    exporting = true;
   }
 
   let recordList = $state<RecordList>();
@@ -197,14 +205,19 @@
     const stopWatching = uploadsOf(caseId).watch(reloadFiles);
     const onShowRecord = () => void revealRecord();
     const onExport = () => {
-      if (item) exporting = true;
+      if (!item) return;
+      takeExportRequest(caseId);
+      startExport();
     };
+    const onChanged = () => void refreshDetails();
     window.addEventListener('show-record', onShowRecord);
     window.addEventListener('export-records', onExport);
+    window.addEventListener('cases-changed', onChanged);
     return () => {
       stopWatching();
       window.removeEventListener('show-record', onShowRecord);
       window.removeEventListener('export-records', onExport);
+      window.removeEventListener('cases-changed', onChanged);
     };
   });
 
@@ -356,17 +369,23 @@
     }
   }
 
-  function closeMenuOnOutside(event: MouseEvent) {
-    if (menuOpen && !(event.target as HTMLElement).closest('.more')) menuOpen = false;
+  function statusMenu(current: Case): MenuContent {
+    return { heading: t('caseMenu.status'), width: 180, items: statusEntries(current) };
+  }
+
+  function moreMenu(current: Case): MenuContent {
+    return {
+      heading: current.name,
+      items: [
+        { label: t(pinned ? 'case.more.unpin' : 'case.more.pin'), run: () => togglePinned(caseId) },
+        { label: t('case.more.groups'), run: () => pickGroups(current) },
+        { label: t('caseMenu.copyId'), run: () => copyClientId(current.client_id) },
+        'separator',
+        { label: t('case.more.delete'), danger: true, run: askDeleteCase }
+      ]
+    };
   }
 </script>
-
-<svelte:window
-  onclick={closeMenuOnOutside}
-  onkeydown={(event) => {
-    if (event.key === 'Escape') menuOpen = false;
-  }}
-/>
 
 <main class="cp-col page">
   {#if failed}
@@ -403,9 +422,23 @@
           <h1 class="cp-t2">{item.name}</h1>
           <span class="cp-mono">{item.client_id}</span>
           {#if showStatus}
-            <span class="tn-tag" class:tn-tag-success={item.case_status === '晤談中'}>
+            <button
+              type="button"
+              class="tn-tag status"
+              class:tn-tag-success={item.case_status === '晤談中'}
+              bind:this={statusButton}
+              aria-haspopup="menu"
+              aria-expanded={isMenuOpen(statusButton) ? 'true' : 'false'}
+              aria-label={t('case.status.change', {
+                status: valueText('case_status', item.case_status)
+              })}
+              onclick={(event) => item && toggleMenu(event.currentTarget, statusMenu(item))}
+            >
               {valueText('case_status', item.case_status)}
-            </span>
+              <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
           {/if}
           {#if risk && isVisible('risk_level', visibility)}
             <span
@@ -445,7 +478,7 @@
         class="tn-expand"
         aria-label={t('case.export')}
         title={t('case.export')}
-        onclick={() => (exporting = true)}
+        onclick={() => startExport()}
       >
         <svg
           viewBox="0 0 24 24"
@@ -460,55 +493,20 @@
         </svg>
         <span class="tn-expand-label">{t('case.export')}</span>
       </button>
-      <div class="more">
-        <button
-          type="button"
-          class="cp-ibtn"
-          aria-label={t('case.more')}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen ? 'true' : 'false'}
-          onclick={() => (menuOpen = !menuOpen)}
-        >
-          <svg class="cp-i dots" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M5 12h.01M12 12h.01M19 12h.01" />
-          </svg>
-        </button>
-        {#if menuOpen}
-          <div
-            class="menu"
-            role="menu"
-            aria-label={t('case.more')}
-            {@attach menuKeys({ close: () => (menuOpen = false) })}
-          >
-            <button type="button" role="menuitem" tabindex="-1" onclick={() => void togglePinned()}>
-              {pinned ? t('case.more.unpin') : t('case.more.pin')}
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              tabindex="-1"
-              onclick={() => {
-                menuOpen = false;
-                pickingGroups = true;
-              }}
-            >
-              {t('case.more.groups')}
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              tabindex="-1"
-              class="danger"
-              onclick={() => {
-                menuOpen = false;
-                askDeleteCase();
-              }}
-            >
-              {t('case.more.delete')}
-            </button>
-          </div>
-        {/if}
-      </div>
+      <button
+        type="button"
+        class="cp-ibtn"
+        bind:this={moreButton}
+        aria-label={t('case.more')}
+        aria-haspopup="menu"
+        aria-expanded={isMenuOpen(moreButton) ? 'true' : 'false'}
+        onclick={(event) =>
+          item && toggleMenu(event.currentTarget, moreMenu(item), { align: 'end' })}
+      >
+        <svg class="cp-i dots" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 12h.01M12 12h.01M19 12h.01" />
+        </svg>
+      </button>
     </div>
 
     <div class="tn-tabs" role="tablist">
@@ -588,6 +586,7 @@
                 sessions={ordered}
                 onedit={(session) => void editRecord(caseId, session.id)}
                 ondelete={askDeleteRecord}
+                onexport={(session) => startExport([session.id])}
               />
             {/if}
           </div>
@@ -653,6 +652,10 @@
             fileFailed = '';
             viewing = file;
           }}
+          onexternal={(file) => {
+            fileFailed = '';
+            viewer?.openExternal(file);
+          }}
           onchanged={reloadFiles}
         />
       {/if}
@@ -671,7 +674,7 @@
     busy={deleteBusy}
     failed={deleteFailed}
     exported={exportedBeforeDelete}
-    onexport={() => (exporting = true)}
+    onexport={() => startExport()}
     onconfirm={() => void deleteCase()}
   />
 
@@ -700,19 +703,19 @@
   </Dialog>
 
   <AttachmentViewer
+    bind:this={viewer}
     bind:item={viewing}
     caseName={item.name}
     {sessions}
     onfailed={(text) => (fileFailed = text)}
   />
 
-  <GroupPicker bind:open={pickingGroups} {caseId} name={item.name} />
-
   {#if exporting}
     <ExportDialog
       {item}
       {sessions}
       beforeDelete={deletingCase}
+      initialIds={deletingCase ? null : exportIds}
       onexported={exported}
       onclose={() => (exporting = false)}
     />
@@ -752,44 +755,25 @@
     color: var(--brand-strong);
     text-decoration: underline;
   }
-  .more {
-    position: relative;
+  .status {
+    border: 0;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .status:hover {
+    box-shadow: 0 0 0 1px currentColor;
+  }
+  .status:focus-visible,
+  .status[aria-expanded='true'] {
+    box-shadow: 0 0 0 2px var(--brand);
+    outline: none;
+  }
+  .status .cp-i {
+    width: 14px;
+    height: 14px;
   }
   .dots {
     stroke-width: 2.5;
-  }
-  .menu {
-    position: absolute;
-    right: 0;
-    top: 40px;
-    z-index: 5;
-    min-width: 140px;
-    padding: 6px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-md);
-  }
-  .menu button {
-    display: block;
-    width: 100%;
-    padding: 8px 10px;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: none;
-    font: inherit;
-    font-size: 14px;
-    color: var(--ink);
-    text-align: left;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .menu button:hover,
-  .menu button:focus-visible {
-    background: var(--surface-hover);
-  }
-  .menu .danger {
-    color: var(--danger);
   }
   .tabpanel {
     gap: 14px;
@@ -800,6 +784,7 @@
     flex-wrap: wrap;
     align-items: flex-start;
     gap: 24px;
+    container: records / inline-size;
   }
   .list {
     flex: 999 1 420px;

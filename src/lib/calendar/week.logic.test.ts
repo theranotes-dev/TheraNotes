@@ -6,13 +6,11 @@ import {
   buildWeek,
   dateOfWeekday,
   endTime,
-  eventDates,
   isoWeek,
   leaveRows,
   overlapping,
   placeDay,
   rescheduleRows,
-  timeAt,
   type Block,
   type CalendarEvent,
   type SessionBlock
@@ -74,6 +72,7 @@ function makeEvent(id: number, fields: Partial<CalendarEvent> = {}): CalendarEve
     repeat_rule: 'none',
     repeat_until: null,
     notes: null,
+    exceptions: [],
     ...fields
   };
 }
@@ -365,34 +364,6 @@ describe('時間不固定的個案', () => {
 });
 
 describe('其他行程', () => {
-  it('不重複、每週、每月與結束重複', () => {
-    expect(eventDates(makeEvent(1), DATES)).toEqual(['2026-12-16']);
-    expect(
-      eventDates(makeEvent(2, { event_date: '2026-11-04', repeat_rule: 'weekly' }), DATES)
-    ).toEqual(['2026-12-16']);
-    expect(
-      eventDates(
-        makeEvent(3, {
-          event_date: '2026-11-04',
-          repeat_rule: 'weekly',
-          repeat_until: '2026-12-15'
-        }),
-        DATES
-      )
-    ).toEqual([]);
-    expect(
-      eventDates(makeEvent(4, { event_date: '2026-10-18', repeat_rule: 'monthly' }), DATES)
-    ).toEqual(['2026-12-18']);
-    // 還沒開始的重複行程不顯示
-    expect(
-      eventDates(makeEvent(5, { event_date: '2026-12-21', repeat_rule: 'weekly' }), DATES)
-    ).toEqual([]);
-    // 31 日每月一次：12 月 31 日不在這一週
-    expect(
-      eventDates(makeEvent(6, { event_date: '2026-10-31', repeat_rule: 'monthly' }), DATES)
-    ).toEqual([]);
-  });
-
   it('行程的長度取自開始與結束', () => {
     const model = buildWeek({
       cases: [],
@@ -403,11 +374,54 @@ describe('其他行程', () => {
     });
     expect(model.days[2]).toMatchObject([{ type: 'event', time: '12:00', duration: 120 }]);
   });
+
+  it('單獨調整過的那一次顯示在調整後的時間', () => {
+    const model = buildWeek({
+      cases: [],
+      appointments: [],
+      events: [
+        makeEvent(1, {
+          event_date: '2026-11-04',
+          repeat_rule: 'weekly',
+          exceptions: [
+            {
+              original_date: '2026-12-16',
+              event_date: '2026-12-18',
+              start_time: '15:00',
+              end_time: '15:30'
+            }
+          ]
+        })
+      ],
+      firstDay: MONDAY,
+      now: SATURDAY_NOON
+    });
+    expect(model.days[2]).toEqual([]);
+    expect(model.days[4]).toMatchObject([
+      {
+        key: 'event-1-2026-12-16',
+        original: '2026-12-16',
+        adjusted: true,
+        date: '2026-12-18',
+        time: '15:00',
+        duration: 30
+      }
+    ]);
+  });
 });
 
 describe('版面', () => {
   function block(key: string, time: string, duration = 50): Block {
-    return { type: 'event', key, event: makeEvent(1), date: '2026-12-16', time, duration };
+    return {
+      type: 'event',
+      key,
+      event: makeEvent(1),
+      original: '2026-12-16',
+      adjusted: false,
+      date: '2026-12-16',
+      time,
+      duration
+    };
   }
 
   it('重疊的行程並排，不重疊的各自一欄', () => {
@@ -444,10 +458,11 @@ describe('版面', () => {
   });
 
   it('位置與畫布相同：每小時 58px', () => {
-    expect(blockBox(block('a', '09:10', 50), 8)).toEqual({ top: 68, height: 48 });
-    expect(timeAt(68, 8)).toBe('09:15');
-    expect(timeAt(-20, 8)).toBe('07:45');
-    expect(timeAt(99999, 8)).toBe('23:45');
+    // 高度比時長少 3px，相鄰的兩場才分得開
+    expect(blockBox(block('a', '09:10', 50), 8)).toEqual({ top: 68, height: 45 });
+    expect(blockBox(block('b', '09:00', 60), 8)).toEqual({ top: 58, height: 55 });
+    // 很短的行程仍看得到一行字
+    expect(blockBox(block('c', '09:00', 10), 8).height).toBe(21);
     expect(endTime('23:30', 60)).toBe('24:00');
   });
 

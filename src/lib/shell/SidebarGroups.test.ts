@@ -5,6 +5,8 @@ const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 
 import { toasts } from '#lib/ui/toast.svelte.ts';
+import MenuHost from '#lib/ui/MenuHost.svelte';
+import { caseDrag } from './caseDrag.svelte.ts';
 import SidebarGroups from './SidebarGroups.svelte';
 import {
   DEFAULT_SIDEBAR_SETTINGS,
@@ -16,7 +18,12 @@ import {
   type SidebarData
 } from './sidebarData.svelte.ts';
 
-const person = (id: number, name: string) => ({ id, name, client_id: `11500${id}` });
+const person = (id: number, name: string) => ({
+  id,
+  name,
+  client_id: `11500${id}`,
+  case_status: '晤談中'
+});
 
 let data: SidebarData;
 let nextGroupId: number;
@@ -74,6 +81,7 @@ beforeEach(async () => {
     }
   });
   await loadSidebar();
+  render(MenuHost);
 });
 
 function groupNames() {
@@ -190,7 +198,7 @@ describe('SidebarGroups', () => {
   it('刪除群組前先確認', async () => {
     render(SidebarGroups);
     await fireEvent.click(screen.getByRole('button', { name: '「空的群組」的更多操作' }));
-    await fireEvent.click(screen.getByRole('menuitem', { name: '刪除群組' }));
+    await fireEvent.click(screen.getByRole('menuitem', { name: '刪除群組…' }));
     const dialog = await screen.findByRole('alertdialog', { hidden: true });
     expect(dialog).toHaveTextContent('刪除群組「空的群組」？');
     expect(dialog).toHaveTextContent('群組內的個案與紀錄不受影響。');
@@ -204,6 +212,83 @@ describe('SidebarGroups', () => {
     await loadSidebar();
     render(SidebarGroups);
     expect(screen.queryByRole('button', { name: '拖曳排序' })).toBeNull();
+  });
+});
+
+describe('拖曳個案', () => {
+  /** 從 from 拖到 to 放開；to 是 null 時放在側欄以外 */
+  async function drag(from: HTMLElement, to: HTMLElement | null, end: 'up' | 'Escape' = 'up') {
+    document.elementFromPoint = () => to ?? document.body;
+    await fireEvent.pointerDown(from, { button: 0, pointerId: 1, clientX: 5, clientY: 5 });
+    await fireEvent.pointerMove(window, { pointerId: 1, clientX: 60, clientY: 60 });
+    const shown = caseDrag.effect;
+    if (end === 'up') await fireEvent.pointerUp(window, { pointerId: 1 });
+    else await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(caseDrag.current).toBeNull();
+    return shown;
+  }
+
+  function show() {
+    const nav = document.createElement('nav');
+    nav.className = 'tn-sidebar';
+    document.body.append(nav);
+    render(SidebarGroups, { target: nav });
+    return nav;
+  }
+  const link = (name: string) => screen.getAllByRole('link', { name })[0];
+  const head = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) });
+
+  it('拖到另一個群組：移過去，並可復原', async () => {
+    const before = [{ group_id: 1, case_ids: [2] }];
+    const usual = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) =>
+      command === 'arrange_sidebar_blocks' ? before : usual(command, args)
+    );
+    show();
+    expect(await drag(link('測試乙'), head('督導討論'))).toEqual({
+      kind: 'move',
+      group: '督導討論'
+    });
+    expect(invoke).toHaveBeenCalledWith('arrange_sidebar_blocks', {
+      blocks: [
+        { group_id: 2, case_ids: [3, 4, 2] },
+        { group_id: 1, case_ids: [] }
+      ]
+    });
+    await waitFor(() => expect(toasts.at(-1)?.message).toBe('已將 測試乙 加入「督導討論」'));
+    await toasts.at(-1)?.action?.run();
+    expect(invoke).toHaveBeenCalledWith('arrange_sidebar_blocks', { blocks: before });
+  });
+
+  it('拖到側欄以外：取消釘選；拖曳後不會開啟個案', async () => {
+    show();
+    const pinned = link('測試甲');
+    expect(await drag(pinned, null)).toEqual({ kind: 'unpin' });
+    expect(invoke).toHaveBeenCalledWith('arrange_sidebar_blocks', {
+      blocks: [{ group_id: null, case_ids: [] }]
+    });
+  });
+
+  it('按 Esc 取消，不做任何變更', async () => {
+    show();
+    await drag(link('測試甲'), null, 'Escape');
+    expect(invoke).not.toHaveBeenCalledWith('arrange_sidebar_blocks', expect.anything());
+  });
+
+  it('拖到「新增群組」：輸入名稱後建立並加入；取消則不建立', async () => {
+    show();
+    await drag(link('測試甲'), screen.getByRole('button', { name: '新增群組' }));
+    const input = await screen.findByRole('textbox', { name: '新增群組' });
+    await fireEvent.keyDown(input, { key: 'Escape' });
+    expect(invoke).not.toHaveBeenCalledWith('create_case_group', expect.anything());
+
+    await drag(link('測試甲'), screen.getByRole('button', { name: '新增群組' }));
+    const again = await screen.findByRole('textbox', { name: '新增群組' });
+    await fireEvent.input(again, { target: { value: '新的' } });
+    await fireEvent.keyDown(again, { key: 'Enter' });
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('set_case_groups', { caseId: 1, groupIds: [10] })
+    );
   });
 });
 

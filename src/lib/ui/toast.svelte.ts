@@ -24,6 +24,12 @@ const timers = new Map<number, ReturnType<typeof setTimeout>>();
 
 export const toasts = $state<Toast[]>([]);
 
+let latestAction = 0;
+/** 這則附按鈕的訊息之後，沒有再出現別的附按鈕的訊息（也就是之後沒有做別的可復原的操作） */
+export function isLatestAction(id: number): boolean {
+  return id === latestAction;
+}
+
 export function showToast(
   message: string,
   options: { action?: ToastAction; duration?: number } = {}
@@ -33,6 +39,7 @@ export function showToast(
     for (const toast of toasts.filter((shown) => shown.action)) dismissToast(toast.id);
   }
   const id = nextId++;
+  if (options.action) latestAction = id;
   toasts.push({ id, message, action: options.action });
   const duration =
     options.duration ?? (options.action ? TOAST_DURATION_WITH_ACTION : TOAST_DURATION);
