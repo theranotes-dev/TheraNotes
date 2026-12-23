@@ -2,6 +2,23 @@
 
 本檔案記錄 TheraNotes 各版本的變更。1.6.6 之後的版本由 [release-please](https://github.com/googleapis/release-please) 依 commit 訊息自動產生。
 
+## [2.0.0-beta.2](https://github.com/theranotes-dev/TheraNotes/compare/v2.0.0-beta.1...v2.0.0-beta.2) (2026-12-23)
+
+
+### ✨ 新功能 Features
+
+* **calendar:** move, resize and create events by dragging ([fdc1f28](https://github.com/theranotes-dev/TheraNotes/commit/fdc1f284cb6e5a53bb3908247f6acbaa92b03d08))
+* **clients:** change a client's status from the status label ([fdc1f28](https://github.com/theranotes-dev/TheraNotes/commit/fdc1f284cb6e5a53bb3908247f6acbaa92b03d08))
+* **settings:** add reusable record templates ([fdc1f28](https://github.com/theranotes-dev/TheraNotes/commit/fdc1f284cb6e5a53bb3908247f6acbaa92b03d08))
+* **sidebar:** drag clients into and out of groups and pinned clients ([fdc1f28](https://github.com/theranotes-dev/TheraNotes/commit/fdc1f284cb6e5a53bb3908247f6acbaa92b03d08))
+* **ui:** add right-click menus ([fdc1f28](https://github.com/theranotes-dev/TheraNotes/commit/fdc1f284cb6e5a53bb3908247f6acbaa92b03d08))
+* **ui:** resize the sidebar and other side columns by dragging ([fdc1f28](https://github.com/theranotes-dev/TheraNotes/commit/fdc1f284cb6e5a53bb3908247f6acbaa92b03d08))
+
+
+### 🐛 錯誤修正 Bug Fixes
+
+* keep the last words when quitting on macOS, and other problems found in beta.1 ([#159](https://github.com/theranotes-dev/TheraNotes/issues/159)) ([b6185f7](https://github.com/theranotes-dev/TheraNotes/commit/b6185f7ce55d37a187908950b40698280aeaff4a))
+
 ## [2.0.0-beta.1](https://github.com/theranotes-dev/TheraNotes/compare/v2.0.0-alpha.2...v2.0.0-beta.1) (2026-12-22)
 
 
