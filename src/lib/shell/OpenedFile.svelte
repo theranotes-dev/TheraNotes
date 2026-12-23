@@ -100,7 +100,8 @@
 
   async function startRestore(path: string) {
     try {
-      hasCurrent = (await invoke<{ exists: boolean }>('database_location')).exists;
+      const current = await invoke<{ exists: boolean; empty?: boolean }>('database_location');
+      hasCurrent = current.exists && !current.empty;
     } catch (error) {
       console.error('讀取資料庫位置失敗:', error);
       hasCurrent = true;

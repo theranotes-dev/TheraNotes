@@ -19,6 +19,7 @@ import AuthScreen from './AuthScreen.svelte';
 type Backend = {
   firstRun: boolean;
   exists: boolean;
+  empty: boolean;
   fallback: { path: string; modified: string } | null;
   recoveryAvailable: boolean;
   hasCode: boolean;
@@ -39,6 +40,7 @@ beforeEach(() => {
   backend = {
     firstRun: false,
     exists: true,
+    empty: false,
     fallback: null,
     recoveryAvailable: true,
     hasCode: true,
@@ -56,12 +58,14 @@ beforeEach(() => {
         return {
           path: '/data/TheraNotes.tndb',
           exists: backend.exists,
+          empty: backend.empty,
           recoveryAvailable: backend.recoveryAvailable,
           fallback: backend.fallback
         };
       case 'unlock_database':
         if (!backend.exists && !args.createIfNotExists) throw unlockError('DB_FILE_NOT_FOUND');
-        if (backend.exists && args.password !== backend.password)
+        if (backend.empty && !args.createIfNotExists) throw unlockError('DATABASE_EMPTY');
+        if (backend.exists && !backend.empty && args.password !== backend.password)
           throw unlockError('WRONG_PASSWORD');
         if (backend.needsUpgrade && !args.confirmUpgrade)
           throw unlockError('UPGRADE_CONFIRMATION_REQUIRED');
@@ -272,6 +276,60 @@ describe('登入', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '無法開啟資料庫：無法讀寫資料庫。請確認資料庫所在的磁碟已連接，且具有存取權限。'
     );
+  });
+});
+
+describe('資料庫檔案沒有內容', () => {
+  const EMPTY = /資料庫檔案沒有內容/;
+
+  it('一開始就說明並提供由備份還原，內容回來後可以照常登入', async () => {
+    backend.empty = true;
+    backend.recoveryAvailable = false;
+    render(AuthScreen);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(EMPTY);
+    expect(screen.getByRole('button', { name: '由備份還原' })).toBeInTheDocument();
+
+    // 任何密碼都不能進入，也不會建立新的資料庫
+    await typeInto('資料庫密碼', 'anything');
+    await fireEvent.click(screen.getByRole('button', { name: '解鎖資料庫' }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith(
+        'unlock_database',
+        expect.objectContaining({ password: 'anything', createIfNotExists: false })
+      )
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(EMPTY);
+    expect(get(isAuthenticated)).toBe(false);
+
+    // 例如雲端資料夾同步完成
+    backend.empty = false;
+    await typeInto('資料庫密碼', 'correct');
+    await fireEvent.click(screen.getByRole('button', { name: '解鎖資料庫' }));
+    await waitFor(() => expect(get(isAuthenticated)).toBe(true));
+  });
+
+  it('開啟程式之後才變成沒有內容時，登入會擋下並說明', async () => {
+    render(AuthScreen);
+    await typeInto('資料庫密碼', 'correct');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    backend.empty = true;
+    await fireEvent.click(screen.getByRole('button', { name: '解鎖資料庫' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(EMPTY);
+    expect(screen.getByRole('button', { name: '由備份還原' })).toBeInTheDocument();
+    expect(get(isAuthenticated)).toBe(false);
+  });
+
+  it('選擇全新開始時，可以在同一個位置建立新的資料庫', async () => {
+    backend.firstRun = true;
+    backend.empty = true;
+    render(AuthScreen);
+    await fireEvent.click(await screen.findByRole('button', { name: '繼續' }));
+    await screen.findByText('本機（建議）');
+    await fireEvent.click(screen.getByRole('button', { name: '繼續' }));
+
+    expect(await screen.findByRole('heading', { name: '設定資料庫密碼' })).toBeInTheDocument();
   });
 });
 

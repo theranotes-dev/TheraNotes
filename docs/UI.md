@@ -115,7 +115,8 @@ _English summary at the end._
 - 還原碼本體（複製、下載文字檔、列印、勾選已保存）是 `RecoveryCodePanel.svelte`，設定頁的修改密碼與重新產生還原碼對話框（`src/lib/settings/`）也用它。
 - 還原碼只在發放當下顯示一次，前端不保存。複製後由後端在 60 秒後清除剪貼簿（仍是還原碼時才清）；下載文字檔的預設位置由後端決定，會避開資料庫所在的資料夾。
 - 還沒有還原碼的資料庫（例如由 1.6.x 升級的）在登入後會先發放一組，保存後才進入程式。
-- 後端以代碼回報可預期的錯誤（`WRONG_PASSWORD`、`RECOVERY_CODE_INCORRECT`、`DB_FILE_NOT_FOUND`、`UPGRADE_CONFIRMATION_REQUIRED`），文字由前端依語言顯示。解鎖失敗時回傳 `{ code, kept, detail }`（`unlockFailure.ts`）。
+- 檔案在但沒有內容（0 位元組，或只有檔頭）時，SQLite 會當成新的資料庫，任何密碼都能開啟。登入時先擋下（`DATABASE_EMPTY`），登入畫面說明原因並提供「由備份還原」；在首次設定選「全新開始」才會在原位置建立新的。
+- 後端以代碼回報可預期的錯誤（`WRONG_PASSWORD`、`RECOVERY_CODE_INCORRECT`、`DB_FILE_NOT_FOUND`、`DATABASE_EMPTY`、`UPGRADE_CONFIRMATION_REQUIRED`），文字由前端依語言顯示。解鎖失敗時回傳 `{ code, kept, detail }`（`unlockFailure.ts`）。
 
 ### 從舊版升級
 

@@ -3,6 +3,7 @@
 export const UPGRADE_DISK_FULL = 'UPGRADE_DISK_FULL';
 export const UPGRADE_FAILED = 'UPGRADE_FAILED';
 export const DB_NEWER_THAN_APP = 'DB_NEWER_THAN_APP';
+export const DATABASE_EMPTY = 'DATABASE_EMPTY';
 
 export type UnlockFailure = {
   code: string;

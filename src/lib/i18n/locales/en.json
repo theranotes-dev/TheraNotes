@@ -100,6 +100,7 @@
   "auth.login.forgot": "Forgot password?",
   "auth.login.wrongPassword": "Incorrect password. Please try again.",
   "auth.login.failed": "Could not open the database: {detail}",
+  "auth.login.empty": "The database file is empty. It may still be syncing, or it may be damaged. Try again once syncing finishes, or restore from a backup.",
   "auth.location": "Database location",
   "auth.location.change": "Change",
   "auth.chooseLocation": "Choose database location",
