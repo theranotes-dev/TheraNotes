@@ -1,14 +1,14 @@
 use rusqlite::Connection;
 
 /// 當前應用程式期望的資料庫 schema 版本
-pub const CURRENT_SCHEMA_VERSION: u32 = 20;
+pub const CURRENT_SCHEMA_VERSION: u32 = 21;
 
 /// 所有出現過的 schema 版本，由舊到新。
 ///
 /// v1 至 v8 是 1.x；2.0 從 20 開始。中間刻意跳過：1.6.x 的程式會接受版本號 10 以內的
 /// 資料庫並照常開啟（當時的 `MAX_COMPATIBLE_OFFSET` 是 2），若 2.0 使用 9 或 10，舊版會在
 /// 看不到新資料表的情況下繼續寫入。跳到 20 之後，舊版一律拒絕開啟並提示更新。
-pub const SCHEMA_VERSIONS: &[u32] = &[1, 2, 3, 4, 5, 6, 7, 8, 20];
+pub const SCHEMA_VERSIONS: &[u32] = &[1, 2, 3, 4, 5, 6, 7, 8, 20, 21];
 
 /// 應用程式可以相容的最小資料庫版本（向後相容）
 /// 設為 0 表示支援全新資料庫和所有舊版本的升級
@@ -145,6 +145,7 @@ fn execute_migration(conn: &Connection, to_version: u32) -> Result<(), Migration
         7 => migrate_to_v7(conn),
         8 => migrate_to_v8(conn),
         20 => migrate_to_v20(conn),
+        21 => migrate_to_v21(conn),
         _ => Err(MigrationError::VersionError(format!(
             "未知的遷移版本: {}",
             to_version
@@ -582,6 +583,41 @@ fn migrate_to_v20(conn: &Connection) -> Result<(), MigrationError> {
     )?;
 
     println!("  [v20] 完成");
+    Ok(())
+}
+
+/// Migration 21: 紀錄範本，以及重複行程單次的調整。只新增資料表，不更動既有資料。
+///
+/// - `record_templates`：使用者自訂的紀錄範本。新增紀錄時預設用哪一份存在 `app_meta`。
+/// - `event_exceptions`：重複的行程只改某一次（「僅這一次」）。`original_date` 是原本的日期，
+///   其他欄位是改到哪一天、幾點到幾點；同一次只會有一筆。
+fn migrate_to_v21(conn: &Connection) -> Result<(), MigrationError> {
+    println!("  [v21] 建立紀錄範本與單次調整的資料表");
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS record_templates (
+            id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+            name                TEXT NOT NULL,
+            notes               TEXT NOT NULL DEFAULT '',
+            psychologist_notes  TEXT NOT NULL DEFAULT '',
+            sort_order          INTEGER NOT NULL DEFAULT 0,
+            created_at          TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            updated_at          TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+
+        CREATE TABLE IF NOT EXISTS event_exceptions (
+            id             INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_id       INTEGER NOT NULL,
+            original_date  TEXT NOT NULL,
+            event_date     TEXT NOT NULL,
+            start_time     TEXT NOT NULL,
+            end_time       TEXT NOT NULL,
+            created_at     TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            UNIQUE (event_id, original_date),
+            FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_event_exceptions_date ON event_exceptions (event_date);",
+    )?;
+    println!("  [v21] 完成");
     Ok(())
 }
 

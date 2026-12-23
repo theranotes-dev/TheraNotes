@@ -333,6 +333,17 @@ fn version_20_only_adds_tables_and_columns() {
     }
 }
 
+/// 紀錄範本與單次調整：只新增兩張空的資料表，其他資料表的內容完全不變
+#[test]
+fn version_21_only_adds_tables() {
+    let (before, mut after) = upgrade_and_check("schema_v20.sql");
+    for table in ["record_templates", "event_exceptions"] {
+        assert!(!before.contains_key(table), "{table}");
+        assert_eq!(after.remove(table).unwrap().len(), 0, "{table}");
+    }
+    assert_eq!(before, after);
+}
+
 /// 最早期的資料庫沒有版本號（user_version 為 0），但已經有資料
 #[test]
 fn legacy_database_without_version_upgrades() {

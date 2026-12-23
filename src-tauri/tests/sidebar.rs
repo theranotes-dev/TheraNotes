@@ -2,9 +2,9 @@
 
 use rusqlite::{params, Connection};
 use theranotes_lib::sidebar::{
-    clear_recent, create_group, delete_group, forget_case, load, placement_of, record_recent,
-    rename_group, reorder_groups, restore_spot, set_case_groups, set_group_collapsed, set_pinned,
-    spot_of, SidebarError, RECENT_MAX,
+    arrange_blocks, clear_recent, create_group, delete_group, forget_case, load, placement_of,
+    record_recent, rename_group, reorder_groups, restore_spot, set_case_groups,
+    set_group_collapsed, set_pinned, spot_of, BlockCases, SidebarError, RECENT_MAX,
 };
 
 fn db() -> Connection {
@@ -295,4 +295,65 @@ fn undoing_on_a_deleted_case_is_reported() {
         Err(SidebarError::NotFound)
     ));
     assert!(matches!(spot_of(&conn, a), Err(SidebarError::NotFound)));
+}
+
+fn block(group_id: Option<i64>, case_ids: &[i64]) -> BlockCases {
+    BlockCases {
+        group_id,
+        case_ids: case_ids.to_vec(),
+    }
+}
+
+#[test]
+fn dragging_between_blocks_can_be_undone_exactly() {
+    let conn = db();
+    let a = add_case(&conn, "T001");
+    let b = add_case(&conn, "T002");
+    let c = add_case(&conn, "T003");
+    let first = create_group(&conn, "週六個案").unwrap();
+    let second = create_group(&conn, "督導討論").unwrap();
+    for case_id in [a, b, c] {
+        set_case_groups(&conn, case_id, &[first]).unwrap();
+        set_pinned(&conn, case_id, true).unwrap();
+    }
+    let before = load(&conn).unwrap();
+
+    // b 從第一個群組拖到第二個，釘選改成 c、a，b 移出
+    let previous = arrange_blocks(
+        &conn,
+        &[
+            block(Some(first), &[a, c]),
+            block(Some(second), &[b]),
+            block(None, &[c, a]),
+        ],
+    )
+    .unwrap();
+    let after = load(&conn).unwrap();
+    assert_eq!(ids(&after.groups[0].members), vec![a, c]);
+    assert_eq!(ids(&after.groups[1].members), vec![b]);
+    assert_eq!(ids(&after.pinned), vec![c, a]);
+
+    arrange_blocks(&conn, &previous).unwrap();
+    assert_eq!(load(&conn).unwrap(), before);
+}
+
+#[test]
+fn arranging_leaves_other_blocks_and_missing_items_alone() {
+    let conn = db();
+    let a = add_case(&conn, "T001");
+    let b = add_case(&conn, "T002");
+    let first = create_group(&conn, "週六個案").unwrap();
+    set_case_groups(&conn, a, &[first]).unwrap();
+    set_pinned(&conn, b, true).unwrap();
+
+    // 不存在的個案、重複的編號與已刪除的群組都略過
+    arrange_blocks(
+        &conn,
+        &[block(Some(first), &[99, b, b, a]), block(Some(77), &[a])],
+    )
+    .unwrap();
+    let data = load(&conn).unwrap();
+    assert_eq!(ids(&data.groups[0].members), vec![b, a]);
+    assert_eq!(ids(&data.pinned), vec![b]);
+    assert_eq!(placement_of(&conn, a).unwrap().group_ids, vec![first]);
 }

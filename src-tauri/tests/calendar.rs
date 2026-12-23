@@ -3,7 +3,7 @@
 use rusqlite::{params, Connection};
 use theranotes_lib::calendar::{
     add_event, delete_event, forget_case, get_event, list_events, replace_week, update_event,
-    week_appointments, AppointmentInput, CalendarError, EventInput,
+    week_appointments, AppointmentInput, CalendarError, EventException, EventInput,
 };
 
 fn db() -> Connection {
@@ -184,6 +184,16 @@ fn event(title: &str, date: &str, repeat: &str) -> EventInput {
         repeat_rule: repeat.into(),
         repeat_until: None,
         notes: None,
+        exceptions: Vec::new(),
+    }
+}
+
+fn moved(original: &str, date: &str, start: &str, end: &str) -> EventException {
+    EventException {
+        original_date: original.into(),
+        event_date: date.into(),
+        start_time: start.into(),
+        end_time: end.into(),
     }
 }
 
@@ -275,4 +285,91 @@ fn events_can_be_updated_and_deleted() {
         update_event(&conn, saved.id, &event("會議", "2026-12-16", "none")),
         Err(CalendarError::NotFound)
     ));
+}
+
+#[test]
+fn a_single_occurrence_can_move_and_everything_can_be_undone() {
+    let conn = db();
+    let saved = add_event(&conn, &event("團體督導", "2026-12-04", "weekly")).unwrap();
+    assert!(saved.exceptions.is_empty());
+
+    let mut input = event("團體督導", "2026-12-04", "weekly");
+    input.exceptions = vec![
+        moved("2026-12-18", "2026-12-17", "17:00", "18:00"),
+        moved("2026-12-11", "2026-12-11", "15:00", "16:00"),
+    ];
+    let updated = update_event(&conn, saved.id, &input).unwrap();
+    assert_eq!(updated.exceptions.len(), 2);
+    assert_eq!(updated.exceptions[0].original_date, "2026-12-11");
+    assert_eq!(list_events(&conn, MON, SUN).unwrap(), vec![updated.clone()]);
+
+    // 刪除時一併清掉，用刪掉的內容重新建立就完全相同
+    let removed = delete_event(&conn, saved.id).unwrap();
+    assert_eq!(removed, updated);
+    let left: i64 = conn
+        .query_row("SELECT COUNT(*) FROM event_exceptions", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(left, 0);
+    let again = add_event(
+        &conn,
+        &EventInput {
+            title: removed.title,
+            event_date: removed.event_date,
+            start_time: removed.start_time,
+            end_time: removed.end_time,
+            repeat_rule: removed.repeat_rule,
+            repeat_until: removed.repeat_until,
+            notes: removed.notes,
+            exceptions: removed.exceptions,
+        },
+    )
+    .unwrap();
+    assert_eq!(again.exceptions, updated.exceptions);
+}
+
+#[test]
+fn listing_finds_series_moved_into_the_range() {
+    let conn = db();
+    // 重複到上週就結束，但最後一次改到這週
+    let mut input = event("督導", "2026-12-04", "weekly");
+    input.repeat_until = Some("2026-12-11".into());
+    input.exceptions = vec![moved("2026-12-11", "2026-12-14", "10:00", "11:00")];
+    let saved = add_event(&conn, &input).unwrap();
+    assert_eq!(list_events(&conn, MON, SUN).unwrap(), vec![saved]);
+    assert!(list_events(&conn, "2026-12-21", "2026-12-27")
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn single_changes_are_checked_and_saved_together_with_the_event() {
+    let conn = db();
+    let mut good = event("督導", "2026-12-04", "weekly");
+    good.exceptions = vec![moved("2026-12-11", "2026-12-12", "10:00", "11:00")];
+    let saved = add_event(&conn, &good).unwrap();
+
+    let mut bad = good.clone();
+    bad.title = "不應該存入".into();
+    bad.exceptions = vec![moved("2026-12-11", "2026-12-12", "11:00", "10:00")];
+    assert!(matches!(
+        update_event(&conn, saved.id, &bad),
+        Err(CalendarError::TimeInvalid)
+    ));
+    bad.exceptions = vec![
+        moved("2026-12-11", "2026-12-12", "10:00", "11:00"),
+        moved("2026-12-11", "2026-12-13", "10:00", "11:00"),
+    ];
+    assert!(matches!(
+        update_event(&conn, saved.id, &bad),
+        Err(CalendarError::DateInvalid)
+    ));
+    assert_eq!(get_event(&conn, saved.id).unwrap(), saved);
+
+    // 改成不重複後就沒有單次的調整
+    let mut once = good.clone();
+    once.repeat_rule = "none".into();
+    assert!(update_event(&conn, saved.id, &once)
+        .unwrap()
+        .exceptions
+        .is_empty());
 }

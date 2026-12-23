@@ -1760,6 +1760,17 @@ fn restore_case_sidebar_spot(
     theranotes_lib::sidebar::restore_spot(conn, case_id, &spot).map_err(|e| e.code())
 }
 
+/// 側欄拖曳個案後的新內容與順序，回傳原本的內容供復原
+#[tauri::command]
+fn arrange_sidebar_blocks(
+    blocks: Vec<theranotes_lib::sidebar::BlockCases>,
+    db_conn: State<DbConnection>,
+) -> Result<Vec<theranotes_lib::sidebar::BlockCases>, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
+    theranotes_lib::sidebar::arrange_blocks(conn, &blocks).map_err(|e| e.code())
+}
+
 #[tauri::command]
 fn set_case_groups(
     case_id: i64,
@@ -1783,6 +1794,95 @@ fn clear_recent_cases(db_conn: State<DbConnection>) -> Result<(), String> {
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     theranotes_lib::sidebar::clear_recent(conn).map_err(|e| e.code())
+}
+
+// --- 直接修改個案狀態 ---
+
+/// 改變個案的狀態。`today` 是使用者當地的日期，改成結案而結案日期空白時填入。
+#[tauri::command]
+fn change_case_status(
+    case_id: i64,
+    status: String,
+    today: String,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::case_status::StatusChange, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
+    theranotes_lib::case_status::change(conn, case_id, &status, &today).map_err(|e| e.code())
+}
+
+#[tauri::command]
+fn restore_case_status(
+    case_id: i64,
+    value: theranotes_lib::case_status::CaseStatus,
+    db_conn: State<DbConnection>,
+) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
+    theranotes_lib::case_status::restore(conn, case_id, &value).map_err(|e| e.code())
+}
+
+// --- 紀錄範本 ---
+
+#[tauri::command]
+fn list_record_templates(
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::templates::RecordTemplates, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
+    theranotes_lib::templates::list(conn).map_err(|e| e.code())
+}
+
+#[tauri::command]
+fn add_record_template(
+    template: theranotes_lib::templates::TemplateInput,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::templates::RecordTemplate, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
+    theranotes_lib::templates::add(conn, &template).map_err(|e| e.code())
+}
+
+#[tauri::command]
+fn update_record_template(
+    id: i64,
+    template: theranotes_lib::templates::TemplateInput,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::templates::RecordTemplate, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
+    theranotes_lib::templates::update(conn, id, &template).map_err(|e| e.code())
+}
+
+#[tauri::command]
+fn delete_record_template(
+    id: i64,
+    db_conn: State<DbConnection>,
+) -> Result<theranotes_lib::templates::DeletedTemplate, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
+    theranotes_lib::templates::delete(conn, id).map_err(|e| e.code())
+}
+
+#[tauri::command]
+fn restore_record_template(
+    deleted: theranotes_lib::templates::DeletedTemplate,
+    db_conn: State<DbConnection>,
+) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
+    theranotes_lib::templates::restore(conn, &deleted).map_err(|e| e.code())
+}
+
+/// 設定新增紀錄時使用的範本；沒有給編號就是從空白開始
+#[tauri::command]
+fn set_default_record_template(
+    id: Option<i64>,
+    db_conn: State<DbConnection>,
+) -> Result<(), String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
+    theranotes_lib::templates::set_default(conn, id).map_err(|e| e.code())
 }
 
 // --- 預約管理 CRUD Commands ---
@@ -3839,6 +3939,15 @@ fn main() {
             case_placement,
             case_sidebar_spot,
             restore_case_sidebar_spot,
+            arrange_sidebar_blocks,
+            change_case_status,
+            restore_case_status,
+            list_record_templates,
+            add_record_template,
+            update_record_template,
+            delete_record_template,
+            restore_record_template,
+            set_default_record_template,
             set_case_groups,
             record_recent_case,
             clear_recent_cases,

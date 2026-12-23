@@ -5,6 +5,8 @@
 //!   （`src/lib/today/schedule.ts`）。這裡提供「整週換掉」的寫法：先刪掉這位個案在這一週的
 //!   資料，再寫入新的，放在同一個交易裡，並回傳被換掉的資料，讓畫面可以「復原」。
 //! - 其他行程是 `events`。`repeat_rule` 為 none、weekly 或 monthly；展開成每一天的工作由前端做。
+//!   重複的行程只改某一次時（「僅這一次」），那一次改到哪裡存在 `event_exceptions`，
+//!   跟著行程一起讀出與寫入。哪些單次調整仍對得上重複的日期，也由前端判斷。
 //!
 //! 錯誤回傳代碼，由前端對應成介面文字。
 
@@ -66,6 +68,16 @@ pub struct AppointmentInput {
     pub notes: Option<String>,
 }
 
+/// 重複的行程中，某一次改到別的時間
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventException {
+    /// 依重複的規則，這一次原本的日期
+    pub original_date: String,
+    pub event_date: String,
+    pub start_time: String,
+    pub end_time: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CalendarEvent {
     pub id: i64,
@@ -76,6 +88,7 @@ pub struct CalendarEvent {
     pub repeat_rule: String,
     pub repeat_until: Option<String>,
     pub notes: Option<String>,
+    pub exceptions: Vec<EventException>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -87,6 +100,8 @@ pub struct EventInput {
     pub repeat_rule: String,
     pub repeat_until: Option<String>,
     pub notes: Option<String>,
+    #[serde(default)]
+    pub exceptions: Vec<EventException>,
 }
 
 /// `YYYY-MM-DD`（只檢查格式與月、日的範圍）
@@ -237,6 +252,31 @@ pub fn forget_case(conn: &Connection, case_id: i64) -> Result<()> {
     Ok(())
 }
 
+/// 開始與結束的格式正確，且結束晚於開始
+fn check_times(start: &str, end: &str) -> Result<()> {
+    match (minutes_of(start), minutes_of(end)) {
+        (Some(start), Some(end)) if end > start => Ok(()),
+        _ => Err(CalendarError::TimeInvalid),
+    }
+}
+
+/// 檢查單次的調整：日期與時間正確，同一次不重複。不重複的行程沒有單次的調整。
+fn clean_exceptions(input: &EventInput) -> Result<Vec<EventException>> {
+    if input.repeat_rule == "none" {
+        return Ok(Vec::new());
+    }
+    for (index, item) in input.exceptions.iter().enumerate() {
+        let repeated = input.exceptions[..index]
+            .iter()
+            .any(|other| other.original_date == item.original_date);
+        if repeated || !is_date(&item.original_date) || !is_date(&item.event_date) {
+            return Err(CalendarError::DateInvalid);
+        }
+        check_times(&item.start_time, &item.end_time)?;
+    }
+    Ok(input.exceptions.clone())
+}
+
 /// 檢查並整理行程的內容（去掉標題與備註前後的空白，空的備註存成 NULL）
 fn clean_event(input: &EventInput) -> Result<EventInput> {
     let title = input.title.trim().to_string();
@@ -249,10 +289,7 @@ fn clean_event(input: &EventInput) -> Result<EventInput> {
     if !is_date(&input.event_date) {
         return Err(CalendarError::DateInvalid);
     }
-    match (minutes_of(&input.start_time), minutes_of(&input.end_time)) {
-        (Some(start), Some(end)) if end > start => {}
-        _ => return Err(CalendarError::TimeInvalid),
-    }
+    check_times(&input.start_time, &input.end_time)?;
     if !matches!(input.repeat_rule.as_str(), "none" | "weekly" | "monthly") {
         return Err(CalendarError::RepeatInvalid);
     }
@@ -279,6 +316,7 @@ fn clean_event(input: &EventInput) -> Result<EventInput> {
             repeat_until
         },
         notes,
+        exceptions: clean_exceptions(input)?,
     })
 }
 
@@ -292,40 +330,93 @@ fn event_from_row(row: &rusqlite::Row) -> rusqlite::Result<CalendarEvent> {
         repeat_rule: row.get(5)?,
         repeat_until: row.get(6)?,
         notes: row.get(7)?,
+        exceptions: Vec::new(),
     })
 }
 
-/// 可能出現在 `from` 到 `to`（含）之間的行程：當天的行程，以及在 `to` 之前開始、
-/// 還沒結束重複的行程。實際落在哪幾天由前端展開。
+/// 這個行程的單次調整，依原本的日期排列
+fn exceptions_of(conn: &Connection, event_id: i64) -> rusqlite::Result<Vec<EventException>> {
+    conn.prepare(
+        "SELECT original_date, event_date, start_time, end_time
+         FROM event_exceptions WHERE event_id = ?1 ORDER BY original_date",
+    )?
+    .query_map(params![event_id], |row| {
+        Ok(EventException {
+            original_date: row.get(0)?,
+            event_date: row.get(1)?,
+            start_time: row.get(2)?,
+            end_time: row.get(3)?,
+        })
+    })?
+    .collect()
+}
+
+/// 把這個行程的單次調整整個換成 `items`
+fn replace_exceptions(conn: &Connection, event_id: i64, items: &[EventException]) -> Result<()> {
+    conn.execute(
+        "DELETE FROM event_exceptions WHERE event_id = ?1",
+        params![event_id],
+    )?;
+    for item in items {
+        conn.execute(
+            "INSERT INTO event_exceptions (event_id, original_date, event_date, start_time, end_time)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                event_id,
+                item.original_date,
+                item.event_date,
+                item.start_time,
+                item.end_time,
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+/// 可能出現在 `from` 到 `to`（含）之間的行程：當天的行程、在 `to` 之前開始而還沒結束重複的
+/// 行程，以及有某一次改到這段期間的行程。實際落在哪幾天由前端展開。
 pub fn list_events(conn: &Connection, from: &str, to: &str) -> Result<Vec<CalendarEvent>> {
-    let events = conn
+    let mut events = conn
         .prepare(
             "SELECT id, title, event_date, start_time, end_time, repeat_rule, repeat_until, notes
              FROM events
-             WHERE event_date <= ?2
-               AND (event_date >= ?1
-                    OR (repeat_rule <> 'none' AND (repeat_until IS NULL OR repeat_until >= ?1)))
+             WHERE (event_date <= ?2
+                    AND (event_date >= ?1
+                         OR (repeat_rule <> 'none'
+                             AND (repeat_until IS NULL OR repeat_until >= ?1))))
+                OR EXISTS (SELECT 1 FROM event_exceptions x
+                           WHERE x.event_id = events.id AND x.event_date BETWEEN ?1 AND ?2)
              ORDER BY event_date, start_time, id",
         )?
         .query_map(params![from, to], event_from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    for event in events
+        .iter_mut()
+        .filter(|event| event.repeat_rule != "none")
+    {
+        event.exceptions = exceptions_of(conn, event.id)?;
+    }
     Ok(events)
 }
 
 pub fn get_event(conn: &Connection, id: i64) -> Result<CalendarEvent> {
-    conn.query_row(
-        "SELECT id, title, event_date, start_time, end_time, repeat_rule, repeat_until, notes
-         FROM events WHERE id = ?1",
-        params![id],
-        event_from_row,
-    )
-    .optional()?
-    .ok_or(CalendarError::NotFound)
+    let mut event = conn
+        .query_row(
+            "SELECT id, title, event_date, start_time, end_time, repeat_rule, repeat_until, notes
+             FROM events WHERE id = ?1",
+            params![id],
+            event_from_row,
+        )
+        .optional()?
+        .ok_or(CalendarError::NotFound)?;
+    event.exceptions = exceptions_of(conn, id)?;
+    Ok(event)
 }
 
 pub fn add_event(conn: &Connection, input: &EventInput) -> Result<CalendarEvent> {
     let event = clean_event(input)?;
-    conn.execute(
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
         "INSERT INTO events (title, event_date, start_time, end_time, repeat_rule, repeat_until, notes)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
@@ -338,12 +429,16 @@ pub fn add_event(conn: &Connection, input: &EventInput) -> Result<CalendarEvent>
             event.notes,
         ],
     )?;
-    get_event(conn, conn.last_insert_rowid())
+    let id = tx.last_insert_rowid();
+    replace_exceptions(&tx, id, &event.exceptions)?;
+    tx.commit()?;
+    get_event(conn, id)
 }
 
 pub fn update_event(conn: &Connection, id: i64, input: &EventInput) -> Result<CalendarEvent> {
     let event = clean_event(input)?;
-    let changed = conn.execute(
+    let tx = conn.unchecked_transaction()?;
+    let changed = tx.execute(
         "UPDATE events SET title = ?1, event_date = ?2, start_time = ?3, end_time = ?4,
              repeat_rule = ?5, repeat_until = ?6, notes = ?7,
              updated_at = datetime('now', 'localtime')
@@ -362,12 +457,17 @@ pub fn update_event(conn: &Connection, id: i64, input: &EventInput) -> Result<Ca
     if changed == 0 {
         return Err(CalendarError::NotFound);
     }
+    replace_exceptions(&tx, id, &event.exceptions)?;
+    tx.commit()?;
     get_event(conn, id)
 }
 
 /// 刪除行程，回傳被刪掉的內容（給「復原」重新建立）
 pub fn delete_event(conn: &Connection, id: i64) -> Result<CalendarEvent> {
     let event = get_event(conn, id)?;
-    conn.execute("DELETE FROM events WHERE id = ?1", params![id])?;
+    let tx = conn.unchecked_transaction()?;
+    replace_exceptions(&tx, id, &[])?;
+    tx.execute("DELETE FROM events WHERE id = ?1", params![id])?;
+    tx.commit()?;
     Ok(event)
 }
