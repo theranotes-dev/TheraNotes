@@ -21,6 +21,7 @@
   import { startTour } from '#lib/tour/tour.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
+  import { togglePane } from './panes.svelte.ts';
   import { openSearch } from './search.svelte.ts';
 
   let helpOpen = $state(false);
@@ -47,6 +48,11 @@
     findClient: () => focusCaseSearch(),
     newCase: () => startNewCase(),
     newRecord: addRecord,
+    toggleSidebar: () => togglePane('sidebar'),
+    // 只有開著個案時，清單才能收合；還沒選擇個案時一律顯示
+    toggleClientList: () => {
+      if (page.route.id === '/cases/[id=integer]') void togglePane('clientList');
+    },
     // 正在編輯的表單自己接收
     save: () => window.dispatchEvent(new CustomEvent('app-save-trigger'))
   };

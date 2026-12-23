@@ -518,7 +518,8 @@
   }
   .v {
     display: inline-block;
-    max-width: 100%;
+    /* 兩側的負外距也算進來，否則會窄 16px，短短幾個字也換行 */
+    max-width: calc(100% + 16px);
     box-sizing: border-box;
     margin: -3px -8px;
     padding: 2px 7px;

@@ -14,6 +14,7 @@ import {
   type DropEffect,
   type DropPlace
 } from './caseDrop.ts';
+import { showOver } from './panes.svelte.ts';
 import { arrangeSidebar, setGroupCollapsed, sidebar } from './sidebarData.svelte.ts';
 
 type DraggedCase = { id: number; name: string };
@@ -60,6 +61,8 @@ export function isDraggedFrom(source: DragSource, caseId: number): boolean {
 /** 滑鼠下方是側欄的哪個位置。側欄裡沒有作用的地方是 null */
 function placeAt(x: number, y: number, current: Drag): DropPlace | null {
   const under = document.elementFromPoint(x, y);
+  // 側欄收合時，拖到那排圖示上就先展開，才有地方可以放
+  if (under?.closest('[data-pane="sidebar"]:not(.tn-sidebar)')) showOver('sidebar');
   if (!under?.closest('.tn-sidebar')) return { kind: 'outside' };
   const block = under.closest<HTMLElement>('[data-drop]');
   if (!block) return null;

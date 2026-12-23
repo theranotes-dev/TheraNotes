@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
@@ -13,6 +13,7 @@ const goto = vi.fn();
 vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) }));
 
 import { exportCase, showRecord } from '#lib/navigation.ts';
+import { togglePane } from '#lib/shell/panes.svelte.ts';
 import type { Case, Session } from '#lib/types.ts';
 import type { Attachment } from './attachments.ts';
 import MenuHost from '#lib/ui/MenuHost.svelte';
@@ -493,5 +494,30 @@ describe('個案頁', () => {
     expect(await screen.findByText('無法讀取個案資料')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: '重新讀取' }));
     expect(await screen.findByRole('heading', { level: 1, name: '測試甲' })).toBeInTheDocument();
+  });
+});
+
+describe('版面較窄或清單收合時', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('摘要收成一列放在紀錄上方，按下後展開', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+    render(CasePage, { caseId: 1 });
+    const fold = await screen.findByRole('button', { name: /^個案摘要/ });
+    expect(plain(fold.textContent ?? '')).toContain('每週六 14:00、諮商室 B、危機程度 中');
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('通報狀況')).toBeNull();
+    await fireEvent.click(fold);
+    expect(fold).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('通報狀況')).toBeInTheDocument();
+  });
+
+  it('清單收合後，路徑前面有展開的按鈕', async () => {
+    render(CasePage, { caseId: 1 });
+    await screen.findByRole('heading', { name: '測試甲' });
+    expect(screen.queryByRole('button', { name: '展開個案清單' })).toBeNull();
+    await togglePane('clientList');
+    await fireEvent.click(await screen.findByRole('button', { name: '展開個案清單' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '展開個案清單' })).toBeNull());
   });
 });

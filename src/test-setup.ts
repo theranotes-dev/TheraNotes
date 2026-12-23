@@ -7,3 +7,6 @@ globalThis.ResizeObserver ??= class {
   unobserve() {}
   disconnect() {}
 };
+
+// jsdom 的視窗預設寬 1024；側欄在這個寬度會收合成圖示，測試一律用寬畫面，要測窄視窗的自己改
+window.innerWidth = 1400;

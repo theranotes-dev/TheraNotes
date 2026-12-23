@@ -36,6 +36,7 @@
     startRoute,
     type StartRoute
   } from '#lib/settings/startPage.ts';
+  import { closeOver, isDocked, onOutsidePress } from './panes.svelte.ts';
   import { loadSidebar, loadSidebarSettings } from './sidebarData.svelte.ts';
   import type { Case } from '#lib/types.ts';
 
@@ -54,7 +55,16 @@
     // page.url 變了就表示換了頁
     void page.url;
     rememberRoute(window.location.hash);
+    // 蓋在內容上方的側欄或清單，換頁後就收回
+    closeOver();
   });
+
+  function onEscape(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    // 正在選字（注音、拼音）時按的 Esc 屬於輸入法；視窗開著時是關閉視窗
+    if (event.isComposing || event.keyCode === 229) return;
+    if (!document.querySelector('dialog[open]')) closeOver();
+  }
 
   /** 登入後依設定開啟今日、個案或上次離開的畫面 */
   async function openStartPage() {
@@ -110,9 +120,13 @@
   });
 </script>
 
+<svelte:window onpointerdowncapture={onOutsidePress} onkeydown={onEscape} onresize={closeOver} />
+
 <div class="shell">
   <Sidebar {caseCount} />
-  <ColumnResizer column="sidebar" label={t('columns.sidebar')} />
+  {#if isDocked('sidebar')}
+    <ColumnResizer column="sidebar" label={t('columns.sidebar')} />
+  {/if}
   <div class="page">
     {@render children()}
   </div>
@@ -137,6 +151,7 @@
 
 <style>
   .shell {
+    position: relative;
     display: flex;
     height: 100vh;
     background: var(--bg);

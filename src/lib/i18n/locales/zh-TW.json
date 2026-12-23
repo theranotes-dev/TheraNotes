@@ -1170,5 +1170,12 @@
   "fieldChooser.saved": "已調整{name}的欄位",
   "fieldChooser.loading": "讀取欄位設定",
   "fieldChooser.failed": "無法調整欄位",
-  "fieldChooser.loadFailed": "目前讀取不到這位個案的欄位設定，請關閉後再試一次。"
+  "fieldChooser.loadFailed": "目前讀取不到這位個案的欄位設定，請關閉後再試一次。",
+  "nav.collapse": "收合側欄",
+  "nav.expand": "展開側欄",
+  "clientList.collapse": "收合個案清單",
+  "clientList.expand": "展開個案清單",
+  "clientList.allStatuses": "所有狀態",
+  "shortcuts.toggleSidebar": "收合或展開側欄",
+  "shortcuts.toggleClientList": "收合或展開個案清單"
 }

@@ -1,6 +1,6 @@
 // 個案頁（畫布 A1、A10、A11）怎麼整理要顯示的資料：分頁、區塊、遮罩與幾行摘要文字。
 // 這裡只有純函式，畫面在 CasePage.svelte 等元件。
-import { formatWeekday, formatYmd } from '#lib/i18n/format.ts';
+import { formatWeekday, formatYmd, formatList } from '#lib/i18n/format.ts';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 import { addDays, isFortnightly, mondayOf } from '#lib/today/schedule.ts';
 import type { Case, Session } from '#lib/types.ts';
@@ -160,6 +160,17 @@ export function summaryFields(item: Case, visibility: Record<string, boolean> | 
       ? hasValue(item, field) || item.case_status === '結案'
       : isVisible(field, visibility)
   );
+}
+
+/** 摘要收成一列時的文字（畫布 A161）：「每週六 14:00、諮商室 B、危機程度 中」，沒填的不寫 */
+export function summaryLine(item: Case, visibility: Record<string, boolean> | null): string {
+  const parts: string[] = [];
+  for (const field of ['schedule', 'counseling_location', 'risk_level'] as const) {
+    if (!isVisible(field, visibility) || !hasValue(item, field)) continue;
+    const text = fieldText(item, field);
+    parts.push(field === 'risk_level' ? `${fieldLabel(field)} ${text}` : text);
+  }
+  return formatList(parts);
 }
 
 /** 固定時段的星期幾（1 是週一），例如「週六」 */

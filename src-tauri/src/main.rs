@@ -949,54 +949,6 @@ fn every_week() -> i64 {
 }
 
 #[tauri::command]
-fn update_case(case_data: Case, db_conn: State<DbConnection>) -> Result<(), String> {
-    let conn_lock = db_conn.0.lock().unwrap();
-    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
-
-    conn.execute(
-        "UPDATE cases SET
-            client_id = ?1, name = ?2, gender = ?3, birth_date = ?4, identifier_no = ?5,
-            phone = ?6, email = ?7, address = ?8,
-            risk_level = ?9, report_status = ?10, case_status = ?11,
-            case_manager = ?12, case_open_date = ?13, case_close_date = ?14,
-            case_close_reason = ?15, case_source = ?16,
-            is_recorded = ?17, recurr_day_of_week = ?18,
-            recurr_start_time = ?19, is_flexible_time = ?20, counseling_location = ?21,
-            emergency_contact_name = ?22, emergency_contact_relation = ?23, emergency_contact_phone = ?24,
-            occupation = ?25, education_level = ?26, department = ?27,
-            family_situation = ?28, family_genogram = ?29,
-            service_plan = ?30,
-            case_conceptualization = ?31, psychiatric_diagnosis = ?32, medication = ?33, medical_history = ?34,
-            related_person_name = ?35, related_person_role = ?36, professional_contact = ?37,
-            case_tags = ?38, remarks = ?39, attachment_1 = ?40, attachment_2 = ?41, attachment_3 = ?42,
-            recurr_interval_weeks = ?43, recurr_anchor_date = ?44
-         WHERE id = ?45",
-        rusqlite::params![
-            case_data.client_id, case_data.name, case_data.gender, case_data.birth_date,
-            case_data.identifier_no,
-            case_data.phone, case_data.email, case_data.address,
-            case_data.risk_level, case_data.report_status, case_data.case_status,
-            case_data.case_manager, case_data.case_open_date, case_data.case_close_date,
-            case_data.case_close_reason, case_data.case_source,
-            case_data.is_recorded, case_data.recurr_day_of_week, case_data.recurr_start_time,
-            case_data.is_flexible_time, case_data.counseling_location,
-            case_data.emergency_contact_name, case_data.emergency_contact_relation, case_data.emergency_contact_phone,
-            case_data.occupation, case_data.education_level, case_data.department,
-            case_data.family_situation, case_data.family_genogram,
-            case_data.service_plan,
-            case_data.case_conceptualization, case_data.psychiatric_diagnosis, case_data.medication, case_data.medical_history,
-            case_data.related_person_name, case_data.related_person_role, case_data.professional_contact,
-            case_data.case_tags, case_data.remarks, case_data.attachment_1, case_data.attachment_2, case_data.attachment_3,
-            interval_weeks(case_data.recurr_interval_weeks), case_data.recurr_anchor_date,
-            case_data.id
-        ],
-    ).map_err(|e| e.to_string())?;
-
-    println!("成功更新個案");
-    Ok(())
-}
-
-#[tauri::command]
 fn add_case(
     // 基本資訊
     client_id: String,
@@ -3981,7 +3933,6 @@ fn main() {
             unlock_database,
             list_cases,
             get_case_details,
-            update_case,
             delete_case,
             add_session,
             list_sessions,

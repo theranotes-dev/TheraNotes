@@ -1200,5 +1200,12 @@
   "fieldChooser.saved": "Fields for {name} updated",
   "fieldChooser.loading": "Loading field settings",
   "fieldChooser.failed": "Could not adjust the fields",
-  "fieldChooser.loadFailed": "The field settings for this client could not be read. Close this window and try again."
+  "fieldChooser.loadFailed": "The field settings for this client could not be read. Close this window and try again.",
+  "nav.collapse": "Collapse sidebar",
+  "nav.expand": "Expand sidebar",
+  "clientList.collapse": "Collapse client list",
+  "clientList.expand": "Expand client list",
+  "clientList.allStatuses": "All statuses",
+  "shortcuts.toggleSidebar": "Collapse or expand the sidebar",
+  "shortcuts.toggleClientList": "Collapse or expand the client list"
 }

@@ -27,6 +27,7 @@ vi.mock('#lib/navigation.ts', () => go);
 
 import { isAuthenticated } from '#lib/stores/authStore.ts';
 import { tour } from '#lib/tour/tour.svelte.ts';
+import { isDocked } from './panes.svelte.ts';
 import { search } from './search.svelte.ts';
 import Shortcuts from './Shortcuts.svelte';
 
@@ -57,6 +58,23 @@ describe('快捷鍵', () => {
     expect(go.startNewCase).toHaveBeenCalledOnce();
     expect(go.focusCaseSearch).toHaveBeenCalledOnce();
     expect(search.open).toBe(true);
+  });
+
+  it('收合側欄隨時可用；個案清單只有開著個案時才收合', async () => {
+    const ctrlB = (shiftKey = false) =>
+      fireEvent.keyDown(window, { key: shiftKey ? 'B' : 'b', ctrlKey: true, shiftKey });
+    await ctrlB();
+    expect(isDocked('sidebar')).toBe(false);
+    await ctrlB();
+    expect(isDocked('sidebar')).toBe(true);
+    route.id = '/cases';
+    await ctrlB(true);
+    expect(isDocked('clientList')).toBe(true);
+    route.id = '/cases/[id=integer]';
+    await ctrlB(true);
+    expect(isDocked('clientList')).toBe(false);
+    await ctrlB(true);
+    expect(isDocked('clientList')).toBe(true);
   });
 
   it('按住不放只算一次', async () => {

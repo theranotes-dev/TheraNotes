@@ -1,6 +1,7 @@
 <!--
   個案摘要（畫布 A150、A6 右側）：幾個常看的欄位與個案標籤，點選內容即可修改。
   顯示哪些欄位依設定的表單欄位與這位個案的「調整欄位」。撰寫紀錄時的對照欄只能看。
+  寬度不夠排在紀錄旁邊時收成一列，放在紀錄上方，按下後展開（A160、A161）。
 -->
 <script lang="ts">
   import './case.css';
@@ -9,7 +10,7 @@
   import ColumnResizer from '#lib/ui/ColumnResizer.svelte';
   import { columnCss } from '#lib/ui/columnWidths.svelte.ts';
   import type { CaseEditing } from './caseEdit.svelte.ts';
-  import { fieldLabel, isVisible, summaryFields, tagsOf } from './caseView.ts';
+  import { fieldLabel, isVisible, summaryFields, summaryLine, tagsOf } from './caseView.ts';
   import CaseValue from './CaseValue.svelte';
 
   type Props = {
@@ -18,8 +19,19 @@
     /** 嵌在撰寫紀錄的對照欄時不畫外框與標題 */
     bare?: boolean;
     editing?: CaseEditing;
+    /** 收成一列，按下後展開 */
+    folding?: boolean;
+    open?: boolean;
   };
-  let { item, visibility, bare = false, editing }: Props = $props();
+  let {
+    item,
+    visibility,
+    bare = false,
+    editing,
+    folding = false,
+    open = $bindable(false)
+  }: Props = $props();
+  const uid = $props.id();
 
   let fields = $derived(summaryFields(item, visibility));
   let tagged = $derived(isVisible('case_tags', visibility) && (editing || tagsOf(item).length > 0));
@@ -42,6 +54,25 @@
 
 {#if bare}
   <div class="cp-col bare">{@render body()}</div>
+{:else if folding}
+  <section class="cp-pane folding" aria-label={t('case.summary.title')}>
+    <button
+      type="button"
+      class="cp-row fold"
+      aria-expanded={open ? 'true' : 'false'}
+      aria-controls="{uid}-body"
+      onclick={() => (open = !open)}
+    >
+      <b>{t('case.summary.title')}</b>
+      <span class="cp-cap brief">{open ? '' : summaryLine(item, visibility)}</span>
+      <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true">
+        <path d={open ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} />
+      </svg>
+    </button>
+    <div id="{uid}-body" class="cp-col unfolded" hidden={!open}>
+      {#if open}{@render body()}{/if}
+    </div>
+  </section>
 {:else}
   <aside
     class="cp-pane cp-col summary"
@@ -63,11 +94,45 @@
     padding: 16px 18px;
     gap: 14px;
   }
-  /* 摘要排在紀錄下方時沒有左右可調（.records 的寬度放不下兩欄） */
-  @container records (max-width: 763px) {
-    .summary :global(.resizer) {
-      display: none;
-    }
+  .folding {
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .fold {
+    width: 100%;
+    gap: 12px;
+    padding: 9px 16px;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .fold:hover {
+    background: var(--surface-hover);
+  }
+  .fold b {
+    flex: none;
+    font-size: 14px;
+  }
+  .brief {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .fold svg {
+    flex: none;
+  }
+  .unfolded {
+    gap: 14px;
+    padding: 4px 16px 16px;
+  }
+  .unfolded[hidden] {
+    display: none;
   }
   .bare {
     gap: 14px;

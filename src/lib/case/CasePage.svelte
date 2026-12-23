@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
   import './case.css';
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { resolve } from '$app/paths';
@@ -23,6 +23,8 @@
   } from '#lib/navigation.ts';
   import { loadSchedulePreferences } from '#lib/preferences.svelte.ts';
   import { matchCalendarShortcut } from '#lib/shortcuts.ts';
+  import PaneToggle from '#lib/shell/PaneToggle.svelte';
+  import { isDocked } from '#lib/shell/panes.svelte.ts';
   import { recordRecent, sidebar } from '#lib/shell/sidebarData.svelte.ts';
   import {
     lookaheadEnd,
@@ -85,6 +87,17 @@
   let viewing = $state.raw<Attachment | null>(null);
   let viewer = $state<AttachmentViewer>();
   let fileFailed = $state('');
+  /** 紀錄與摘要並排至少要多寬；再窄就把摘要收成一列放在上方 */
+  const BESIDE = 764;
+  let recordsWidth = $state(0);
+  let folding = $state(false);
+  let summaryOpen = $state(false);
+  $effect(() => {
+    if (recordsWidth === 0) return;
+    // 換了排法後捲軸可能出現或消失，寬度跟著變；留一點差距，免得在交界來回切換
+    folding = recordsWidth < BESIDE + (untrack(() => folding) ? 20 : 0);
+  });
+
   let visibility = $state<Record<string, boolean> | null>(null);
   let next = $state<Occurrence | null>(null);
   let failed = $state('');
@@ -456,6 +469,9 @@
     <div class="waiting"><Loader label={t('case.loading')} /></div>
   {:else}
     <nav class="cp-crumb" aria-label={t('case.crumb')}>
+      {#if !isDocked('clientList')}
+        <span class="expand"><PaneToggle pane="clientList" expanded={false} /></span>
+      {/if}
       <a href={resolve('/cases')}>{t('nav.cases')}</a>
       <span>/</span>
       {#if showStatus}
@@ -618,7 +634,10 @@
         </Alert>
       {/if}
       {#if tab === 'records'}
-        <div class="records">
+        <div class={['records', folding && 'stacked']} bind:clientWidth={recordsWidth}>
+          {#if folding}
+            <CaseSummary {item} {visibility} {editing} folding bind:open={summaryOpen} />
+          {/if}
           <div class="cp-col list">
             <div class="cp-row">
               <span class="cp-lbl">{t('case.records.order')}</span>
@@ -660,7 +679,7 @@
               />
             {/if}
           </div>
-          <CaseSummary {item} {visibility} {editing} />
+          {#if !folding}<CaseSummary {item} {visibility} {editing} />{/if}
         </div>
       {:else if tab === 'basic'}
         <div class="panels">
@@ -808,6 +827,22 @@
     gap: 10px;
     flex-wrap: wrap;
   }
+  /* 視窗較窄時（側欄已收合成圖示），兩側留白也跟著縮小 */
+  @media (max-width: 1180px) {
+    .page {
+      padding-left: 24px;
+      padding-right: 24px;
+    }
+  }
+  @media (max-width: 900px) {
+    .page {
+      padding-left: 18px;
+      padding-right: 18px;
+    }
+  }
+  .expand {
+    margin: -6px 2px -6px -8px;
+  }
   .crumb-link {
     border: 0;
     background: none;
@@ -849,7 +884,9 @@
     flex-wrap: wrap;
     align-items: flex-start;
     gap: 24px;
-    container: records / inline-size;
+  }
+  .records.stacked {
+    gap: 14px;
   }
   .list {
     flex: 999 1 420px;

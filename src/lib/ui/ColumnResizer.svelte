@@ -12,6 +12,7 @@
     clampWidth,
     COLUMNS,
     columnWidth,
+    floorOf,
     saveColumnWidths,
     setColumnWidth,
     type ColumnName
@@ -48,7 +49,7 @@
   /** 目前視窗下最寬能到多少 */
   function widest(): number {
     const row = target()?.parentElement?.clientWidth;
-    return row ? clampWidth(column, Math.max(spec.usual, row - spec.rest)) : spec.max;
+    return row ? clampWidth(column, Math.max(floorOf(column), row - spec.rest)) : spec.max;
   }
   const resize = (width: number) => setColumnWidth(column, Math.min(width, widest()));
 
