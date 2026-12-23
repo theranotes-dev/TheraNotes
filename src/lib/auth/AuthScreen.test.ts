@@ -389,10 +389,10 @@ describe('首次設定', () => {
     );
 
     expect(await screen.findByRole('heading', { name: '設定資料庫密碼' })).toBeInTheDocument();
-    await typeInto('密碼', 'abcdefg');
-    await typeInto('確認密碼', 'abcdefg');
+    await typeInto('密碼', 'abc');
+    await typeInto('確認密碼', 'abc');
     await fireEvent.click(screen.getByRole('button', { name: '建立資料庫' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('密碼至少 8 個字元。');
+    expect(await screen.findByRole('alert')).toHaveTextContent('密碼至少 4 個字元。');
     expect(screen.getByLabelText('密碼')).toHaveFocus();
 
     await typeInto('密碼', 'long-enough');

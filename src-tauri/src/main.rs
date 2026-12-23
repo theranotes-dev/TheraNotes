@@ -3239,7 +3239,7 @@ fn reset_password_with_recovery_code(
 ) -> Result<String, String> {
     let code = Zeroizing::new(code);
     let new_password = Zeroizing::new(new_password);
-    if new_password.chars().count() < 8 {
+    if new_password.chars().count() < 4 {
         return Err("PASSWORD_TOO_SHORT".to_string());
     }
     let current_path = db_path.0.lock().unwrap().clone();

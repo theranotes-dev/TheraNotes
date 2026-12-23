@@ -4,8 +4,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import { t } from '#lib/i18n/index.svelte.ts';
 
-/** 新設定的密碼最短長度。只在設定密碼時檢查，1.x 較短的密碼仍可登入 */
-export const MIN_PASSWORD_LENGTH = 8;
+/** 密碼最短長度，沿用 1.x 的規則（後端也會檢查） */
+export const MIN_PASSWORD_LENGTH = 4;
 
 /** 後端回傳的錯誤代碼 */
 export const WRONG_PASSWORD = 'WRONG_PASSWORD';
