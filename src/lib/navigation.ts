@@ -55,11 +55,6 @@ export function startNewCase() {
   return goto(resolve('/cases/new'));
 }
 
-/** 開啟編輯個案資料的表單 */
-export function editCase(id: number) {
-  return goto(resolve('/cases/[id=integer]/edit', { id }));
-}
-
 /** 搜尋個案清單（Alt F）：清單已經在畫面上就直接聚焦搜尋框，否則先切到個案頁 */
 export async function focusCaseSearch() {
   const search = document.getElementById('case-search');

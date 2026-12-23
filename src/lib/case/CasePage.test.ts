@@ -209,14 +209,14 @@ describe('個案頁', () => {
     expect(toasts).toHaveLength(0);
   });
 
-  it('基本資料：敏感欄位預設遮住，按顯示才看得到；沒填的欄位不列', async () => {
+  it('基本資料：敏感欄位預設遮住，按顯示才看得到；沒填的欄位寫「未填寫」', async () => {
     await renderPage();
     await fireEvent.click(screen.getByRole('tab', { name: '基本資料' }));
     expect(screen.getByText('A2●●●●●●21')).toBeInTheDocument();
     expect(screen.queryByText('A223456721')).not.toBeInTheDocument();
     expect(screen.getByText('0912-●●●-●●8')).toBeInTheDocument();
     expect(screen.getByText('1996-03-12（30 歲）')).toBeInTheDocument();
-    expect(screen.queryByText('Email')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Email：未填寫' })).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole('button', { name: '顯示身分證字號' }));
     expect(screen.getByText('A223456721')).toBeInTheDocument();
@@ -235,10 +235,10 @@ describe('個案頁', () => {
     expect(screen.getByText(/另有 2 個已填寫的欄位未顯示/)).toBeInTheDocument();
   });
 
-  it('沒有關閉任何已填寫的欄位時，只說明未填寫的欄位已收合', async () => {
+  it('沒有關閉任何已填寫的欄位時，只說明可以點選修改', async () => {
     await renderPage();
     await fireEvent.click(screen.getByRole('tab', { name: '基本資料' }));
-    expect(screen.getByText(/未填寫的欄位已收合/)).toBeInTheDocument();
+    expect(screen.getByText('點選內容即可修改。')).toBeInTheDocument();
     expect(screen.queryByText(/未顯示/)).not.toBeInTheDocument();
   });
 

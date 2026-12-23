@@ -157,7 +157,7 @@
       searchInput?.focus();
       searchInput?.select();
     };
-    const events = ['cases-changed', 'case-deleted', 'case-updated', 'focus'];
+    const events = ['cases-changed', 'case-deleted', 'focus'];
     for (const name of events) window.addEventListener(name, reload);
     window.addEventListener('app-search', focusSearch);
     return () => {

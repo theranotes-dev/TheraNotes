@@ -34,6 +34,7 @@
   import { isMenuOpen, toggleMenu, type MenuEntry } from '#lib/ui/menu.svelte.ts';
   import { dismissProblem, dismissToast, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
   import { fromPath, UPLOAD_EXTENSIONS } from './attachments.ts';
+  import { loadShownFields } from './caseFields.ts';
   import CaseSummary from './CaseSummary.svelte';
   import { newestFirst } from './caseView.ts';
   import RecordList from './RecordList.svelte';
@@ -320,19 +321,8 @@
     showToast(t('templates.saved', { name: template.name }));
   }
 
-  async function loadVisibility() {
-    try {
-      const settings = await invoke<Record<string, boolean>>('get_field_visibility_settings');
-      visibility = Object.fromEntries(
-        Object.entries(settings).map(([key, value]) => [key.replace(/^show_/, ''), value])
-      );
-    } catch {
-      visibility = null;
-    }
-  }
-
   onMount(() => {
-    void loadVisibility();
+    void loadShownFields(caseId).then((shown) => (visibility = shown));
     void load();
     // Ctrl S
     const onSave = () => void save();

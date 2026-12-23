@@ -22,6 +22,11 @@ export type Panel = {
   sub?: { id: string; fields: FieldName[] };
 };
 
+/** 一個區塊的所有欄位，包括小節 */
+export function fieldsOf(panel: Panel): FieldName[] {
+  return [...panel.fields, ...(panel.sub?.fields ?? [])];
+}
+
 /** 基本資料分頁的區塊，兩個一列（畫布 A10） */
 export const BASIC_PANELS: Panel[] = [
   { id: 'basic', fields: ['gender', 'birth_date', 'identifier_no', 'department'] },
@@ -66,7 +71,7 @@ export const CLINICAL_SIDE: Panel[] = [
 ];
 
 /** 個案摘要（紀錄分頁右邊）列出的項目 */
-export const SUMMARY_FIELDS: FieldName[] = [
+const SUMMARY_FIELDS: FieldName[] = [
   'schedule',
   'counseling_location',
   'risk_level',
@@ -138,15 +143,23 @@ export function isVisible(field: FieldName, visibility: Record<string, boolean> 
 
 /**
  * 個案頁要不要顯示這個欄位。結案日期預設在設定中關閉，但改成結案時會自動填入，
- * 所以只要有日期就顯示，否則看不到填了什麼。
+ * 所以有日期就一定顯示，否則看不到填了什麼。
  */
 export function isShown(
   item: Case,
   field: FieldName,
   visibility: Record<string, boolean> | null
 ): boolean {
-  if (field === 'case_close_date') return hasValue(item, field);
-  return isVisible(field, visibility);
+  return isVisible(field, visibility) || (field === 'case_close_date' && hasValue(item, field));
+}
+
+/** 個案摘要列出的欄位。結案日期在結案後，或已有日期時才列出 */
+export function summaryFields(item: Case, visibility: Record<string, boolean> | null): FieldName[] {
+  return SUMMARY_FIELDS.filter((field) =>
+    field === 'case_close_date'
+      ? hasValue(item, field) || item.case_status === '結案'
+      : isVisible(field, visibility)
+  );
 }
 
 /** 固定時段的星期幾（1 是週一），例如「週六」 */

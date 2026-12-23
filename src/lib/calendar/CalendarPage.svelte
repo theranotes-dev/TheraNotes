@@ -12,7 +12,7 @@
   import { errorText } from '#lib/errors.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { formatMonth, formatWeekday, formatWeekdayBrief, formatYmd } from '#lib/i18n/format.ts';
-  import { editCase, openCase, startRecord, takeShownEvent } from '#lib/navigation.ts';
+  import { notifyCasesChanged, openCase, startRecord, takeShownEvent } from '#lib/navigation.ts';
   import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
   import { matchCalendarShortcut } from '#lib/shortcuts.ts';
   import { addDays, normalizeTime, parseYmd, startOfWeek, toYmd } from '#lib/today/schedule.ts';
@@ -52,6 +52,9 @@
     type Edge,
     type Span
   } from './drag.ts';
+  import { loadShownFields } from '#lib/case/caseFields.ts';
+  import type { CaseChanges } from '#lib/case/caseEdit.svelte.ts';
+  import ScheduleEditor from '#lib/case/ScheduleEditor.svelte';
   import AdjustOnceDialog from './AdjustOnceDialog.svelte';
   import EventDialog from './EventDialog.svelte';
   import { gridPointer } from './gridPointer.ts';
@@ -183,14 +186,12 @@
     const reload = () => void load();
     window.addEventListener('focus', reload);
     window.addEventListener('cases-changed', reload);
-    window.addEventListener('case-updated', reload);
     window.addEventListener('case-deleted', reload);
     return () => {
       clearInterval(timer);
       window.removeEventListener('show-event', onShow);
       window.removeEventListener('focus', reload);
       window.removeEventListener('cases-changed', reload);
-      window.removeEventListener('case-updated', reload);
       window.removeEventListener('case-deleted', reload);
     };
   });
@@ -288,6 +289,38 @@
     });
   }
 
+  // ---- 修改固定時段：與個案頁相同的小視窗，貼著點選的晤談 ----
+
+  let slotEditing = $state.raw<{ item: Case; anchor: HTMLElement; flexible: boolean } | null>(null);
+
+  async function openSlotEditor(block: SessionBlock & { key: string }) {
+    const item = byId.get(block.caseId);
+    const shown = await loadShownFields(block.caseId);
+    const anchor = document.querySelector<HTMLElement>(`[data-key="${CSS.escape(block.key)}"]`);
+    if (item && anchor) {
+      slotEditing = { item, anchor, flexible: shown?.is_flexible_time !== false };
+    }
+  }
+
+  function closeSlotEditor(refocus: boolean) {
+    const anchor = slotEditing?.anchor;
+    slotEditing = null;
+    if (refocus) anchor?.focus();
+  }
+
+  async function saveSlot(caseId: number, changes: CaseChanges) {
+    const write = async (values: CaseChanges) => {
+      const before = await invoke<CaseChanges>('update_case_fields', { caseId, changes: values });
+      notifyCasesChanged();
+      return before;
+    };
+    const before = await write(changes);
+    await load();
+    actionFailed = '';
+    slotEditing = null;
+    offerUndo(t('case.fieldUpdated', { label: t('caseField.schedule') }), () => write(before));
+  }
+
   function markLeave(block: SessionBlock) {
     const item = byId.get(block.caseId);
     if (!item) return;
@@ -334,7 +367,7 @@
     };
   }
 
-  function sessionMenu(block: SessionBlock): MenuContent {
+  function sessionMenu(block: Placed & SessionBlock): MenuContent {
     const items: MenuEntry[] = [
       { label: t('calendar.menu.open'), run: () => openCase(block.caseId) }
     ];
@@ -355,7 +388,7 @@
     if (block.hasSlot) {
       items.push('separator', {
         label: t('calendar.menu.editSlot'),
-        run: () => editCase(block.caseId)
+        run: () => void openSlotEditor(block)
       });
     }
     return {
@@ -821,7 +854,14 @@
   function onKeydown(event: KeyboardEvent) {
     const shortcut = matchCalendarShortcut(event);
     if (!shortcut || event.repeat || event.defaultPrevented) return;
-    if (preview || settling || currentMenu() || document.querySelector('dialog[open]')) return;
+    if (
+      preview ||
+      settling ||
+      slotEditing ||
+      currentMenu() ||
+      document.querySelector('dialog[open]')
+    )
+      return;
     event.preventDefault();
     shortcuts[shortcut]();
   }
@@ -1239,6 +1279,18 @@
     }}
     onapply={(slot) => (adjusting ? adjustEvent(adjusting.block, slot) : Promise.resolve(false))}
     onclose={() => (adjusting = null)}
+  />
+{/if}
+
+{#if slotEditing}
+  <ScheduleEditor
+    item={slotEditing.item}
+    anchor={slotEditing.anchor}
+    flexible={slotEditing.flexible}
+    onsave={async (changes) => {
+      if (slotEditing) await saveSlot(slotEditing.item.id, changes);
+    }}
+    oncancel={closeSlotEditor}
   />
 {/if}
 

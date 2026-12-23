@@ -96,7 +96,6 @@ describe('Alt R 新增紀錄', () => {
   it.each([
     '/cases/[id=integer]/records/[record=integer]',
     '/cases/[id=integer]/records/new',
-    '/cases/[id=integer]/edit',
     '/cases/new'
   ])('正在寫紀錄或填寫個案資料時不離開：%s', async (id) => {
     route.id = id;

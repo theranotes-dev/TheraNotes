@@ -10,7 +10,13 @@
   import CaseDragTip from './CaseDragTip.svelte';
   import SearchDialog from './SearchDialog.svelte';
   import Sidebar from './Sidebar.svelte';
-  import { groupPicking, pickGroups } from '#lib/case/caseActions.svelte.ts';
+  import {
+    adjustFields,
+    fieldAdjusting,
+    groupPicking,
+    pickGroups
+  } from '#lib/case/caseActions.svelte.ts';
+  import FieldChooser from '#lib/case/FieldChooser.svelte';
   import GroupPicker from '#lib/case/GroupPicker.svelte';
   import ColumnResizer from '#lib/ui/ColumnResizer.svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
@@ -38,8 +44,8 @@
   let caseCount = $state<number | null>(null);
   let reminderShown = $state(false);
 
-  /** 新增與編輯個案：「儲存」在畫面右下角 */
-  const CLIENT_FORM_ROUTES = /^\/cases\/(new|[^/]+\/edit)$/;
+  /** 新增個案：「建立個案」在畫面右下角 */
+  const CLIENT_FORM_ROUTE = '/cases/new';
 
   // 上次離開的畫面要在記下這次的畫面之前先讀出來
   const lastRoute = readLastRoute();
@@ -120,7 +126,12 @@
   caseId={groupPicking.current?.id ?? 0}
   name={groupPicking.current?.name ?? ''}
 />
-<Toaster raised={reminderShown || CLIENT_FORM_ROUTES.test(page.route.id ?? '')} />
+<FieldChooser
+  bind:open={() => fieldAdjusting.current !== null, (open) => !open && adjustFields(null)}
+  caseId={fieldAdjusting.current?.id ?? 0}
+  name={fieldAdjusting.current?.name ?? ''}
+/>
+<Toaster raised={reminderShown || page.route.id === CLIENT_FORM_ROUTE} />
 <DonationReminder bind:shown={reminderShown} />
 <Tour />
 

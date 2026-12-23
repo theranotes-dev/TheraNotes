@@ -74,7 +74,7 @@ describe('贊助提示（畫布 A40）', () => {
     expect(heart()).not.toBeInTheDocument();
   });
 
-  it.each(['/cases/new', '/cases/[id=integer]/edit', '/cases/[id=integer]/records/new'])(
+  it.each(['/cases/new', '/cases/[id=integer]/records/new'])(
     '在 %s 填寫時不顯示',
     async (route) => {
       page.route.id = route;

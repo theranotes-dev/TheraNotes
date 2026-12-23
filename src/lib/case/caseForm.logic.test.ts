@@ -8,11 +8,11 @@ import {
   nextSlotDates,
   nextTurn,
   parseDraft,
+  scheduleChanges,
   serialize,
   slotConflicts,
   suggestClientId,
   toAddArgs,
-  toCase,
   visibleSections
 } from './caseForm.ts';
 
@@ -99,31 +99,6 @@ describe('送出前的整理', () => {
     expect(args.isRecorded).toBe(false);
     expect(args.familyGenogram).toBeNull();
   });
-
-  it('編輯：沒有改的資料原樣送回，表單沒有的欄位保留原值', () => {
-    const original = makeCase({
-      gender: '其他',
-      phone: '0900-000-000',
-      attachment_2: 'attachment:4/同意書.pdf',
-      created_at: 'x'
-    } as never);
-    const form = fromCase(original);
-    const updated = toCase(form, original);
-    expect(updated.gender).toBe('其他');
-    expect(updated.phone).toBe('0900-000-000');
-    // 從 1.x 帶過來的附件欄位不在表單裡，不可清掉
-    expect(updated.attachment_2).toBe('attachment:4/同意書.pdf');
-    expect(updated.recurr_day_of_week).toBe(6);
-    expect(updated.is_flexible_time).toBe(0);
-    expect((updated as unknown as { created_at: string }).created_at).toBe('x');
-  });
-
-  it('編輯：清空的欄位送 null', () => {
-    const original = makeCase({ phone: '0900-000-000' } as never);
-    const form = fromCase(original);
-    form.text.phone = '';
-    expect(toCase(form, original).phone).toBeNull();
-  });
 });
 
 describe('草稿', () => {
@@ -181,7 +156,7 @@ describe('隔週', () => {
     expect(nextTurn(form, now)).toBe('2027-01-02');
     form.recurr_day_of_week = 4;
     expect(nextTurn(form, now)).toBe('2026-12-31');
-    expect(toCase(form, item, now)).toMatchObject({
+    expect(scheduleChanges(form, now)).toMatchObject({
       recurr_interval_weeks: 2,
       recurr_anchor_date: '2026-12-31'
     });
@@ -191,12 +166,30 @@ describe('隔週', () => {
     const item = makeCase({ recurr_interval_weeks: 2, recurr_anchor_date: '2026-12-05' });
     const form = fromCase(item);
     form.recurr_day_of_week = null;
-    expect(toCase(form, item, now)).toMatchObject({
+    expect(scheduleChanges(form, now)).toMatchObject({
       recurr_interval_weeks: 1,
       recurr_anchor_date: null
     });
     const weekly = { ...fromCase(item), recurr_interval_weeks: 1 };
-    expect(toCase(weekly, item, now).recurr_anchor_date).toBeNull();
+    expect(scheduleChanges(weekly, now).recurr_anchor_date).toBeNull();
+  });
+
+  it('個案頁修改固定時段：沒有選星期幾就沒有固定時段，開始時間一併清空', () => {
+    const form = fromCase(makeCase());
+    expect(scheduleChanges(form, now)).toEqual({
+      recurr_day_of_week: 6,
+      recurr_start_time: '10:00',
+      recurr_interval_weeks: 1,
+      recurr_anchor_date: null,
+      is_flexible_time: 0
+    });
+    form.recurr_day_of_week = null;
+    form.is_flexible_time = true;
+    expect(scheduleChanges(form, now)).toMatchObject({
+      recurr_day_of_week: null,
+      recurr_start_time: null,
+      is_flexible_time: 1
+    });
   });
 
   it('較早的草稿沒有這兩項時，沿用原本的值', () => {

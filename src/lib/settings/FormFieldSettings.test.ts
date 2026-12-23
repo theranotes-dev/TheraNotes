@@ -46,7 +46,7 @@ describe('設定「表單欄位」', () => {
   it('照畫布 A18 列出說明、10 類與筆數', async () => {
     await open();
     expect(
-      screen.getByText('勾選的欄位將顯示於個案表單與個案頁。取消勾選不會刪除已填寫的資料。')
+      screen.getByText('每位個案預設顯示的欄位，個別個案可於個案頁的「調整欄位」增減。取消勾選不會刪除已填寫的資料。')
     ).toBeInTheDocument();
     for (const name of [
       '基本資訊',

@@ -5,12 +5,20 @@
 <script lang="ts">
   import './case.css';
   import { invoke } from '@tauri-apps/api/core';
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { addTags, formatHashTags, parseHashTags, rankTags } from '#lib/utils/tagUtils.ts';
   import type { Case } from '#lib/types.ts';
 
-  let { value = $bindable('') }: { value?: string } = $props();
+  type Props = {
+    value?: string;
+    /**
+     * 嵌在個案頁直接修改個案標籤：一開始就可以輸入，不顯示名稱。
+     * 何時儲存與取消由外層決定，沒有要再加時（空白時按 Enter）呼叫。
+     */
+    ondone?: () => void;
+  };
+  let { value = $bindable(''), ondone }: Props = $props();
 
   const SUGGESTIONS = 8;
 
@@ -70,18 +78,21 @@
     if (event.key === 'Enter') {
       event.preventDefault();
       if (text.trim()) add(text);
+      else if (ondone) ondone();
       else void finish(true);
     }
   }
 
   // 焦點在輸入框、建議或移除按鈕時都可以按 Esc 收起
   function onEscape(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || !adding || event.isComposing || event.keyCode === 229) return;
+    if (ondone || event.key !== 'Escape' || !adding || event.isComposing || event.keyCode === 229)
+      return;
     event.preventDefault();
     void finish(true);
   }
 
   function onFocusOut(event: FocusEvent) {
+    if (ondone) return;
     const group = event.currentTarget as HTMLElement;
     const next = event.relatedTarget as Node | null;
     if (next && group.contains(next)) return;
@@ -95,6 +106,10 @@
       void finish(false);
     });
   }
+
+  onMount(() => {
+    if (ondone) void start();
+  });
 
   async function remove(tag: string) {
     value = formatHashTags(tags.filter((own) => own !== tag));
@@ -111,7 +126,7 @@
   onfocusout={onFocusOut}
   onkeydown={onEscape}
 >
-  <span class="cp-lbl">{t('record.tags')}</span>
+  {#if !ondone}<span class="cp-lbl">{t('record.tags')}</span>{/if}
   {#each tags as tag (tag)}
     <span class="tn-tag own">
       #{tag}
@@ -134,7 +149,7 @@
         bind:value={text}
         onkeydown={onKeydown}
         aria-label={t('record.tags.input')}
-        placeholder={t('record.tags.placeholder')}
+        placeholder={t(ondone ? 'record.tags.add' : 'record.tags.placeholder')}
         maxlength="60"
         autocomplete="off"
         spellcheck="false"
