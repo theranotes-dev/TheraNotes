@@ -528,6 +528,10 @@
     cursor: pointer;
     overflow-wrap: anywhere;
   }
+  /* 內容照輸入時換行。不能寫在外層的 dd，元件前後的空白會多出一行 */
+  .value > span {
+    white-space: pre-wrap;
+  }
   .v:hover {
     background: var(--surface-hover);
     border-color: var(--line-strong);
@@ -566,6 +570,7 @@
     padding-block: 3px;
   }
   .chevron {
+    display: inline-block;
     width: 14px;
     height: 14px;
     margin-left: 4px;
@@ -573,7 +578,6 @@
   }
   .editor {
     display: block;
-    white-space: normal;
   }
   .ed {
     display: block;

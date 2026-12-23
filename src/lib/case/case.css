@@ -90,7 +90,6 @@
 .cp-dl dd {
   margin: 0;
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 .cp-note {
   padding: 14px 18px;

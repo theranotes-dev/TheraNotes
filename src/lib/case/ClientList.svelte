@@ -495,7 +495,9 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-width: 0;
+    /* 先讓出排序的寬度，選了好幾種狀態時才截短 */
+    flex: none;
+    max-width: 62%;
   }
   .pick-status span {
     overflow: hidden;
