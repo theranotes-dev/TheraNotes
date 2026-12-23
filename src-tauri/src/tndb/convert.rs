@@ -149,6 +149,41 @@ fn pending_writes(path: &Path) -> Vec<&'static str> {
         .collect()
 }
 
+/// 檔案在，但裡面沒有資料庫：0 位元組，或只有 `.tndb` 的檔頭。同步沒有完成、複製中斷或
+/// 磁碟空間不足都可能留下這種檔案。
+///
+/// SQLite 會把它當成新的資料庫，任何密碼都能開啟，所以要在開啟之前先檢查；
+/// 開啟 0 位元組的 `.tndb` 還會補上檔頭，改動原本的檔案。
+pub fn is_empty_database(path: &Path) -> io::Result<bool> {
+    Ok(match fs::metadata(path)?.len() {
+        0 => true,
+        length => length == HEADER_SIZE as u64 && is_tndb_file(path)?,
+    })
+}
+
+/// 同 [`is_empty_database`]，但看的是已開啟的連線。第一次建立到一半就中斷的檔案有大小，
+/// SQLite 開啟時才會退回成沒有內容，這時任何密碼也都能開啟。
+pub fn has_no_content(conn: &Connection) -> rusqlite::Result<bool> {
+    let pages: i64 = conn.query_row("PRAGMA page_count", [], |row| row.get(0))?;
+    Ok(pages == 0)
+}
+
+/// 在沒有內容的檔案的位置建立新資料庫之前，先移除它與旁邊留下的日誌檔。留著的話，
+/// 檔頭裡以前的還原資料會被當成新資料庫的。檔案有內容時不動它，回傳 `false`。
+pub fn discard_empty_database(path: &Path) -> io::Result<bool> {
+    if !path.exists() || !is_empty_database(path)? {
+        return Ok(false);
+    }
+    for file in sidecars(path) {
+        match fs::remove_file(file) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    fs::remove_file(path)?;
+    Ok(true)
+}
+
 /// 來源旁邊若留有未完成寫入的日誌檔，直接複製會得到不一致的資料庫，所以拒絕。
 /// 以密碼正常開啟一次（SQLite 會自動回復）之後日誌檔就會消失。
 pub(crate) fn ensure_no_pending_writes(path: &Path) -> io::Result<()> {
@@ -371,7 +406,7 @@ pub fn copy_open_database(
 /// `.db` → `.tndb`：加上空白檔頭，資料庫內容原樣複製。不需要密碼，`db` 不會被改動。
 /// `tndb` 已存在時會被取代（改名是最後一步）。
 pub fn db_to_tndb(db: &Path, tndb: &Path) -> io::Result<()> {
-    if fs::metadata(db)?.len() == 0 {
+    if is_empty_database(db)? {
         return Err(io::Error::new(io::ErrorKind::InvalidData, DATABASE_EMPTY));
     }
     if is_tndb_file(db)? {

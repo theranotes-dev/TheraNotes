@@ -122,9 +122,9 @@
         return;
       }
       await invoke('set_custom_db_dir', { newDir: chosenDir, moveExisting: false });
-      // 所選資料夾裡已經有資料庫：不建立新的，改為解鎖那一個
-      const location = await invoke<{ exists: boolean }>('database_location');
-      if (location.exists) {
+      // 所選資料夾裡已經有資料庫：不建立新的，改為解鎖那一個（沒有內容的檔案不算）
+      const location = await invoke<{ exists: boolean; empty?: boolean }>('database_location');
+      if (location.exists && !location.empty) {
         onexisting();
         return;
       }

@@ -13,11 +13,12 @@ use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use theranotes_lib::migrations::{run_migrations, CURRENT_SCHEMA_VERSION};
 use theranotes_lib::tndb::convert::{
-    convert_legacy, db_to_tndb, has_tndb_extension, is_tndb_file, locate, open_file, tndb_to_db,
-    UpgradeError, FILE_NAME, LEGACY_FILE_NAME,
+    convert_legacy, db_to_tndb, discard_empty_database, has_no_content, has_tndb_extension,
+    is_empty_database, is_tndb_file, locate, open_file, sidecars, tndb_to_db, UpgradeError,
+    FILE_NAME, LEGACY_FILE_NAME,
 };
 use theranotes_lib::tndb::header::{Header, HEADER_SIZE};
-use theranotes_lib::tndb::{self};
+use theranotes_lib::tndb::{self, recovery};
 
 // ---------- 共用工具 ----------
 
@@ -471,6 +472,100 @@ fn killing_a_conversion_never_leaves_a_partial_file() {
     );
     println!("完成的轉換 {completed} 次，被中斷的 {interrupted} 次");
     assert!(completed + interrupted > 0);
+}
+
+/// 0 位元組的檔案會被 SQLite 當成新的資料庫，任何密碼都能開啟，所以登入前要先認出來
+#[test]
+fn files_without_a_database_are_recognised() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(FILE_NAME);
+
+    std::fs::write(&path, b"").unwrap();
+    assert!(is_empty_database(&path).unwrap());
+
+    // 開啟過一次就會補上檔頭，仍然沒有內容
+    drop(tndb::open(&path, &new_password()).unwrap());
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), HEADER_SIZE as u64);
+    assert!(is_empty_database(&path).unwrap());
+
+    let password = new_password();
+    let conn = tndb::open(&path, &password).unwrap();
+    run_migrations(&conn).unwrap();
+    drop(conn);
+    assert!(!is_empty_database(&path).unwrap());
+
+    let legacy = dir.path().join(LEGACY_FILE_NAME);
+    std::fs::write(&legacy, b"").unwrap();
+    assert!(is_empty_database(&legacy).unwrap());
+    // 舊版資料庫只有一頁時，大小剛好與檔頭相同
+    let conn = open_plain(&legacy, &password).unwrap();
+    conn.pragma_update(None, "user_version", 1).unwrap();
+    drop(conn);
+    assert_eq!(
+        std::fs::metadata(&legacy).unwrap().len(),
+        HEADER_SIZE as u64
+    );
+    assert!(!is_empty_database(&legacy).unwrap());
+
+    assert!(is_empty_database(&dir.path().join("沒有.tndb")).is_err());
+}
+
+/// 第一次建立到一半就中斷：檔案有大小，開啟後退回成沒有內容，任何密碼都能開啟
+#[test]
+fn a_database_interrupted_while_being_created_has_no_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let half = dir.path().join("half.tndb");
+    let path = dir.path().join(FILE_NAME);
+    let [journal, ..] = sidecars(&half);
+
+    let conn = tndb::open(&half, &new_password()).unwrap();
+    conn.pragma_update(None, "cache_size", 5).unwrap();
+    conn.execute_batch(
+        "BEGIN; CREATE TABLE t(x);
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500)
+         INSERT INTO t SELECT randomblob(1000) FROM n;",
+    )
+    .unwrap();
+    // 交易還沒完成時的檔案，就是強制結束後留下的樣子
+    std::fs::copy(&half, &path).unwrap();
+    std::fs::copy(&journal, &sidecars(&path)[0]).unwrap();
+    drop(conn);
+    assert!(!is_empty_database(&path).unwrap());
+
+    let password = new_password();
+    let conn = tndb::open(&path, &password).unwrap();
+    assert!(has_no_content(&conn).unwrap());
+    run_migrations(&conn).unwrap();
+    assert!(!has_no_content(&conn).unwrap());
+}
+
+#[test]
+fn only_empty_files_are_discarded_before_creating_a_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(FILE_NAME);
+    assert!(!discard_empty_database(&path).unwrap());
+
+    // 檔頭還留著以前的還原資料：不能帶進新的資料庫
+    let password = new_password();
+    let conn = tndb::open(&path, &password).unwrap();
+    run_migrations(&conn).unwrap();
+    recovery::issue(&conn, &password).unwrap();
+    drop(conn);
+    assert!(!discard_empty_database(&path).unwrap());
+    let whole = std::fs::read(&path).unwrap();
+    assert!(whole.len() > HEADER_SIZE);
+
+    std::fs::write(&path, &whole[..HEADER_SIZE]).unwrap();
+    for file in sidecars(&path) {
+        std::fs::write(file, b"old").unwrap();
+    }
+    assert!(discard_empty_database(&path).unwrap());
+    assert!(!path.exists());
+    assert!(sidecars(&path).iter().all(|file| !file.exists()));
+
+    let conn = tndb::open(&path, &new_password()).unwrap();
+    run_migrations(&conn).unwrap();
+    assert!(!recovery::has_recovery_data(&conn).unwrap());
 }
 
 /// 比對到一半時 SQLite 收回空間、檔案變短，也算是有人寫入，要重新複製
