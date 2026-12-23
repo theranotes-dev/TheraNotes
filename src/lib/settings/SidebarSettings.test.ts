@@ -13,7 +13,12 @@ import {
 } from '#lib/shell/sidebarData.svelte.ts';
 import SidebarSettings from './SidebarSettings.svelte';
 
-const person = (id: number, name: string) => ({ id, name, client_id: `11500${id}` });
+const person = (id: number, name: string) => ({
+  id,
+  name,
+  client_id: `11500${id}`,
+  case_status: '晤談中'
+});
 
 let data: SidebarData;
 let failSave = false;

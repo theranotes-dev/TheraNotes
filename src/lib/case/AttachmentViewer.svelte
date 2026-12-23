@@ -48,6 +48,12 @@
     failed = '';
   }
 
+  /** 不預覽，直接以外部程式開啟（右鍵選單） */
+  export function openExternal(target: Attachment) {
+    forced = target;
+    item = target;
+  }
+
   async function openExternally(target: Attachment, silent: boolean) {
     busy = true;
     failed = '';

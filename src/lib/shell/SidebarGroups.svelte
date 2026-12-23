@@ -1,7 +1,8 @@
 <!--
   側欄中間的個案捷徑（畫布 A1）：釘選、自訂群組、最近開啟。
   群組可以收合、重新命名、調整順序（拖曳右側的握把，或用「更多操作」的上移、下移）與刪除。
-  個案要釘選或加入群組，是在個案頁右上角的「更多操作」。
+  個案可以拖進群組與釘選、調整順序或拖到側欄以外移出（caseDrag.svelte.ts），
+  也可以用個案頁右上角的「更多操作」或右鍵選單。
   區塊的上下順序、哪些不顯示、最近開啟幾位、名稱怎麼顯示，依設定頁「側欄」（畫布 A17）。
 -->
 <script lang="ts">
@@ -11,8 +12,17 @@
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
-  import { menuKeys } from '#lib/ui/menuKeys.ts';
-  import { dismissProblem, showProblem } from '#lib/ui/toast.svelte.ts';
+  import { caseMenu } from '#lib/case/caseActions.svelte.ts';
+  import {
+    contextMenu,
+    isMenuOpen,
+    toggleMenu,
+    type MenuContent,
+    type MenuEntry
+  } from '#lib/ui/menu.svelte.ts';
+  import { dismissProblem, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
+  import { caseDrag, draggableCase, isDraggedFrom } from './caseDrag.svelte.ts';
+  import { sameBlock, type DragSource } from './caseDrop.ts';
   import {
     createGroup,
     deleteGroup,
@@ -20,6 +30,7 @@
     groupErrorText,
     renameGroup,
     reorderGroups,
+    setCaseGroups,
     setGroupCollapsed,
     sidebar,
     sidebarSettings,
@@ -101,7 +112,6 @@
   }
 
   async function startRenaming(group: SidebarGroup) {
-    menuFor = null;
     adding = false;
     renamingId = group.id;
     nameValue = group.name;
@@ -111,7 +121,13 @@
     nameInput?.select();
   }
 
+  // 個案拖到「新增群組」上放開：先問名稱，按下 Enter 才建立群組並加入
+  $effect(() => {
+    if (caseDrag.waitingForGroup) void startAdding();
+  });
+
   function stopNaming() {
+    caseDrag.waitingForGroup = null;
     adding = false;
     renamingId = null;
     nameValue = '';
@@ -130,13 +146,34 @@
     saving = true;
     try {
       if (renamingId !== null) await renameGroup(renamingId, name);
-      else await createGroup(name);
+      else {
+        const joining = caseDrag.waitingForGroup;
+        const id = await createGroup(name);
+        if (joining) await joinGroup(joining, id, name);
+      }
       stopNaming();
     } catch (error) {
       nameError = groupErrorText(error);
       nameInput?.focus();
     } finally {
       saving = false;
+    }
+  }
+
+  /** 把拖過來的個案放進剛建立的群組 */
+  async function joinGroup(item: { id: number; name: string }, groupId: number, group: string) {
+    const current = sidebar.groups
+      .filter((own) => own.members.some((member) => member.id === item.id))
+      .map((own) => own.id);
+    try {
+      const undo = await setCaseGroups(item.id, [...current, groupId]);
+      showToast(t('sidebarDrag.done.join', { name: item.name, group }), {
+        action: { label: t('common.undo'), run: undo }
+      });
+    } catch (error) {
+      // 群組已經建立，不可留在輸入名稱的畫面
+      console.error('把個案加入新群組失敗:', error);
+      showProblem(t('sidebar.failed'), t('common.tryAgainLater'), 'sidebarDrag.failed');
     }
   }
 
@@ -157,23 +194,34 @@
     if (!nameError) void commitName();
   }
 
-  // --- 更多操作 ---
-  let menuFor = $state<number | null>(null);
+  // --- 更多操作與右鍵選單（畫布 A109） ---
+  let moreButtons = $state<Record<number, HTMLButtonElement | undefined>>({});
+
+  function groupMenu(group: SidebarGroup): MenuContent {
+    const index = visibleGroups.indexOf(group);
+    const items: MenuEntry[] = [
+      { label: t('sidebar.group.rename'), run: () => startRenaming(group) }
+    ];
+    if (index > 0) items.push({ label: t('sidebar.group.moveUp'), run: () => move(group, -1) });
+    if (index < visibleGroups.length - 1) {
+      items.push({ label: t('sidebar.group.moveDown'), run: () => move(group, 1) });
+    }
+    items.push('separator');
+    if (canAddGroup) items.push({ label: t('sidebar.group.new'), run: startAdding });
+    items.push({
+      label: t('sidebar.group.menu.delete'),
+      danger: true,
+      run: () => askDelete(group)
+    });
+    return { heading: group.name, items };
+  }
+
   let deleting = $state<SidebarGroup | null>(null);
   let deleteOpen = $state(false);
   let deleteBusy = $state(false);
   let deleteFailed = $state(false);
 
-  function onWindowClick(event: MouseEvent) {
-    if (menuFor !== null && !(event.target as HTMLElement).closest('.actions')) menuFor = null;
-  }
-
-  function onWindowKeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape') menuFor = null;
-  }
-
   async function move(group: SidebarGroup, step: -1 | 1) {
-    menuFor = null;
     const ids = sidebar.groups.map((item) => item.id);
     const visible = visibleGroups.map((item) => item.id);
     await saveOrder(moveAmong(ids, visible, group.id, visible.indexOf(group.id) + step));
@@ -194,7 +242,6 @@
   }
 
   function askDelete(group: SidebarGroup) {
-    menuFor = null;
     deleting = group;
     deleteFailed = false;
     deleteOpen = true;
@@ -231,7 +278,6 @@
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     dragId = group.id;
     dropIndex = null;
-    menuFor = null;
   }
 
   function onGripMove(event: PointerEvent) {
@@ -272,9 +318,28 @@
       ? others[others.length - 1].id
       : null
   );
-</script>
 
-<svelte:window onclick={onWindowClick} onkeydown={onWindowKeydown} />
+  // --- 拖曳個案 ---
+  let draggingCase = $derived(caseDrag.current !== null);
+
+  /** 放開後會加入這個區塊：標示區塊名稱（調整順序時改畫插入線） */
+  function isTarget(key: 'pinned' | 'new' | number): boolean {
+    const { place, effect } = caseDrag;
+    if (!place || !effect || effect.kind === 'reorder' || effect.kind === 'already') return false;
+    if (key === 'pinned') return place.kind === 'pinned';
+    if (key === 'new') return place.kind === 'newGroup';
+    return place.kind === 'group' && place.id === key;
+  }
+
+  /** 調整順序時，插入線畫在哪位個案的上方；'end' 是最後一位的下方 */
+  function insertAt(source: DragSource, items: SidebarCase[]): number | 'end' | null {
+    const { place, effect, current } = caseDrag;
+    if (effect?.kind !== 'reorder' || !current || !sameBlock(source, current.source)) return null;
+    if (place?.kind !== 'group' && place?.kind !== 'pinned') return null;
+    const others = items.filter((item) => item.id !== current.item.id);
+    return others[place.index ?? 0]?.id ?? 'end';
+  }
+</script>
 
 {#snippet chevron(open: boolean)}
   <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
@@ -315,19 +380,68 @@
   {#if adding}
     {@render nameField(t('sidebar.group.new'))}
   {:else if canAddGroup}
-    <button type="button" class="tn-nav add" onclick={() => void startAdding()}>
+    <button
+      type="button"
+      class="tn-nav add"
+      class:target={isTarget('new')}
+      data-drop="new"
+      onclick={() => void startAdding()}
+    >
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
       {t('sidebar.group.new')}
     </button>
   {/if}
 {/snippet}
 
-{#snippet groupBlock(group: SidebarGroup, visibleIndex: number)}
-  <div class="group" class:dragging={dragId === group.id} class:drop-before={dropsBefore(group)}>
+{#snippet caseLink(item: SidebarCase, source: DragSource)}
+  <a
+    class="tn-nav"
+    class:sub={source.kind !== 'pinned'}
+    class:dragged={isDraggedFrom(source, item.id)}
+    href={resolve('/cases/[id=integer]', { id: item.id })}
+    data-drop-case={item.id}
+    oncontextmenu={contextMenu(() =>
+      caseMenu(item, source.kind === 'group' ? source.id : undefined)
+    )}
+    {@attach draggableCase(item, source)}
+  >
+    {#if source.kind === 'pinned'}
+      <svg class="i pin" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" />
+      </svg>
+    {/if}{@render caseName(item)}
+  </a>
+{/snippet}
+
+<!-- 可以調整順序的個案；拖曳時在插入的位置畫線 -->
+{#snippet caseRows(items: SidebarCase[], source: DragSource)}
+  {@const at = insertAt(source, items)}
+  {#each items as item (item.id)}
+    {#if at === item.id}<div class="insert"></div>{/if}
+    {@render caseLink(item, source)}
+  {/each}
+  {#if at === 'end'}<div class="insert"></div>{/if}
+{/snippet}
+
+{#snippet groupBlock(group: SidebarGroup)}
+  <div
+    class="group"
+    class:dragging={dragId === group.id}
+    class:drop-before={dropsBefore(group)}
+    data-drop={group.id}
+  >
     {#if renamingId === group.id}
       {@render nameField(t('sidebar.group.renameLabel', { name: group.name }))}
     {:else}
-      <div class="head" data-group-head={group.id}>
+      <!-- 右鍵選單與「更多操作」的內容相同 -->
+      <div
+        class="head"
+        class:target={isTarget(group.id)}
+        role="group"
+        aria-label={group.name}
+        data-group-head={group.id}
+        oncontextmenu={contextMenu(() => groupMenu(group))}
+      >
         <button
           type="button"
           class="grp"
@@ -339,14 +453,15 @@
             <span class="sp"></span><span class="tn-badge">{group.members.length}</span>
           {/if}
         </button>
-        <div class="actions" class:shown={menuFor === group.id || dragId === group.id}>
+        <div class="actions" class:shown={isMenuOpen(moreButtons[group.id]) || dragId === group.id}>
           <button
             type="button"
             class="mini"
+            bind:this={moreButtons[group.id]}
             aria-label={t('sidebar.group.more', { name: group.name })}
             aria-haspopup="menu"
-            aria-expanded={menuFor === group.id ? 'true' : 'false'}
-            onclick={() => (menuFor = menuFor === group.id ? null : group.id)}
+            aria-expanded={isMenuOpen(moreButtons[group.id]) ? 'true' : 'false'}
+            onclick={(event) => toggleMenu(event.currentTarget, groupMenu(group), { align: 'end' })}
           >
             <svg class="i dots" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M5 12h.01M12 12h.01M19 12h.01" />
@@ -369,63 +484,12 @@
               </svg>
             </button>
           {/if}
-          {#if menuFor === group.id}
-            <div
-              class="menu"
-              role="menu"
-              aria-label={t('sidebar.group.more', { name: group.name })}
-              {@attach menuKeys({ close: () => (menuFor = null) })}
-            >
-              <button
-                type="button"
-                role="menuitem"
-                tabindex="-1"
-                onclick={() => void startRenaming(group)}
-              >
-                {t('sidebar.group.rename')}
-              </button>
-              {#if visibleIndex > 0}
-                <button
-                  type="button"
-                  role="menuitem"
-                  tabindex="-1"
-                  onclick={() => void move(group, -1)}
-                >
-                  {t('sidebar.group.moveUp')}
-                </button>
-              {/if}
-              {#if visibleIndex < visibleGroups.length - 1}
-                <button
-                  type="button"
-                  role="menuitem"
-                  tabindex="-1"
-                  onclick={() => void move(group, 1)}
-                >
-                  {t('sidebar.group.moveDown')}
-                </button>
-              {/if}
-              <button
-                type="button"
-                role="menuitem"
-                tabindex="-1"
-                class="danger"
-                onclick={() => askDelete(group)}
-              >
-                {t('sidebar.group.delete')}
-              </button>
-            </div>
-          {/if}
         </div>
       </div>
     {/if}
     {#if !group.is_collapsed}
-      {#each group.members as item (item.id)}
-        <a class="tn-nav sub" href={resolve('/cases/[id=integer]', { id: item.id })}>
-          {@render caseName(item)}
-        </a>
-      {:else}
-        <p class="hint">{t('sidebar.group.empty')}</p>
-      {/each}
+      {@render caseRows(group.members, { kind: 'group', id: group.id })}
+      {#if group.members.length === 0}<p class="hint">{t('sidebar.group.empty')}</p>{/if}
     {/if}
   </div>
   {#if dropsAfter === group.id}<div class="drop-end"></div>{/if}
@@ -435,27 +499,23 @@
   {#if addAfter === null}{@render addButton()}{/if}
   {#each shown as block (block.key)}
     {#if block.kind === 'pinned'}
-      {#if sidebar.pinned.length > 0}
-        <button
-          type="button"
-          class="grp"
-          aria-expanded={pinnedOpen ? 'true' : 'false'}
-          onclick={() => toggleBlock('pinned')}
-        >
-          {@render chevron(pinnedOpen)}{t('sidebar.pinned')}
-          {#if !pinnedOpen}
-            <span class="sp"></span><span class="tn-badge">{sidebar.pinned.length}</span>
-          {/if}
-        </button>
-        {#if pinnedOpen}
-          {#each sidebar.pinned as item (item.id)}
-            <a class="tn-nav" href={resolve('/cases/[id=integer]', { id: item.id })}>
-              <svg class="i pin" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" />
-              </svg>{@render caseName(item)}
-            </a>
-          {/each}
-        {/if}
+      <!-- 還沒有釘選時不顯示，拖曳個案時才出現供放開 -->
+      {#if sidebar.pinned.length > 0 || draggingCase}
+        <div data-drop="pinned">
+          <button
+            type="button"
+            class="grp"
+            class:target={isTarget('pinned')}
+            aria-expanded={pinnedOpen ? 'true' : 'false'}
+            onclick={() => toggleBlock('pinned')}
+          >
+            {@render chevron(pinnedOpen)}{t('sidebar.pinned')}
+            {#if !pinnedOpen}
+              <span class="sp"></span><span class="tn-badge">{sidebar.pinned.length}</span>
+            {/if}
+          </button>
+          {#if pinnedOpen}{@render caseRows(sidebar.pinned, { kind: 'pinned' })}{/if}
+        </div>
       {/if}
     {:else if block.kind === 'recent'}
       {#if recent.length > 0}
@@ -469,14 +529,12 @@
         </button>
         {#if recentOpen}
           {#each recent as item (item.id)}
-            <a class="tn-nav sub" href={resolve('/cases/[id=integer]', { id: item.id })}>
-              {@render caseName(item)}
-            </a>
+            {@render caseLink(item, { kind: 'recent' })}
           {/each}
         {/if}
       {/if}
     {:else}
-      {@render groupBlock(block.group, visibleGroups.indexOf(block.group))}
+      {@render groupBlock(block.group)}
     {/if}
     {#if addAfter === block.key}{@render addButton()}{/if}
   {/each}
@@ -660,37 +718,24 @@
   .dragging .grip {
     cursor: grabbing;
   }
-  .menu {
-    position: absolute;
-    right: 0;
-    top: 30px;
-    z-index: 5;
-    min-width: 132px;
-    padding: 6px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-md);
+  /* 拖曳個案：被拖曳的那一列、放開後會加入的區塊、調整順序的插入線 */
+  .dragged {
+    opacity: 0.45;
   }
-  .menu button {
-    display: block;
-    width: 100%;
-    padding: 7px 10px;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: none;
-    font: inherit;
-    font-size: 14px;
-    color: var(--ink);
-    text-align: left;
-    cursor: pointer;
+  .target,
+  .target:hover {
+    background: var(--brand-soft);
+    color: var(--brand-strong);
+    box-shadow: 0 0 0 2px var(--brand);
   }
-  .menu button:hover,
-  .menu button:focus-visible {
-    background: var(--surface-hover);
+  .target .grp {
+    color: inherit;
   }
-  .menu .danger {
-    color: var(--danger);
+  .insert {
+    height: 2px;
+    margin: 0 8px;
+    border-radius: 1px;
+    background: var(--brand-strong);
   }
 
   .naming {

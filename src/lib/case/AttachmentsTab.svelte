@@ -17,6 +17,7 @@
   import Button from '#lib/ui/Button.svelte';
   import DeleteButton from '#lib/ui/DeleteButton.svelte';
   import Loader from '#lib/ui/Loader.svelte';
+  import { contextMenu, type MenuContent } from '#lib/ui/menu.svelte.ts';
   import { showToast } from '#lib/ui/toast.svelte.ts';
   import {
     attachmentErrorText,
@@ -32,6 +33,7 @@
   import AttachmentThumbnail from './AttachmentThumbnail.svelte';
   import DeleteAttachmentDialog from './DeleteAttachmentDialog.svelte';
   import { listenForPaste } from './pasteFiles.ts';
+  import { saveAttachment } from './saveAttachment.ts';
   import SaveAttachmentButton from './SaveAttachmentButton.svelte';
   import { uploadsOf } from './uploads.svelte.ts';
 
@@ -44,10 +46,12 @@
     /** 個案的家庭圖欄位存的參照 */
     genogram: string | null;
     onopen: (item: Attachment) => void;
+    onexternal: (item: Attachment) => void;
     /** 刪除附件或變更所屬的紀錄後，請外層重新讀取；加入檔案後由 uploads 通知 */
     onchanged: () => Promise<void> | void;
   };
-  let { caseId, caseName, items, sessions, genogram, onopen, onchanged }: Props = $props();
+  let { caseId, caseName, items, sessions, genogram, onopen, onexternal, onchanged }: Props =
+    $props();
 
   // 分頁建立時就記下是哪一位個案：外層的 caseId 會跟著網址變，
   // 選擇檔案的視窗開著、或加入途中切換個案時，檔案仍要存到原本的個案
@@ -130,6 +134,28 @@
     }
     await onchanged();
   }
+
+  /** 右鍵選單（畫布 A109）。檔案已不在時（size 是 null）只能刪除 */
+  function fileMenu(item: Attachment): MenuContent {
+    const missing = item.size === null;
+    return {
+      heading: item.fileName,
+      items: [
+        { label: t('files.menu.open'), disabled: missing, run: () => onopen(item) },
+        { label: t('files.menu.external'), disabled: missing, run: () => onexternal(item) },
+        {
+          label: t('files.menu.save'),
+          disabled: missing,
+          run: async () => {
+            const reason = await saveAttachment(item);
+            failed = reason ? { title: t('files.save.failed'), reason } : null;
+          }
+        },
+        'separator',
+        { label: t('files.menu.delete'), danger: true, run: () => (deleting = item) }
+      ]
+    };
+  }
 </script>
 
 <div class="cp-col drop" class:hovering>
@@ -181,7 +207,8 @@
       <span class="cp-cap">{t('files.order')}</span>
     </div>
     {#each items as item (item.reference)}
-      <div class="cp-row file">
+      <!-- 選單裡的功能在這一列都另有按鈕 -->
+      <div class="cp-row file" role="group" oncontextmenu={contextMenu(() => fileMenu(item))}>
         <button
           type="button"
           class="cp-row cp-sp opener"

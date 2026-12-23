@@ -6,6 +6,7 @@
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { resolve } from '$app/paths';
+  import { caseMenu } from '#lib/case/caseActions.svelte.ts';
   import { valueText } from '#lib/case/values.ts';
   import { errorText } from '#lib/errors.ts';
   import { plural, t } from '#lib/i18n/index.svelte.ts';
@@ -51,6 +52,7 @@
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Loader from '#lib/ui/Loader.svelte';
+  import { contextMenu } from '#lib/ui/menu.svelte.ts';
   import { dismissProblem, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
 
   let now = $state(new Date());
@@ -163,6 +165,13 @@
 
   let lastNotes = $derived(excerpt(lastSession?.session?.notes));
   let lastPsychologistNotes = $derived(excerpt(lastSession?.session?.psychologist_notes));
+
+  /** 個案的右鍵選單（畫布 A109） */
+  const menuFor = (caseId: number) =>
+    contextMenu(() => {
+      const item = cases.find((own) => own.id === caseId);
+      return item ? caseMenu(item) : null;
+    });
 
   function countdown(slot: Slot): string {
     const minutes = slot.minutesUntil;
@@ -394,7 +403,7 @@
           <div class="slot">
             <time class:current={slot.state === 'next'}>{slot.time}</time>
             {#if slot.state === 'next'}
-              <div class="note next">
+              <div class="note next" role="group" oncontextmenu={menuFor(slot.caseId)}>
                 <div class="row">
                   <div class="who">
                     <div class="name-line">
@@ -441,7 +450,12 @@
                 {/if}
               </div>
             {:else}
-              <div class="note row" class:pending={slot.state === 'pending'}>
+              <div
+                class="note row"
+                class:pending={slot.state === 'pending'}
+                role="group"
+                oncontextmenu={menuFor(slot.caseId)}
+              >
                 <div class="who">
                   <div class="name-line">
                     <b>{slot.name}</b>
@@ -516,6 +530,7 @@
                       name: item.name,
                       when: when(item.date, item.time)
                     })}
+                    oncontextmenu={menuFor(item.caseId)}
                     onclick={() => startRecord(item.caseId, { date: item.date, time: item.time })}
                   >
                     <b>{item.name}</b>

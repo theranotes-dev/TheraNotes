@@ -12,10 +12,12 @@ vi.mock('@tauri-apps/plugin-opener', () => ({
 const goto = vi.fn();
 vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) }));
 
-import { showRecord } from '#lib/navigation.ts';
+import { exportCase, showRecord } from '#lib/navigation.ts';
 import type { Case, Session } from '#lib/types.ts';
 import type { Attachment } from './attachments.ts';
+import MenuHost from '#lib/ui/MenuHost.svelte';
 import { toasts } from '#lib/ui/toast.svelte.ts';
+import { groupPicking, pickGroups } from './caseActions.svelte.ts';
 import CasePage from './CasePage.svelte';
 import { uploadsOf } from './uploads.svelte.ts';
 
@@ -127,6 +129,7 @@ beforeEach(() => {
 });
 
 async function renderPage() {
+  render(MenuHost);
   render(CasePage, { caseId: 1 });
   await screen.findByRole('heading', { level: 1, name: '測試甲' });
 }
@@ -395,7 +398,65 @@ describe('個案頁', () => {
     await renderPage();
     await fireEvent.click(screen.getByRole('button', { name: '更多操作，包含刪除個案' }));
     await fireEvent.click(screen.getByRole('menuitem', { name: '加入群組' }));
-    expect(await screen.findByText('選擇「測試甲」的群組')).toBeInTheDocument();
+    // 視窗由 AppShell 顯示
+    expect(groupPicking.current).toMatchObject({ id: 1, name: '測試甲' });
+    pickGroups(null);
+  });
+
+  it('點狀態標籤直接變更；改為結案時說明已填入結案日期，並可復原', async () => {
+    const usual = invoke.getMockImplementation()!;
+    const before = { status: '晤談中', close_date: null };
+    const after = { status: '結案', close_date: '2026-12-19' };
+    invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === 'change_case_status') {
+        item = { ...item, case_status: '結案', case_close_date: '2026-12-19' };
+        return { before, after };
+      }
+      return usual(command, args);
+    });
+    await renderPage();
+    await fireEvent.click(screen.getByRole('button', { name: '個案狀態：晤談中，變更狀態' }));
+    const menu = screen.getByRole('menu', { name: '變更狀態' });
+    expect(within(menu).getByRole('menuitemcheckbox', { name: /晤談中/ })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+    await fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: /結案/ }));
+    expect(invoke).toHaveBeenCalledWith(
+      'change_case_status',
+      expect.objectContaining({ caseId: 1, status: '結案' })
+    );
+    expect(
+      await screen.findByRole('button', { name: '個案狀態：結案，變更狀態' })
+    ).toBeInTheDocument();
+    const toast = toasts.find((own) => own.message.includes('結案日期已填入今天'));
+    await toast?.action?.run();
+    expect(invoke).toHaveBeenCalledWith('restore_case_status', { caseId: 1, value: before });
+  });
+
+  it('在紀錄上按右鍵，可只匯出那一筆', async () => {
+    await renderPage();
+    const record = screen.getByRole('heading', { level: 2, name: '第 3 次晤談' });
+    await fireEvent.contextMenu(record, { clientX: 40, clientY: 40 });
+    const menu = screen.getByRole('menu', { name: '第 3 次晤談' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((own) => own.textContent?.trim())
+    ).toEqual(['編輯紀錄', '展開', '匯出此筆紀錄…', '刪除紀錄…']);
+    await fireEvent.click(within(menu).getByRole('menuitem', { name: '匯出此筆紀錄…' }));
+    await fireEvent.click(await screen.findByRole('button', { name: '匯出' }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('export_sessions', {
+        request: expect.objectContaining({ session_ids: [3] })
+      })
+    );
+  });
+
+  it('由右鍵選單匯出時，讀完個案後開啟匯出視窗', async () => {
+    await exportCase(1);
+    await renderPage();
+    expect(await screen.findByText('匯出諮商紀錄')).toBeInTheDocument();
   });
 
   it('從搜尋結果過來時展開那一筆紀錄，已在這一頁時也可以', async () => {

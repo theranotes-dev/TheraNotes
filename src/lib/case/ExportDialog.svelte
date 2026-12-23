@@ -42,11 +42,20 @@
     sessions: Session[];
     /** 刪除個案前的留存 */
     beforeDelete?: boolean;
+    /** 一開始只選這幾筆；沒有時選最近幾次 */
+    initialIds?: number[] | null;
     onclose: () => void;
     /** 匯出完成：筆數與檔案的位置 */
     onexported: (count: number, path: string) => void;
   };
-  let { item, sessions, beforeDelete = false, onclose, onexported }: Props = $props();
+  let {
+    item,
+    sessions,
+    beforeDelete = false,
+    initialIds = null,
+    onclose,
+    onexported
+  }: Props = $props();
 
   let open = $state(true);
   const uid = $props.id();
@@ -57,7 +66,9 @@
   let latestIds = $derived(recentIds(sessions));
 
   // 開啟時的選擇；之後由使用者決定，外層重新讀取紀錄也不改變
-  const selected = new SvelteSet<number>(untrack(() => (beforeDelete ? allIds : latestIds)));
+  const selected = new SvelteSet<number>(
+    untrack(() => initialIds ?? (beforeDelete ? allIds : latestIds))
+  );
   let ranged = $state(false);
   let from = $state('');
   let to = $state('');

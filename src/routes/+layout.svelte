@@ -16,6 +16,7 @@
   import { moveLegacyDrafts } from '#lib/drafts.ts';
   import { getLocale } from '#lib/i18n/index.svelte.ts';
   import { isMac } from '#lib/shortcuts.ts';
+  import MenuHost from '#lib/ui/MenuHost.svelte';
   import { onMount, type Snippet } from 'svelte';
   let { children }: { children: Snippet } = $props();
 
@@ -54,6 +55,9 @@
 
 <!-- 鍵盤快捷鍵與 F1 的說明 -->
 <Shortcuts />
+
+<!-- 右鍵選單與按鈕打開的選單 -->
+<MenuHost />
 
 {#if $isAuthenticated}
   <AppShell>

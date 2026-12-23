@@ -53,6 +53,8 @@ pub struct SidebarCase {
     pub id: i64,
     pub name: String,
     pub client_id: String,
+    /// 目前的狀態，右鍵選單的「變更狀態」用來標示
+    pub case_status: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -75,12 +77,13 @@ fn case_from_row(row: &rusqlite::Row) -> rusqlite::Result<SidebarCase> {
         id: row.get(0)?,
         name: row.get(1)?,
         client_id: row.get(2)?,
+        case_status: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
     })
 }
 
 fn find_case(conn: &Connection, case_id: i64) -> rusqlite::Result<Option<SidebarCase>> {
     conn.query_row(
-        "SELECT id, name, client_id FROM cases WHERE id = ?1",
+        "SELECT id, name, client_id, case_status FROM cases WHERE id = ?1",
         params![case_id],
         case_from_row,
     )
@@ -91,7 +94,7 @@ fn find_case(conn: &Connection, case_id: i64) -> rusqlite::Result<Option<Sidebar
 pub fn load(conn: &Connection) -> Result<SidebarData> {
     let pinned = conn
         .prepare(
-            "SELECT id, name, client_id FROM cases
+            "SELECT id, name, client_id, case_status FROM cases
              WHERE pin_order IS NOT NULL ORDER BY pin_order, id",
         )?
         .query_map([], case_from_row)?
@@ -110,7 +113,7 @@ pub fn load(conn: &Connection) -> Result<SidebarData> {
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
     let mut members = conn.prepare(
-        "SELECT c.id, c.name, c.client_id FROM case_group_members m
+        "SELECT c.id, c.name, c.client_id, c.case_status FROM case_group_members m
          JOIN cases c ON c.id = m.case_id
          WHERE m.group_id = ?1 ORDER BY m.sort_order, m.id",
     )?;
@@ -122,7 +125,7 @@ pub fn load(conn: &Connection) -> Result<SidebarData> {
 
     let recent = conn
         .prepare(
-            "SELECT id, name, client_id FROM cases
+            "SELECT id, name, client_id, case_status FROM cases
              WHERE last_opened_at IS NOT NULL
              ORDER BY last_opened_at DESC, id DESC LIMIT ?1",
         )?

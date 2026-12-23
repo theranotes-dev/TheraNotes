@@ -125,6 +125,23 @@ export function requestExport() {
   window.dispatchEvent(new CustomEvent('export-records'));
 }
 
+let exportFor: number | null = null;
+
+/** 開啟這位個案的個案頁與匯出視窗（右鍵選單） */
+export async function exportCase(caseId: number) {
+  exportFor = caseId;
+  await openCase(caseId);
+  // 已經在這位個案的頁面時不會重新讀取，要另外通知
+  requestExport();
+}
+
+/** 個案頁讀完後取走「要開啟匯出視窗」的要求（只能取一次）；不是這位個案的就不動 */
+export function takeExportRequest(caseId: number): boolean {
+  if (exportFor !== caseId) return false;
+  exportFor = null;
+  return true;
+}
+
 /** 個案新增、修改或刪除後通知側欄等處重新讀取 */
 export function notifyCasesChanged() {
   window.dispatchEvent(new CustomEvent('cases-changed'));

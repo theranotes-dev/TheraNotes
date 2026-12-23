@@ -3207,6 +3207,15 @@ const CLIPBOARD_CLEAR_SECONDS: u64 = 60;
 /// 複製到剪貼簿、等待清除的還原碼。計數用來分辨是哪一次複製排定的清除。
 pub struct CopiedRecoveryCode(pub Mutex<(u64, Option<Zeroizing<String>>)>);
 
+/// 複製個案代號到剪貼簿。
+#[tauri::command]
+fn copy_text(text: String, app_handle: AppHandle) -> Result<(), String> {
+    app_handle
+        .clipboard()
+        .write_text(text)
+        .map_err(|e| e.to_string())
+}
+
 /// 把還原碼複製到剪貼簿，並排定稍後清除。回傳幾秒後清除，供畫面提示。
 #[tauri::command]
 fn copy_recovery_code(
@@ -3989,6 +3998,7 @@ fn main() {
             reset_password_with_recovery_code,
             database_location,
             security_info,
+            copy_text,
             copy_recovery_code,
             recovery_code_save_dir,
             save_recovery_code_file,

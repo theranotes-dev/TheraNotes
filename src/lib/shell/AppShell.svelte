@@ -7,8 +7,11 @@
   import { onMount, type Snippet } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { page } from '$app/state';
+  import CaseDragTip from './CaseDragTip.svelte';
   import SearchDialog from './SearchDialog.svelte';
   import Sidebar from './Sidebar.svelte';
+  import { groupPicking, pickGroups } from '#lib/case/caseActions.svelte.ts';
+  import GroupPicker from '#lib/case/GroupPicker.svelte';
   import Toaster from '#lib/ui/Toaster.svelte';
   import DonationReminder from '#lib/about/DonationReminder.svelte';
   import Tour from '#lib/tour/Tour.svelte';
@@ -104,6 +107,13 @@
 </div>
 
 <SearchDialog />
+<CaseDragTip />
+<!-- 選擇個案的群組：個案頁的「更多操作」與各處的右鍵選單都會開啟 -->
+<GroupPicker
+  bind:open={() => groupPicking.current !== null, (open) => !open && pickGroups(null)}
+  caseId={groupPicking.current?.id ?? 0}
+  name={groupPicking.current?.name ?? ''}
+/>
 <Toaster raised={reminderShown} />
 <DonationReminder bind:shown={reminderShown} />
 <Tour />
