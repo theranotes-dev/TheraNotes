@@ -8,7 +8,8 @@ vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) 
 const page = vi.hoisted(() => ({ route: { id: '/' as string | null }, params: {} }));
 vi.mock('$app/state', () => ({ page }));
 
-import { takeShownRecord } from '#lib/navigation.ts';
+import type { CalendarEvent } from '#lib/calendar/week.ts';
+import { takeShownEvent, takeShownRecord } from '#lib/navigation.ts';
 import type { Case } from '#lib/types.ts';
 import { findClients, highlight, type RecordHit } from './search.svelte.ts';
 import SearchPanel from './SearchPanel.svelte';
@@ -39,6 +40,19 @@ const hit = (id: number, part: RecordHit['part'], fields: Partial<RecordHit> = {
   snippet: { before: '⋯帶來的壓力，', hit: '睡眠', after: '較前兩週穩定。' },
   ...fields
 });
+const events: CalendarEvent[] = [
+  {
+    id: 5,
+    title: '團體督導',
+    event_date: '2026-01-07',
+    start_time: '13:00',
+    end_time: '14:00',
+    repeat_rule: 'weekly',
+    repeat_until: '2026-01-21',
+    notes: '帶筆電',
+    exceptions: []
+  }
+];
 let hits: RecordHit[];
 let failing: boolean;
 const onclose = vi.fn();
@@ -52,6 +66,7 @@ beforeEach(() => {
   invoke.mockReset();
   invoke.mockImplementation(async (command: string) => {
     if (command === 'list_cases') return cases;
+    if (command === 'list_events') return events;
     if (command === 'search_records') {
       if (failing) throw 'database is locked';
       return { total: hits.length, hits };
@@ -133,12 +148,35 @@ describe('搜尋視窗', () => {
   it('沒有結果時說明，按 Enter 不會開啟不相干的功能', async () => {
     const input = await search('不存在');
     await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent('沒有符合的個案或紀錄。')
+      expect(screen.getByRole('status')).toHaveTextContent('沒有符合的個案、紀錄或行程。')
     );
     expect(selected()).toBeNull();
     await fireEvent.keyDown(input, { key: 'Enter' });
     expect(onclose).not.toHaveBeenCalled();
     expect(goto).not.toHaveBeenCalled();
+  });
+
+  it('行程依名稱與備註搜尋，選了就到行事曆的那一天', async () => {
+    const input = await search('督導');
+    const group = await screen.findByRole('group', { name: /^行程\s1$/ });
+    const option = within(group).getByRole('option');
+    expect(option).toHaveTextContent(/團體督導\s*每週/);
+    expect(option).toHaveTextContent('2026-01-21 13:00–14:00');
+    await waitFor(() => expect(selected()).toBe(option));
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onclose).toHaveBeenCalledOnce();
+    expect(goto).toHaveBeenCalledWith(expect.stringMatching(/calendar$/));
+    expect(takeShownEvent()).toEqual({ date: '2026-01-21', key: 'event-5-2026-01-21' });
+    expect(takeShownEvent()).toBeNull();
+  });
+
+  it('行程也可以用日期與時間搜尋，符合的部分有標示', async () => {
+    await search('2026/1/14 13:00');
+    const option = within(await screen.findByRole('group', { name: /^行程\s1$/ })).getByRole(
+      'option'
+    );
+    const marks = [...option.querySelectorAll('mark')].map((mark) => mark.textContent?.trim());
+    expect(marks).toEqual(['2026-01-14', '13:00–14:00']);
   });
 
   it('輸入功能的名稱可以前往', async () => {

@@ -12,10 +12,10 @@
   import { errorText } from '#lib/errors.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { formatMonth, formatWeekday, formatWeekdayBrief, formatYmd } from '#lib/i18n/format.ts';
-  import { editCase, openCase, startRecord } from '#lib/navigation.ts';
+  import { editCase, openCase, startRecord, takeShownEvent } from '#lib/navigation.ts';
   import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
   import { matchCalendarShortcut } from '#lib/shortcuts.ts';
-  import { addDays, normalizeTime, startOfWeek, toYmd } from '#lib/today/schedule.ts';
+  import { addDays, normalizeTime, parseYmd, startOfWeek, toYmd } from '#lib/today/schedule.ts';
   import type { Appointment, Case } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -160,7 +160,25 @@
     void load();
   });
 
+  // ---- 從搜尋結果過來 ----
+
+  /** 讀到那一週之後要移到的行程 */
+  let shownKey = $state<string | null>(null);
+
+  async function goToShownEvent() {
+    const shown = takeShownEvent();
+    const day = shown && parseYmd(shown.date);
+    if (!shown || !day) return;
+    // 每週起始日讀到之後，才知道這一天在哪一週
+    await loadSchedulePreferences().catch(() => undefined);
+    firstDay = startOfWeek(day);
+    shownKey = shown.key;
+  }
+
   onMount(() => {
+    void goToShownEvent();
+    const onShow = () => void goToShownEvent();
+    window.addEventListener('show-event', onShow);
     const timer = setInterval(() => (now = new Date()), 30_000);
     const reload = () => void load();
     window.addEventListener('focus', reload);
@@ -169,6 +187,7 @@
     window.addEventListener('case-deleted', reload);
     return () => {
       clearInterval(timer);
+      window.removeEventListener('show-event', onShow);
       window.removeEventListener('focus', reload);
       window.removeEventListener('cases-changed', reload);
       window.removeEventListener('case-updated', reload);
@@ -187,6 +206,17 @@
     // 視窗較窄時格線不自己捲動，由外層一起捲
     const target = scroller.scrollHeight > scroller.clientHeight ? scroller : body;
     target?.scrollTo?.({ top: Math.max(0, (8 - model.startHour) * HOUR_HEIGHT) });
+  });
+
+  // 從搜尋結果過來時，那一週讀到之後把焦點放在行程上：看得出是哪一個，按 Enter 就能開啟。
+  // 要排在上面捲到 08:00 的後面
+  $effect(() => {
+    if (!shownKey || !loaded || !scroller || !model.dates.length) return;
+    const block = scroller.querySelector<HTMLElement>(`[data-key="${shownKey}"]`);
+    if (!block) return;
+    shownKey = null;
+    block.scrollIntoView?.({ block: 'center' });
+    block.focus({ preventScroll: true });
   });
 
   function goWeek(offset: number) {

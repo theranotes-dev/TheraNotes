@@ -120,6 +120,24 @@ export function takeShownRecord(caseId: number): number | null {
   return sessionId;
 }
 
+type ShownEvent = { date: string; key: string };
+let shownEvent: ShownEvent | null = null;
+
+/** 開啟行事曆並移到行程所在的那一天（從搜尋結果過來）。key 是行事曆上那一格的代號 */
+export async function showEvent(shown: ShownEvent) {
+  shownEvent = shown;
+  await goToCalendar();
+  // 已經在行事曆時不會重新開啟，要另外通知
+  window.dispatchEvent(new CustomEvent('show-event'));
+}
+
+/** 行事曆取走要移到的行程（只能取一次） */
+export function takeShownEvent(): ShownEvent | null {
+  const shown = shownEvent;
+  shownEvent = null;
+  return shown;
+}
+
 /** 開啟目前個案頁的匯出視窗 */
 export function requestExport() {
   window.dispatchEvent(new CustomEvent('export-records'));

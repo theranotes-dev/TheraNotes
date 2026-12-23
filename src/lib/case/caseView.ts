@@ -72,6 +72,7 @@ export const SUMMARY_FIELDS: FieldName[] = [
   'risk_level',
   'report_status',
   'case_open_date',
+  'case_close_date',
   'leave_count'
 ];
 
@@ -133,6 +134,19 @@ function visibilityKey(field: FieldName): string {
 export function isVisible(field: FieldName, visibility: Record<string, boolean> | null): boolean {
   if (!visibility) return true;
   return visibility[visibilityKey(field)] !== false;
+}
+
+/**
+ * 個案頁要不要顯示這個欄位。結案日期預設在設定中關閉，但改成結案時會自動填入，
+ * 所以只要有日期就顯示，否則看不到填了什麼。
+ */
+export function isShown(
+  item: Case,
+  field: FieldName,
+  visibility: Record<string, boolean> | null
+): boolean {
+  if (field === 'case_close_date') return hasValue(item, field);
+  return isVisible(field, visibility);
 }
 
 /** 固定時段的星期幾（1 是週一），例如「週六」 */

@@ -1,5 +1,5 @@
 <!--
-  Ctrl F 搜尋的內容（畫布 A26）：個案、紀錄內容（含心理師札記與紀錄標籤）、功能。
+  Ctrl F 搜尋的內容（畫布 A26）：個案、紀錄內容（含心理師札記與紀錄標籤）、行程、功能。
   焦點一直留在輸入框，上下鍵選擇、Enter 開啟；以 # 開頭時只找標籤。
   沒有符合的結果時不預先選取任何一項，免得按 Enter 開了不相干的功能。
 -->
@@ -8,6 +8,9 @@
   import { onMount, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { page } from '$app/state';
+  import { listEvents } from '#lib/calendar/calendarData.ts';
+  import { findEvents } from '#lib/calendar/findEvents.ts';
+  import type { CalendarEvent } from '#lib/calendar/week.ts';
   import { tagsOf } from '#lib/case/caseView.ts';
   import { valueText } from '#lib/case/values.ts';
   import { formatYmd } from '#lib/i18n/format.ts';
@@ -21,10 +24,12 @@
     openCase,
     requestExport,
     SETTINGS_SECTIONS,
+    showEvent,
     showRecord,
     startNewCase
   } from '#lib/navigation.ts';
   import { shortcutText } from '#lib/shortcuts.ts';
+  import { toYmd } from '#lib/today/schedule.ts';
   import type { Case } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Loader from '#lib/ui/Loader.svelte';
@@ -42,6 +47,8 @@
   const PAUSE_MS = 150;
   /** 個案最多列出幾位 */
   const CLIENT_LIMIT = 20;
+  /** 行程最多列出幾個 */
+  const EVENT_LIMIT = 20;
 
   type Command = { id: string; label: string; keys?: string; run: () => unknown };
 
@@ -76,12 +83,14 @@
   const ALWAYS = ['new-case', 'export'];
 
   let cases = $state.raw<Case[]>([]);
+  let events = $state.raw<CalendarEvent[]>([]);
   let records = $state.raw<RecordResults>({ total: 0, hits: [] });
   /** 紀錄的結果對應的文字；與目前輸入的不同時表示還在搜尋 */
   let searchedFor = $state('');
   let casesFailed = $state(false);
   let recordsFailed = $state(false);
-  let failed = $derived(casesFailed || recordsFailed);
+  let eventsFailed = $state(false);
+  let failed = $derived(casesFailed || recordsFailed || eventsFailed);
   /** 用來搜尋的文字：注音、拼音選字完成前先維持原本的 */
   let settled = $state(untrack(() => query));
   let picked = $state<string | null>(null);
@@ -96,6 +105,8 @@
   let shownClients = $derived(clients.slice(0, CLIENT_LIMIT));
   let hits = $derived(meaningful ? records.hits : []);
   let total = $derived(meaningful ? records.total : 0);
+  let foundEvents = $derived(meaningful ? findEvents(events, term, toYmd(new Date())) : []);
+  let shownEvents = $derived(foundEvents.slice(0, EVENT_LIMIT));
   let matching = $derived(
     term.startsWith('#')
       ? []
@@ -112,6 +123,11 @@
       key: `record-${hit.id}`,
       run: () => showRecord(hit.caseId, hit.id)
     })),
+    ...shownEvents.map(({ event, occurrence }) => ({
+      key: `event-${event.id}`,
+      run: () =>
+        showEvent({ date: occurrence.date, key: `event-${event.id}-${occurrence.original}` })
+    })),
     ...shownCommands.map((command) => ({ key: `command-${command.id}`, run: command.run }))
   ]);
   /** 目前選取的一項：使用者選過的，否則是第一個真正符合的結果 */
@@ -121,10 +137,10 @@
     if (shownClients.length > 0) return options[0].key;
     // 還在搜尋時，畫面上的紀錄是前一次的結果，按 Enter 不可開啟
     if (waiting) return null;
-    if (hits.length > 0) return options[0].key;
+    if (hits.length > 0 || shownEvents.length > 0) return options[0].key;
     return matching.length > 0 ? `command-${matching[0].id}` : null;
   });
-  let nothing = $derived(clients.length === 0 && hits.length === 0);
+  let nothing = $derived(clients.length === 0 && hits.length === 0 && foundEvents.length === 0);
   /** 給螢幕閱讀器的結果說明：焦點留在輸入框，清單的變化不會自己念出來 */
   let spoken = $derived.by(() => {
     // 失敗的說明是 role="alert"，本身就會念出來
@@ -133,7 +149,8 @@
     if (nothing) return t('search.none');
     return [
       clients.length > 0 && t('search.clients', { count: clients.length }),
-      hits.length > 0 && t('search.records', { count: total })
+      hits.length > 0 && t('search.records', { count: total }),
+      foundEvents.length > 0 && t('search.events', { count: foundEvents.length })
     ]
       .filter(Boolean)
       .join(' ');
@@ -146,6 +163,14 @@
     } catch (error) {
       console.error('讀取個案失敗:', error);
       casesFailed = true;
+    }
+  });
+  onMount(async () => {
+    try {
+      events = await listEvents('0000-01-01', '9999-12-31');
+    } catch (error) {
+      console.error('讀取行程失敗:', error);
+      eventsFailed = true;
     }
   });
 
@@ -214,10 +239,14 @@
   }
 </script>
 
-{#snippet marked(text: string)}
-  {#each highlight(text, term) as part, index (index)}{#if part.hit}<mark>
+{#snippet marked(text: string, wanted = term)}
+  {#each highlight(text, wanted) as part, index (index)}{#if part.hit}<mark>
         {part.text}
       </mark>{:else}{part.text}{/if}{/each}
+{/snippet}
+
+{#snippet when(text: string, hit: boolean)}
+  {#if hit}<mark>{text}</mark>{:else}{text}{/if}
 {/snippet}
 
 {#snippet tagLine(tags: string[])}
@@ -355,6 +384,50 @@
       </div>
     {/if}
 
+    {#if shownEvents.length > 0}
+      <div role="group" aria-labelledby="search-{uid}-events">
+        <div class="cp-over over" id="search-{uid}-events">
+          {t('search.events', { count: foundEvents.length })}
+        </div>
+        {#each shownEvents as { event, occurrence, note, text, byDate, byTime } (event.id)}
+          <button
+            type="button"
+            class="cp-row option"
+            role="option"
+            tabindex="-1"
+            id={optionId(`event-${event.id}`)}
+            aria-selected={active === `event-${event.id}`}
+            onmousedown={(event) => event.preventDefault()}
+            onclick={() => choose(`event-${event.id}`)}
+          >
+            <span class="cp-col text">
+              <span class="cp-row heading">
+                <span>{@render marked(event.title, text)}</span>
+                {#if event.repeat_rule !== 'none'}
+                  <span class="tn-tag">{t(`event.repeat.${event.repeat_rule}`)}</span>
+                {/if}
+              </span>
+              {#if note}
+                <span class="cp-cap line">{note.before}<mark>{note.hit}</mark>{note.after}</span>
+              {/if}
+            </span>
+            <span class="cp-mono">
+              {@render when(formatYmd(occurrence.date), byDate)}
+              {@render when(
+                `${occurrence.start.slice(0, 5)}–${occurrence.end.slice(0, 5)}`,
+                byTime
+              )}
+            </span>
+          </button>
+        {/each}
+        {#if foundEvents.length > shownEvents.length}
+          <p class="cp-cap more" role="presentation">
+            {t('search.moreEvents', { count: shownEvents.length })}
+          </p>
+        {/if}
+      </div>
+    {/if}
+
     {#if waiting && hits.length === 0}
       <div class="notice" aria-hidden="true">
         <Loader size="sm" label={t('search.searching')} />
@@ -397,8 +470,6 @@
       <span class="tn-kbd">Enter</span>
       <span class="does">{t('search.open')}</span>
     </span>
-    <span class="cp-sp"></span>
-    <span>{t('search.scope')}</span>
   </div>
 </div>
 

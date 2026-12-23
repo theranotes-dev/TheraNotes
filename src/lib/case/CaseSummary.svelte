@@ -8,6 +8,7 @@
   import {
     fieldLabel,
     fieldText,
+    isShown,
     isVisible,
     SUMMARY_FIELDS,
     tagsOf,
@@ -22,7 +23,7 @@
   };
   let { item, visibility, bare = false }: Props = $props();
 
-  let fields = $derived(SUMMARY_FIELDS.filter((field) => isVisible(field, visibility)));
+  let fields = $derived(SUMMARY_FIELDS.filter((field) => isShown(item, field, visibility)));
   let tags = $derived(isVisible('case_tags', visibility) ? tagsOf(item) : []);
 
   function label(field: FieldName): string {

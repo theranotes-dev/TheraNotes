@@ -12,7 +12,7 @@
     fileName,
     hasValue,
     isMasked,
-    isVisible,
+    isShown,
     maskValue,
     panelTitle,
     type FieldName,
@@ -31,7 +31,7 @@
   let revealed = $state<Record<string, boolean>>({});
 
   function shown(fields: FieldName[]): FieldName[] {
-    return fields.filter((field) => isVisible(field, visibility) && hasValue(item, field));
+    return fields.filter((field) => isShown(item, field, visibility) && hasValue(item, field));
   }
   let fields = $derived(shown(panel.fields));
   let subFields = $derived(panel.sub ? shown(panel.sub.fields) : []);

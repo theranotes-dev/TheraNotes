@@ -109,6 +109,10 @@
     flex: 1;
     min-width: 0;
   }
+  /* Windows（WebView2）會在密碼欄裡加上自己的眼睛圖示，與「顯示」按鈕重複 */
+  .tn-input::-ms-reveal {
+    display: none;
+  }
   .input-row .tn-btn {
     flex: none;
   }

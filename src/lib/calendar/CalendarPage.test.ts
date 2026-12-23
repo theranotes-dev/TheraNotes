@@ -6,7 +6,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(
 const goto = vi.fn();
 vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) }));
 
-import { takeRecordRequest } from '#lib/navigation.ts';
+import { showEvent, takeRecordRequest } from '#lib/navigation.ts';
 import type { Appointment, Case } from '#lib/types.ts';
 import MenuHost from '#lib/ui/MenuHost.svelte';
 import { closeMenu } from '#lib/ui/menu.svelte.ts';
@@ -344,6 +344,20 @@ describe('行事曆', () => {
         })
       })
     );
+  });
+
+  it('從搜尋結果過來時移到那一週，焦點放在行程上', async () => {
+    events = [{ ...events[0], event_date: '2027-02-03' }];
+    await showEvent({ date: '2027-02-03', key: 'event-7-2027-02-03' });
+    render(MenuHost);
+    render(CalendarPage);
+    await waitFor(() => expect(block(/^行政會議/)).toHaveFocus());
+    expect(invoke).toHaveBeenCalledWith('list_events', { from: '2027-02-01', to: '2027-02-07' });
+
+    // 已經開著行事曆時也一樣
+    events = [{ ...events[0], id: 9, title: '研習', event_date: '2026-12-21' }];
+    await showEvent({ date: '2026-12-21', key: 'event-9-2026-12-21' });
+    await waitFor(() => expect(block(/^研習/)).toHaveFocus());
   });
 
   it('讀取失敗時顯示原因與重新讀取', async () => {

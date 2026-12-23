@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.fn();
@@ -401,6 +401,22 @@ describe('個案頁', () => {
     // 視窗由 AppShell 顯示
     expect(groupPicking.current).toMatchObject({ id: 1, name: '測試甲' });
     pickGroups(null);
+  });
+
+  it('有結案日期時，設定關閉這個欄位仍在摘要與基本資料顯示；沒有時不列', async () => {
+    visibility = { show_case_close_date: false };
+    await renderPage();
+    const summary = () => screen.getByRole('complementary', { name: '個案摘要' });
+    expect(within(summary()).queryByText('結案日期')).not.toBeInTheDocument();
+    cleanup();
+
+    item = { ...item, case_status: '結案', case_close_date: '2026-12-23' };
+    await renderPage();
+    expect(within(summary()).getByText('結案日期')).toBeInTheDocument();
+    expect(within(summary()).getByText('2026-12-23')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('tab', { name: '基本資料' }));
+    expect(screen.getByText('2026-12-23')).toBeInTheDocument();
+    expect(screen.queryByText(/已填寫的欄位未顯示/)).not.toBeInTheDocument();
   });
 
   it('點狀態標籤直接變更；改為結案時說明已填入結案日期，並可復原', async () => {

@@ -49,6 +49,7 @@
     CLINICAL_MAIN,
     CLINICAL_SIDE,
     hasValue,
+    isShown,
     isVisible,
     newestFirst,
     scheduleText,
@@ -262,7 +263,7 @@
     if (!current) return 0;
     return BASIC_PANELS.flatMap((panel) => [...panel.fields, ...(panel.sub?.fields ?? [])]).filter(
       (field) =>
-        field !== 'is_recorded' && !isVisible(field, visibility) && hasValue(current, field)
+        field !== 'is_recorded' && !isShown(current, field, visibility) && hasValue(current, field)
     ).length;
   });
   const tabs = $derived(CASE_TABS.filter((id) => id !== 'files' || showFiles));
@@ -286,7 +287,7 @@
     if (!current) return false;
     return panels.some((panel) =>
       [...panel.fields, ...(panel.sub?.fields ?? [])].some(
-        (field) => isVisible(field, visibility) && hasValue(current, field)
+        (field) => isShown(current, field, visibility) && hasValue(current, field)
       )
     );
   }
