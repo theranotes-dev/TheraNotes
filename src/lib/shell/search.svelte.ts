@@ -9,10 +9,15 @@ export type RecordHit = {
   caseId: number;
   caseName: string;
   date: string;
+  time: string | null;
   title: string;
-  /** 在哪個部分找到；private 是心理師札記 */
-  part: 'title' | 'notes' | 'tags' | 'private';
+  /** 在哪個部分找到；private 是心理師札記。日期或時間符合時，name 是另外輸入了個案的姓名或代號，when 是沒有其他文字 */
+  part: 'title' | 'notes' | 'tags' | 'private' | 'name' | 'when';
+  /** name 與 when 時是空的 */
   snippet: { before: string; hit: string; after: string };
+  /** 是不是因為日期、時間符合而找到 */
+  byDate: boolean;
+  byTime: boolean;
 };
 export type RecordResults = { total: number; hits: RecordHit[] };
 

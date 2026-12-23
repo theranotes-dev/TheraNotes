@@ -35,8 +35,11 @@ const hit = (id: number, part: RecordHit['part'], fields: Partial<RecordHit> = {
   caseId: 1,
   caseName: '測試甲',
   date: '2026-12-12',
+  time: '14:00',
   title: '第 4 次晤談',
   part,
+  byDate: false,
+  byTime: false,
   snippet: { before: '⋯帶來的壓力，', hit: '睡眠', after: '較前兩週穩定。' },
   ...fields
 });
@@ -81,7 +84,10 @@ async function search(text: string) {
   await fireEvent.input(input, { target: { value: text } });
   if (text.replace(/^#+/, '').trim()) {
     await waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith('search_records', { query: text.trim() })
+      expect(invoke).toHaveBeenCalledWith(
+        'search_records',
+        expect.objectContaining({ query: text.trim() })
+      )
     );
   }
   return input;
@@ -179,6 +185,27 @@ describe('搜尋視窗', () => {
     expect(marks).toEqual(['2026-01-14', '13:00–14:00']);
   });
 
+  it('紀錄也可以用日期與時間搜尋，符合的部分有標示', async () => {
+    const found = { byDate: true, byTime: true, snippet: { before: '', hit: '', after: '' } };
+    hits = [hit(9, 'name', found), hit(8, 'when', { ...found, byTime: false })];
+    await search('12/12 14:00 測試甲');
+    expect(invoke).toHaveBeenCalledWith('search_records', {
+      query: '12/12 14:00 測試甲',
+      when: {
+        date: { year: null, month: 12, day: 12 },
+        times: [{ from: 840, to: 841 }],
+        text: '測試甲'
+      }
+    });
+    const group = await screen.findByRole('group', { name: /^紀錄內容\s2$/ });
+    const marks = within(group)
+      .getAllByRole('option')
+      .map((option) =>
+        [...option.querySelectorAll('mark')].map((mark) => mark.textContent?.trim())
+      );
+    expect(marks).toEqual([['測試甲', '2026-12-12', '14:00'], ['2026-12-12']]);
+  });
+
   it('輸入功能的名稱可以前往', async () => {
     const input = await search('行事');
     await waitFor(() => expect(selected()).toHaveTextContent('行事曆'));
@@ -208,7 +235,9 @@ describe('搜尋視窗', () => {
     expect(invoke).not.toHaveBeenCalledWith('search_records', expect.anything());
     await fireEvent.input(input, { target: { value: '＃睡眠' }, isComposing: true });
     await fireEvent.compositionEnd(input);
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('search_records', { query: '#睡眠' }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('search_records', { query: '#睡眠', when: null })
+    );
     expect(screen.getByRole('group', { name: /^個案\s2$/ })).toBeInTheDocument();
   });
 

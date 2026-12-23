@@ -11,6 +11,7 @@
   import { listEvents } from '#lib/calendar/calendarData.ts';
   import { findEvents } from '#lib/calendar/findEvents.ts';
   import type { CalendarEvent } from '#lib/calendar/week.ts';
+  import { readWhen } from '#lib/calendar/whenQuery.ts';
   import { tagsOf } from '#lib/case/caseView.ts';
   import { valueText } from '#lib/case/values.ts';
   import { formatYmd } from '#lib/i18n/format.ts';
@@ -34,7 +35,7 @@
   import Alert from '#lib/ui/Alert.svelte';
   import Loader from '#lib/ui/Loader.svelte';
   import { parseHashTags } from '#lib/utils/tagUtils.ts';
-  import { findClients, highlight, type RecordResults } from './search.svelte.ts';
+  import { findClients, highlight, type RecordHit, type RecordResults } from './search.svelte.ts';
 
   type Props = {
     query: string;
@@ -100,6 +101,8 @@
   // 中文輸入法打出來的 # 可能是全形
   let term = $derived(settled.trim().replace(/^[#＃]+/, '#'));
   let meaningful = $derived(term.replace(/^#+/, '').trim() !== '');
+  /** 搜尋文字裡的日期與時間 */
+  let wantedTime = $derived(term.startsWith('#') ? null : readWhen(term));
   let waiting = $derived(meaningful && searchedFor !== term && !recordsFailed);
   let clients = $derived(findClients(cases, term));
   let shownClients = $derived(clients.slice(0, CLIENT_LIMIT));
@@ -176,11 +179,12 @@
 
   $effect(() => {
     const wanted = term;
+    const when = wantedTime;
     if (!meaningful) return;
     let outdated = false;
     const timer = setTimeout(async () => {
       try {
-        const found = await invoke<RecordResults>('search_records', { query: wanted });
+        const found = await invoke<RecordResults>('search_records', { query: wanted, when });
         if (outdated) return;
         records = found;
         searchedFor = wanted;
@@ -230,6 +234,9 @@
       if (active) choose(active);
     }
   }
+
+  /** 紀錄裡要標示的文字：因為日期或時間符合而找到時，不含日期與時間 */
+  const wordsOf = (hit: RecordHit) => (hit.byDate || hit.byTime ? (wantedTime?.text ?? '') : term);
 
   /** 個案的標籤，符合的排在前面 */
   function clientTags(item: Case): string[] {
@@ -355,8 +362,14 @@
             <span class="cp-col text">
               <span class="cp-row heading">
                 <span>
-                  {hit.caseName}{t('common.separator')}{#if hit.part === 'title'}{@render marked(
-                      title
+                  {#if hit.part === 'name'}{@render marked(
+                      hit.caseName,
+                      wordsOf(hit)
+                    )}{:else}{hit.caseName}{/if}{t(
+                    'common.separator'
+                  )}{#if hit.part === 'title'}{@render marked(
+                      title,
+                      wordsOf(hit)
                     )}{:else}{title}{/if}
                 </span>
                 {#if hit.part === 'private'}
@@ -367,13 +380,16 @@
                 {@render tagLine(
                   parseHashTags(hit.snippet.before + hit.snippet.hit + hit.snippet.after)
                 )}
-              {:else if hit.part !== 'title'}
+              {:else if hit.snippet.hit && hit.part !== 'title'}
                 <span class="cp-cap line">
                   {hit.snippet.before}<mark>{hit.snippet.hit}</mark>{hit.snippet.after}
                 </span>
               {/if}
             </span>
-            <span class="cp-mono">{formatYmd(hit.date)}</span>
+            <span class="cp-mono">
+              {@render when(formatYmd(hit.date), hit.byDate)}
+              {#if hit.byTime && hit.time}{@render when(hit.time.slice(0, 5), true)}{/if}
+            </span>
           </button>
         {/each}
         {#if total > hits.length}

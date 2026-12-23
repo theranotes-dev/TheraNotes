@@ -1495,11 +1495,12 @@ fn today_data(
 #[tauri::command(async)]
 fn search_records(
     query: String,
+    when: Option<theranotes_lib::search::When>,
     db_conn: State<DbConnection>,
 ) -> Result<theranotes_lib::search::Found, String> {
     let conn_lock = db_conn.0.lock().unwrap();
     let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
-    theranotes_lib::search::records(conn, &query).map_err(|e| e.to_string())
+    theranotes_lib::search::records(conn, &query, when.as_ref()).map_err(|e| e.to_string())
 }
 
 /// 所有紀錄用過的標籤，一筆紀錄一個字串；新增標籤時用來建議
