@@ -1180,5 +1180,9 @@
   "case.statusChanged.closedOn": "{name}'s status is now {status}. The closing date is {date}",
   "templates.nameKept": "The template name is still “{name}”",
   "event.adjustOnce": "Change only this one",
-  "adjustOnce.title": "Change the time of this “{title}” event"
+  "adjustOnce.title": "Change the time of this “{title}” event",
+  "settings.backup.folder.default": "By default, backups are kept in a hidden folder on this computer and remain after the app is uninstalled. To keep them elsewhere, choose another folder, such as an external drive.",
+  "settings.backup.folder.reset": "Use default folder",
+  "settings.backup.earlier.one": "{count} earlier backup is kept in {path}. The app will not change or delete it.",
+  "settings.backup.earlier.other": "{count} earlier backups are kept in {path}. The app will not change or delete them."
 }

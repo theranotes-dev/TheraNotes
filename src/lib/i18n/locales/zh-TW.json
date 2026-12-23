@@ -1151,5 +1151,8 @@
   "case.statusChanged.closedOn": "{name} 的狀態已改為{status}，結案日期為 {date}",
   "templates.nameKept": "範本名稱維持「{name}」",
   "event.adjustOnce": "僅調整這一次",
-  "adjustOnce.title": "調整「{title}」這一次的時間"
+  "adjustOnce.title": "調整「{title}」這一次的時間",
+  "settings.backup.folder.default": "預設存放於這台電腦的隱藏資料夾，解除安裝程式後仍會保留。若需異地保存，請另選資料夾，例如外接硬碟。",
+  "settings.backup.folder.reset": "改用預設位置",
+  "settings.backup.earlier.other": "另有 {count} 份先前的備份保留於 {path}，程式不會更動或刪除。"
 }

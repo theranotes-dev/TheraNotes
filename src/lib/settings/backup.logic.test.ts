@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backupsFolder, backupWhen, lastBackupAt } from './backup.ts';
+import { backupWhen, lastBackupAt } from './backup.ts';
 
 describe('上次備份', () => {
   const auto = '2026-12-22T08:02:00+08:00';
@@ -21,10 +21,4 @@ describe('上次備份', () => {
     expect(backupWhen(new Date(2026, 11, 21, 23, 58), now)).toBe('昨天 23:58');
     expect(backupWhen(new Date(2026, 11, 18, 8, 2), now)).toBe('2026-12-18 08:02');
   });
-});
-
-it('備份在所選資料夾底下的 backups', () => {
-  expect(backupsFolder('/media/usb/')).toBe('/media/usb/backups');
-  expect(backupsFolder('E:\\Backup')).toBe('E:\\Backup\\backups');
-  expect(backupsFolder('E:\\')).toBe('E:\\backups');
 });

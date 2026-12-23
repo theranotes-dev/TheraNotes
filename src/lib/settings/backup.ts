@@ -14,7 +14,10 @@ export const BACKUP_FINISHED = 'backup-finished';
 
 export type BackupSettings = {
   enabled: boolean;
+  /** 使用者選的資料夾，null 是預設的位置 */
   backup_dir: string | null;
+  /** 預設的位置：這台電腦的隱藏資料夾 */
+  default_folder: string;
   frequency: BackupFrequency;
   keep_count: number;
   last_backup_time: string | null;
@@ -25,7 +28,13 @@ export type BackupSettings = {
 /** 後端找不到備份資料夾時回傳的錯誤代碼 */
 export const FOLDER_MISSING = 'BACKUP_FOLDER_MISSING';
 
-export type BackupSummary = { count: number; totalBytes: number; folderExists: boolean };
+export type BackupSummary = {
+  count: number;
+  totalBytes: number;
+  folderExists: boolean;
+  /** 舊版放在資料庫旁邊的備份，程式不會更動 */
+  earlier?: { folder: string; count: number } | null;
+};
 
 /** 最近一次備份的時間，自動與手動取較晚的；沒有備份過時是 null */
 export function lastBackupAt(
@@ -44,10 +53,4 @@ export function backupWhen(date: Date, now = new Date()): string {
   if (days === 0) return t('today.when.today', { time: formatTime(date) });
   if (days === -1) return t('today.when.yesterday', { time: formatTime(date) });
   return formatDateTime(date);
-}
-
-/** 備份實際放在所選資料夾底下的 backups 子資料夾 */
-export function backupsFolder(folder: string): string {
-  const separator = folder.includes('\\') && !folder.includes('/') ? '\\' : '/';
-  return `${folder.replace(/[\\/]+$/, '')}${separator}backups`;
 }

@@ -35,10 +35,8 @@ beforeEach(() => {
   invoke.mockReset();
   invoke.mockImplementation(async (command: string) => {
     switch (command) {
-      case 'get_backup_settings':
-        return { backup_dir: 'E:\\Backup' };
-      case 'backup_summary':
-        return { count: 3, totalBytes: 1, folderExists: true };
+      case 'restore_start_folder':
+        return 'E:\\Backup\\backups';
       case 'inspect_backup':
         if (inspectError) throw inspectError;
         return info;

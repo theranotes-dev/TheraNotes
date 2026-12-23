@@ -4,6 +4,10 @@ pub mod calendar;
 pub mod backups;
 // 自動備份的設定檔與時機判斷
 pub mod backup_settings;
+
+pub mod device_settings;
+
+pub mod legacy_settings;
 // 從備份檔還原資料庫
 pub mod restore;
 // 變更資料庫位置時的複製

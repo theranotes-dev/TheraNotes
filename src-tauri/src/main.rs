@@ -12,7 +12,8 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use theranotes_lib::attachments;
-use theranotes_lib::backup_settings::{self, BackupChoices, BackupFailure, BackupSettings};
+use theranotes_lib::backup_settings::{BackupChoices, BackupFailure, BackupSettings};
+use theranotes_lib::device_settings::{Database, DeviceSettings};
 use theranotes_lib::export;
 use theranotes_lib::open_file;
 use theranotes_lib::restore;
@@ -156,13 +157,6 @@ struct AppSettings {
     /// 資料庫的檔名。2.0 才開始記錄，沒有時依 `dbfile::locate` 在資料夾裡找
     custom_db_file: Option<String>,
     donation_prompt_shown: Option<bool>, // 是否已顯示過贊助提示
-}
-
-// --- UI 狀態結構 ---
-#[derive(Serialize, Deserialize, Clone, Default)]
-struct UiState {
-    view_mode: Option<String>,     // 'list' 或 'calendar'
-    is_form_visible: Option<bool>, // 新增個案表單是否展開
 }
 
 // --- 欄位可見性設定結構 (v1.6.0) ---
@@ -324,78 +318,20 @@ fn get_settings_path(app_handle: &AppHandle) -> PathBuf {
     config_dir.join("settings.json")
 }
 
-// 取得 system 資料夾路徑（用於存放系統設定檔）
-fn get_system_dir(app_handle: &AppHandle) -> PathBuf {
-    let data_dir = get_data_dir(app_handle);
-    let system_dir = data_dir.join("system");
-
-    // 自動建立 system 資料夾（如果不存在）。所在位置不能寫入時不可中止程式，
-    // 否則之後每次啟動都會當掉；讀取設定時用預設值，儲存時再回報錯誤
-    if !system_dir.exists() {
-        if let Err(e) = fs::create_dir_all(&system_dir) {
-            eprintln!("無法建立 system 資料夾: {}", e);
-        }
-    }
-
-    system_dir
+/// 表單欄位的設定，存在資料庫裡（舊的設定檔登入時已移入，見 `legacy_settings`）
+fn load_field_visibility_settings(conn: &Connection) -> FieldVisibilitySettings {
+    theranotes_lib::preferences::load_form_fields(conn)
+        .and_then(|fields| serde_json::from_value::<FieldVisibilitySettings>(fields).ok())
+        .unwrap_or_default()
+        .merged()
 }
 
-// 載入 UI 狀態
-fn load_ui_state(app_handle: &AppHandle) -> UiState {
-    let system_dir = get_system_dir(app_handle);
-    let ui_state_path = system_dir.join("ui_state.json");
-
-    if ui_state_path.exists() {
-        let content = fs::read_to_string(&ui_state_path).unwrap_or_default();
-        serde_json::from_str(&content).unwrap_or_default()
-    } else {
-        UiState::default()
-    }
-}
-
-// 儲存 UI 狀態
-fn save_ui_state(app_handle: &AppHandle, state: &UiState) -> Result<(), String> {
-    let system_dir = get_system_dir(app_handle);
-    let ui_state_path = system_dir.join("ui_state.json");
-
-    let content = serde_json::to_string_pretty(state).map_err(|e| e.to_string())?;
-    fs::write(&ui_state_path, content).map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-// 載入欄位可見性設定 (v1.6.0)
-fn load_field_visibility_settings(app_handle: &AppHandle) -> FieldVisibilitySettings {
-    let system_dir = get_system_dir(app_handle);
-    let field_visibility_path = system_dir.join("field_visibility.json");
-
-    if field_visibility_path.exists() {
-        let content = fs::read_to_string(&field_visibility_path).unwrap_or_default();
-        serde_json::from_str::<FieldVisibilitySettings>(&content)
-            .unwrap_or_default()
-            .merged()
-    } else {
-        FieldVisibilitySettings::default()
-    }
-}
-
-// 儲存欄位可見性設定 (v1.6.0)
-fn save_field_visibility_settings_file(
-    app_handle: &AppHandle,
+fn save_field_visibility(
+    conn: &Connection,
     settings: &FieldVisibilitySettings,
 ) -> Result<(), String> {
-    let system_dir = get_system_dir(app_handle);
-    let field_visibility_path = system_dir.join("field_visibility.json");
-
-    let content = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
-    // 先寫到旁邊的暫存檔再換過去：寫到一半失敗時，原本的設定還在
-    let tmp = system_dir.join("field_visibility.json.tmp");
-    fs::write(&tmp, content)
-        .and_then(|_| fs::rename(&tmp, &field_visibility_path))
-        .map_err(|e| {
-            let _ = fs::remove_file(&tmp);
-            e.to_string()
-        })?;
-    Ok(())
+    let fields = serde_json::to_value(settings).map_err(|e| e.to_string())?;
+    theranotes_lib::preferences::save_form_fields(conn, &fields).map_err(|e| e.to_string())
 }
 
 fn load_settings(app_handle: &AppHandle) -> AppSettings {
@@ -430,52 +366,6 @@ fn save_settings(app_handle: &AppHandle, settings: &AppSettings) -> Result<(), S
             let _ = fs::remove_file(&tmp);
             e.to_string()
         })
-}
-
-// 自動遷移舊配置檔到 system 資料夾
-fn migrate_config_files_to_system(app_handle: &AppHandle) {
-    let data_dir = get_data_dir(app_handle);
-    let system_dir = get_system_dir(app_handle);
-
-    // 要遷移的檔案列表：(舊路徑來源函式, 檔案名稱)
-    let files_to_migrate = vec![
-        ("ui_state.json", data_dir.join("ui_state.json")),
-        (
-            "backup_settings.json",
-            data_dir.join("backup_settings.json"),
-        ),
-    ];
-
-    // 遷移從資料目錄根目錄的檔案
-    for (filename, old_path) in files_to_migrate {
-        let new_path = system_dir.join(filename);
-
-        // 如果舊位置有檔案，且新位置沒有，則遷移
-        if old_path.exists() && !new_path.exists() {
-            if let Err(e) = fs::copy(&old_path, &new_path) {
-                eprintln!("遷移 {} 失敗: {}", filename, e);
-            } else {
-                println!("已遷移 {} 到 system 資料夾", filename);
-                // 遷移成功後，可選擇刪除舊檔案或保留作為備份
-                // 這裡選擇保留舊檔案作為備份
-            }
-        }
-    }
-
-    // 遷移 field_visibility.json（從安裝路徑的 config_dir）
-    let settings_path = get_settings_path(app_handle);
-    let config_dir = settings_path.parent().unwrap();
-    let old_field_visibility = config_dir.join("field_visibility.json");
-    let new_field_visibility = system_dir.join("field_visibility.json");
-
-    if old_field_visibility.exists() && !new_field_visibility.exists() {
-        if let Err(e) = fs::copy(&old_field_visibility, &new_field_visibility) {
-            eprintln!("遷移 field_visibility.json 失敗: {}", e);
-        } else {
-            println!("已遷移 field_visibility.json 到 system 資料夾");
-            // 保留舊檔案作為備份
-        }
-    }
 }
 
 /// 背景自動整理：定期看一下資料庫有沒有待回收的空間，有就每次回收一小批。
@@ -757,15 +647,20 @@ fn unlock_database(
     // 執行資料庫遷移 (自動升級到最新版本)
     // 升級前先留一份備份。任何一步失敗都整體退回，資料庫維持升級前的樣子。
     // （剛由 .db 升級的檔案已經是最新的結構，原本的 .db 就是備份。）
-    let backup = theranotes_lib::upgrade::migrate_with_backup(&conn, &current_path, true, None)
-        .map_err(|failure| {
-            if db_exists {
-                failure.into()
-            } else {
-                // 建立新資料庫，沒有要升級的資料
-                UnlockFailure::other(failure.detail().unwrap_or_else(|| failure.to_string()))
-            }
-        })?;
+    let backup = theranotes_lib::upgrade::migrate_with_backup(
+        &conn,
+        &current_path,
+        Some(&|| upgrade_backup_folders(&app_handle, &current_path)),
+        None,
+    )
+    .map_err(|failure| {
+        if db_exists {
+            failure.into()
+        } else {
+            // 建立新資料庫，沒有要升級的資料
+            UnlockFailure::other(failure.detail().unwrap_or_else(|| failure.to_string()))
+        }
+    })?;
     if let Some(path) = backup {
         println!("升級前的備份: {}", path.display());
     }
@@ -782,7 +677,19 @@ fn unlock_database(
         _ => None,
     };
 
-    read_database_id(&current_path);
+    let database = Database {
+        id: read_database_id(&current_path),
+        path: current_path.clone(),
+    };
+    // 舊版放在資料庫旁邊的設定檔。移不過去時舊的檔案都還在，下次登入再試
+    if let Err(e) = theranotes_lib::legacy_settings::settle(
+        &device_settings(&app_handle),
+        &conn,
+        &database,
+        &get_settings_path(&app_handle).with_file_name("field_visibility.json"),
+    ) {
+        eprintln!("移轉舊的設定檔失敗: {}", e);
+    }
     // 畫面重新載入後再次登入時，之前的連線還在，先補寫；換了資料庫時已沒有連線，直接清掉
     write_unwritten_drafts(&app_handle);
     app_handle
@@ -2166,10 +2073,10 @@ async fn export_sessions(request: export::Request, app_handle: AppHandle) -> Res
             eprintln!("匯出紀錄失敗：{error}");
             error.code()
         };
-        let settings = serde_json::to_value(load_field_visibility_settings(&app_handle))
-            .map_err(|e| e.to_string())?;
-        let shown_fields = settings.as_object().cloned().unwrap_or_default();
         let content = with_connection(&app_handle, |conn| {
+            let settings = serde_json::to_value(load_field_visibility_settings(conn))
+                .map_err(|e| e.to_string())?;
+            let shown_fields = settings.as_object().cloned().unwrap_or_default();
             let dates = theranotes_lib::preferences::load_format(conn).date_format;
             let now = Local::now().naive_local();
             export::collect(conn, &request, &shown_fields, dates, now).map_err(failed)
@@ -2293,18 +2200,88 @@ fn read_database_id(path: &Path) -> Option<String> {
     id
 }
 
+/// 目前的資料庫
+fn current_database(app_handle: &AppHandle) -> Database {
+    let path = app_handle.state::<DbPath>().0.lock().unwrap().clone();
+    let device = device_settings(app_handle);
+    Database {
+        id: current_database_id(app_handle).or_else(|| device.known_id(&path)),
+        path,
+    }
+}
+
+fn device_settings(app_handle: &AppHandle) -> DeviceSettings {
+    DeviceSettings::new(app_handle.path().app_config_dir().unwrap())
+}
+
 /// 目前資料庫的備份設定與紀錄
 fn load_backup_settings(app_handle: &AppHandle) -> BackupSettings {
-    let database = current_database_id(app_handle);
-    backup_settings::load(&get_system_dir(app_handle), database.as_deref())
+    device_settings(app_handle).backup(&current_database(app_handle))
 }
 
 fn update_backup_settings(app_handle: &AppHandle, change: impl FnOnce(&mut BackupSettings)) {
-    let database = current_database_id(app_handle);
-    let system_dir = get_system_dir(app_handle);
-    if let Err(e) = backup_settings::update(&system_dir, database.as_deref(), change) {
+    let database = current_database(app_handle);
+    if let Err(e) = device_settings(app_handle).update_backup(&database, change) {
         eprintln!("記錄備份結果失敗: {}", e);
     }
+}
+
+/// 預設的備份位置，平常看不到，還原時檔案視窗會直接開在這裡。
+///
+/// 不放在程式資料夾（AppData）：安裝版解除安裝時可以選擇刪除那裡的資料，Microsoft Store 版
+/// 解除安裝時則一定會刪除，備份不能跟著不見。
+fn default_backup_root(app_handle: &AppHandle) -> PathBuf {
+    if cfg!(windows) {
+        let home = app_handle.path().home_dir().unwrap();
+        home.join(".theranotes").join("backups")
+    } else {
+        // macOS 的「資源庫」平常也看不到；移除程式時不會動到這裡
+        let data = app_handle.path().data_dir().unwrap();
+        data.join("TheraNotes Backups")
+    }
+}
+
+/// 目前資料庫在預設的備份位置裡的資料夾
+fn default_backup_folder(app_handle: &AppHandle) -> PathBuf {
+    let root = default_backup_root(app_handle);
+    theranotes_lib::backups::own_folder(&root, &current_database(app_handle))
+}
+
+/// 備份檔實際所在的資料夾：所選資料夾底下的 `backups`，沒有選過時是預設的位置
+fn backups_folder(app_handle: &AppHandle, chosen: Option<&Path>) -> PathBuf {
+    match chosen {
+        Some(folder) => folder.join(theranotes_lib::backups::SUBDIR),
+        None => default_backup_folder(app_handle),
+    }
+}
+
+/// 備份之前確認 [`backups_folder`] 可以使用。所選的資料夾不在時不自己建立，
+/// 外接磁碟沒接時才不會備份到別處
+fn prepare_backups_folder(
+    app_handle: &AppHandle,
+    chosen: Option<&Path>,
+) -> std::io::Result<PathBuf> {
+    match chosen {
+        Some(folder) if !folder.is_dir() => return Err(std::io::ErrorKind::NotFound.into()),
+        Some(_) => {}
+        None => theranotes_lib::backups::prepare_root(&default_backup_root(app_handle))?,
+    }
+    Ok(backups_folder(app_handle, chosen))
+}
+
+/// 放升級前備份的資料夾：預設的備份位置，放不進去時放在資料庫旁邊
+fn upgrade_backup_folders(app_handle: &AppHandle, database: &Path) -> Vec<PathBuf> {
+    let root = default_backup_root(app_handle);
+    let own = theranotes_lib::backups::own_folder(&root, &Database::at(database));
+    let prepared =
+        theranotes_lib::backups::prepare_root(&root).and_then(|()| fs::create_dir_all(&own));
+    let mut folders = Vec::new();
+    match prepared {
+        Ok(()) => folders.push(own),
+        Err(e) => eprintln!("無法建立預設的備份資料夾: {}", e),
+    }
+    folders.extend(database.parent().map(Path::to_path_buf));
+    folders
 }
 
 fn file_name_of(path: &Path) -> Option<String> {
@@ -2312,18 +2289,6 @@ fn file_name_of(path: &Path) -> Option<String> {
 }
 
 // --- 新增的 Tauri Commands ---
-
-#[tauri::command]
-fn get_current_db_dir(app_handle: AppHandle) -> Result<String, String> {
-    let settings = load_settings(&app_handle);
-
-    if let Some(custom_dir) = settings.custom_db_dir {
-        Ok(custom_dir)
-    } else {
-        let default_dir = app_handle.path().app_data_dir().unwrap();
-        Ok(default_dir.to_string_lossy().to_string())
-    }
-}
 
 #[tauri::command]
 fn is_first_run(app_handle: AppHandle) -> Result<bool, String> {
@@ -2399,7 +2364,8 @@ fn set_custom_db_dir(
     // 複製期間不能有其他指令讀寫資料庫，也不能備份
     let _work = begin_whole_file_work();
     let mut connection = db_conn.0.lock().unwrap();
-    let old_path = db_path.0.lock().unwrap().clone();
+    let old = current_database(&app_handle);
+    let old_path = old.path.clone();
 
     // 目標資料夾已有資料庫（.tndb 優先，其次舊版 .db）就用它
     let mut new_db_path = database_in(&new_dir_buf, &old_path);
@@ -2435,7 +2401,16 @@ fn set_custom_db_dir(
     }
 
     *connection = None;
-    *db_path.0.lock().unwrap() = new_db_path;
+    *db_path.0.lock().unwrap() = new_db_path.clone();
+    let device = device_settings(&app_handle);
+    let carried = if copied {
+        device.moved(&old, &new_db_path)
+    } else {
+        device.switched(&old, &Database::at(&new_db_path))
+    };
+    if let Err(e) = carried {
+        eprintln!("沿用備份設定失敗: {}", e);
+    }
     Ok(())
 }
 
@@ -2471,6 +2446,7 @@ fn set_existing_db_path(
 
     let _work = begin_whole_file_work();
     let mut connection = db_conn.0.lock().unwrap();
+    let old = current_database(&app_handle);
 
     // 先存設定：存不進去時目前的資料庫照常使用
     let mut settings = load_settings(&app_handle);
@@ -2480,32 +2456,11 @@ fn set_existing_db_path(
 
     // 關閉現有連線，更新全域路徑（使用完整檔案路徑）
     *connection = None;
-    let old_path = std::mem::replace(&mut *db_path.0.lock().unwrap(), db_file_buf.clone());
-    if let Err(e) = carry_settings(&old_path, &db_file_buf) {
-        eprintln!("沿用設定失敗: {}", e);
+    *db_path.0.lock().unwrap() = db_file_buf.clone();
+    if let Err(e) = device_settings(&app_handle).switched(&old, &Database::at(&db_file_buf)) {
+        eprintln!("沿用備份設定失敗: {}", e);
     }
     Ok(())
-}
-
-/// 改用另一個資料夾的資料庫時，那裡還沒有設定檔（備份、表單欄位）就沿用原本的。
-/// 否則在檔案總管把資料庫搬走再開啟，自動備份會不知不覺停用。失敗不影響使用。
-///
-/// 新的檔案若是原本那一個的複本，另外記下來：開啟舊的複本不可影響原本的備份。
-fn carry_settings(old_path: &Path, new_path: &Path) -> std::io::Result<()> {
-    let (Some(old_dir), Some(new_dir)) = (old_path.parent(), new_path.parent()) else {
-        return Ok(());
-    };
-    let (old_system, new_system) = (old_dir.join("system"), new_dir.join("system"));
-    let old_id = dbfile::database_id(old_path);
-    // 認不出原本是哪一個時也先記在別處，最多只是多備份一次
-    backup_settings::claim_records(&old_system, old_id.as_deref().unwrap_or("unknown"))?;
-    theranotes_lib::relocate::copy_settings(&old_system, &new_system)?;
-    match dbfile::database_id(new_path) {
-        Some(id) if old_id.as_ref() == Some(&id) && !open_file::is_same(old_path, new_path) => {
-            backup_settings::mark_copy(&new_system, &id, old_path)
-        }
-        _ => Ok(()),
-    }
 }
 
 /// 從檔案總管或 Finder 開啟、介面還沒處理的資料庫檔案
@@ -2626,16 +2581,6 @@ fn set_donation_prompt_shown(app_handle: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-fn get_ui_state(app_handle: AppHandle) -> Result<UiState, String> {
-    Ok(load_ui_state(&app_handle))
-}
-
-#[tauri::command]
-fn save_ui_state_cmd(app_handle: AppHandle, state: UiState) -> Result<(), String> {
-    save_ui_state(&app_handle, &state)
-}
-
 // --- 備份與還原相關 Commands ---
 
 /// 找不到備份資料夾時的錯誤代碼，前端據此說明
@@ -2659,16 +2604,17 @@ fn while_database_idle(app_handle: &AppHandle, action: &mut dyn FnMut()) {
     action();
 }
 
-/// 建一份備份，放在 `backup_dir/backups/`。備份期間仍可讀寫資料庫。
+/// 建一份備份，放在 [`backups_folder`]。備份期間仍可讀寫資料庫。
 /// 進度以 backup-progress 事件回報（0 到 100）。
 ///
 /// 呼叫前要先取得 [`begin_whole_file_work`]，記下結果後才放開：
 /// 中途若改用另一個資料庫，結果會記到別的資料庫。
-fn create_backup(app_handle: &AppHandle, backup_dir: &Path) -> Result<PathBuf, String> {
-    if !backup_dir.is_dir() {
-        return Err(BACKUP_FOLDER_MISSING.to_string());
-    }
-    let backups_dir = backup_dir.join(theranotes_lib::backups::SUBDIR);
+fn create_backup(app_handle: &AppHandle, chosen: Option<&Path>) -> Result<PathBuf, String> {
+    let backups_dir =
+        prepare_backups_folder(app_handle, chosen).map_err(|e| match (e.kind(), chosen) {
+            (std::io::ErrorKind::NotFound, Some(_)) => BACKUP_FOLDER_MISSING.to_string(),
+            _ => e.to_string(),
+        })?;
     let current_db_path = app_handle.state::<DbPath>().0.lock().unwrap().clone();
     if !current_db_path.exists() {
         return Err(DB_FILE_NOT_FOUND.to_string());
@@ -2697,11 +2643,11 @@ fn create_backup(app_handle: &AppHandle, backup_dir: &Path) -> Result<PathBuf, S
     Ok(path)
 }
 
-/// 立即備份，回傳備份檔的位置。檔案大時需要一段時間，所以不在主執行緒上執行。
+/// 立即備份，回傳備份檔的位置。`backup_dir` 是 null 時放在預設的位置。檔案大時需要一段時間，所以不在主執行緒上執行。
 #[tauri::command(async)]
-fn backup_database(backup_dir: String, app_handle: AppHandle) -> Result<String, String> {
+fn backup_database(backup_dir: Option<String>, app_handle: AppHandle) -> Result<String, String> {
     let _work = begin_whole_file_work();
-    let path = create_backup(&app_handle, Path::new(&backup_dir))?;
+    let path = create_backup(&app_handle, backup_dir.as_deref().map(Path::new))?;
     // 備份已經完成，時間記不下來時不算失敗。先前自動備份失敗的說明也不再需要，
     // 問題若還在，下一次自動備份會再記錄。
     update_backup_settings(&app_handle, |settings| {
@@ -2818,7 +2764,7 @@ impl RestoreFailure {
 }
 
 /// 還原資料庫。備份可能是 `.tndb`，也可能是 v1.6.x 的 `.db`（以檔案內容判斷），
-/// 還原後一律是 `.tndb`。目前的資料會先備份；備份資料夾無法使用而改放在資料庫旁時，
+/// 還原後一律是 `.tndb`。目前的資料會先備份；所選的備份資料夾無法使用而改放在預設的位置時，
 /// 回傳那份備份的位置，供介面說明，其他情況回傳 null。
 #[tauri::command(async)]
 fn restore_database(
@@ -2834,12 +2780,7 @@ fn restore_database(
     restore::check(&backup, &current).map_err(RestoreFailure::before_closing)?;
     let target = restore_destination(&app_handle, &current, is_signed_in(&app_handle))
         .map_err(RestoreFailure::before_closing)?;
-    // 還原的可能是另一個資料庫，先把目前的備份紀錄記在目前的資料庫
-    if let Some(id) = current_database_id(&app_handle) {
-        if let Err(e) = backup_settings::claim_records(&get_system_dir(&app_handle), &id) {
-            eprintln!("整理備份紀錄失敗: {}", e);
-        }
-    }
+    let replaced = current_database(&app_handle);
 
     // 1. 先把備份的內容準備好，這時還沒有動到目前的資料庫
     let staged = restore::stage(&backup, &target).map_err(failed)?;
@@ -2882,8 +2823,15 @@ fn restore_database(
         }
     }
     remember_database_file(&app_handle, &target);
-    read_database_id(&target);
+    let restored = Database {
+        id: read_database_id(&target),
+        path: target.clone(),
+    };
     *db_path.0.lock().unwrap() = target;
+    // 還原的可能是另一個資料庫，備份的選擇照舊
+    if let Err(e) = device_settings(&app_handle).switched(&replaced, &restored) {
+        eprintln!("沿用備份設定失敗: {}", e);
+    }
     drop(connection);
     println!("資料庫還原完成");
 
@@ -2891,67 +2839,120 @@ fn restore_database(
 }
 
 /// 還原前備份目前的資料，放在設定的備份資料夾；放不進去（例如外接硬碟沒接）時
-/// 改放在資料庫旁，並回傳檔案的位置。
+/// 改放在預設的位置，並回傳檔案的位置。
 fn backup_before_restore(
     app_handle: &AppHandle,
     current: &Path,
 ) -> std::io::Result<Option<PathBuf>> {
-    let database_dir = current.parent().unwrap_or(Path::new("."));
-    let chosen = load_backup_settings(app_handle).folder_or(database_dir);
+    let settings = load_backup_settings(app_handle);
+    let chosen = settings.chosen_folder();
     let now = Local::now().naive_local();
-    let create = |dir: &Path| {
-        theranotes_lib::backups::create_before_restore(
-            current,
-            &dir.join(theranotes_lib::backups::SUBDIR),
-            now,
-        )
+    let create = |chosen: Option<&Path>| {
+        let folder = prepare_backups_folder(app_handle, chosen)?;
+        theranotes_lib::backups::create_before_restore(current, &folder, now)
     };
-    match create(&chosen) {
-        Err(e) if chosen != database_dir => {
-            eprintln!("無法備份到設定的資料夾，改放在資料庫旁: {}", e);
-            create(database_dir).map(Some)
+    match create(chosen) {
+        Err(e) if chosen.is_some() => {
+            eprintln!("無法備份到設定的資料夾，改放在預設的位置: {}", e);
+            create(None).map(Some)
         }
         result => result.map(|_| None),
     }
 }
 
-#[tauri::command]
-fn get_backup_settings(app_handle: AppHandle) -> BackupSettings {
-    load_backup_settings(&app_handle)
+/// 給設定頁的內容：備份的設定，以及預設位置在哪裡
+#[derive(Serialize)]
+struct BackupSettingsView {
+    #[serde(flatten)]
+    settings: BackupSettings,
+    /// 沒有選過資料夾時，備份檔放在這裡
+    default_folder: String,
 }
 
-#[tauri::command]
+impl BackupSettingsView {
+    fn new(app_handle: &AppHandle, settings: BackupSettings) -> Self {
+        Self {
+            settings,
+            default_folder: default_backup_folder(app_handle)
+                .to_string_lossy()
+                .to_string(),
+        }
+    }
+}
+
+#[tauri::command(async)]
+fn get_backup_settings(app_handle: AppHandle) -> BackupSettingsView {
+    BackupSettingsView::new(&app_handle, load_backup_settings(&app_handle))
+}
+
+#[tauri::command(async)]
 fn save_backup_settings(
     app_handle: AppHandle,
     settings: BackupChoices,
-) -> Result<BackupSettings, String> {
-    let database = current_database_id(&app_handle);
-    let system_dir = get_system_dir(&app_handle);
-    backup_settings::apply_choices(&system_dir, database.as_deref(), settings)
-        .map_err(|e| e.to_string())
+) -> Result<BackupSettingsView, String> {
+    let database = current_database(&app_handle);
+    let mut applied = Ok(());
+    let saved = device_settings(&app_handle)
+        .update_backup(&database, |current| applied = current.apply(settings))
+        .map_err(|e| e.to_string())?;
+    applied.map_err(|e| e.to_string())?;
+    Ok(BackupSettingsView::new(&app_handle, saved))
+}
+
+/// 還原時檔案視窗先打開的資料夾：目前的備份位置，那裡還沒有備份時看其他放過備份的地方。
+#[tauri::command(async)]
+fn restore_start_folder(app_handle: AppHandle) -> Option<String> {
+    let settings = load_backup_settings(&app_handle);
+    let chosen = settings.chosen_folder();
+    let database = app_handle.state::<DbPath>().0.lock().unwrap().clone();
+    // 舊版沒有選過位置時，備份在資料庫旁邊
+    let beside = database
+        .parent()
+        .map(|folder| backups_folder(&app_handle, Some(folder)));
+    let own = default_backup_folder(&app_handle);
+    let root = default_backup_root(&app_handle);
+    [Some(backups_folder(&app_handle, chosen)), Some(own), beside]
+        .into_iter()
+        .flatten()
+        .find(|folder| theranotes_lib::backups::has_backups(folder))
+        .or_else(|| {
+            [chosen.map(Path::to_path_buf), Some(root)]
+                .into_iter()
+                .flatten()
+                .find(|folder| folder.is_dir())
+        })
+        .map(|folder| folder.to_string_lossy().to_string())
 }
 
 // --- 欄位可見性設定 Commands (v1.6.0) ---
 
 #[tauri::command]
-fn get_field_visibility_settings(app_handle: AppHandle) -> Result<FieldVisibilitySettings, String> {
-    Ok(load_field_visibility_settings(&app_handle))
+fn get_field_visibility_settings(
+    db_conn: State<DbConnection>,
+) -> Result<FieldVisibilitySettings, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
+    Ok(load_field_visibility_settings(conn))
 }
 
 #[tauri::command]
 fn save_field_visibility_settings(
-    app_handle: AppHandle,
+    db_conn: State<DbConnection>,
     settings: FieldVisibilitySettings,
 ) -> Result<(), String> {
-    save_field_visibility_settings_file(&app_handle, &settings)
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
+    save_field_visibility(conn, &settings)
 }
 
 #[tauri::command]
 fn reset_field_visibility_to_defaults(
-    app_handle: AppHandle,
+    db_conn: State<DbConnection>,
 ) -> Result<FieldVisibilitySettings, String> {
+    let conn_lock = db_conn.0.lock().unwrap();
+    let conn = conn_lock.as_ref().ok_or(NOT_SIGNED_IN)?;
     let default_settings = FieldVisibilitySettings::default();
-    save_field_visibility_settings_file(&app_handle, &default_settings)?;
+    save_field_visibility(conn, &default_settings)?;
     Ok(default_settings)
 }
 
@@ -2963,30 +2964,52 @@ struct BackupSummary {
     total_bytes: u64,
     /// 所選的資料夾是否存在（外接硬碟沒接時是 false）
     folder_exists: bool,
+    /// 使用預設位置時，舊版放在資料庫旁邊的備份。程式不會更動，由使用者決定何時刪除
+    earlier: Option<EarlierBackups>,
 }
 
+#[derive(Serialize)]
+struct EarlierBackups {
+    folder: String,
+    count: usize,
+}
+
+/// `backup_dir` 是 null 時查看預設的位置
 #[tauri::command(async)]
-fn backup_summary(backup_dir: String) -> Result<BackupSummary, String> {
-    let folder = PathBuf::from(&backup_dir);
-    let summary = theranotes_lib::backups::summary(&folder.join(theranotes_lib::backups::SUBDIR))
+fn backup_summary(
+    backup_dir: Option<String>,
+    app_handle: AppHandle,
+) -> Result<BackupSummary, String> {
+    let chosen = backup_dir.map(PathBuf::from);
+    let summary = theranotes_lib::backups::summary(&backups_folder(&app_handle, chosen.as_deref()))
         .map_err(|e| e.to_string())?;
+    let earlier = match &chosen {
+        Some(_) => None,
+        None => earlier_backups(&app_handle),
+    };
     Ok(BackupSummary {
         count: summary.count,
         total_bytes: summary.total_bytes,
-        folder_exists: folder.is_dir(),
+        // 預設的位置會在備份時建立
+        folder_exists: chosen.is_none_or(|folder| folder.is_dir()),
+        earlier,
+    })
+}
+
+fn earlier_backups(app_handle: &AppHandle) -> Option<EarlierBackups> {
+    let database = app_handle.state::<DbPath>().0.lock().unwrap().clone();
+    let folder = backups_folder(app_handle, database.parent());
+    let count = theranotes_lib::backups::summary(&folder).ok()?.count;
+    (count > 0).then(|| EarlierBackups {
+        folder: folder.to_string_lossy().to_string(),
+        count,
     })
 }
 
 /// 執行一次自動備份並記下結果。成功後才清理，最多只留設定的份數。
 /// 與 [`create_backup`] 相同，呼叫前要先取得 [`begin_whole_file_work`]。
 fn run_automatic_backup(app_handle: &AppHandle, settings: &BackupSettings) -> Result<(), String> {
-    let folder = settings
-        .backup_dir
-        .as_deref()
-        .filter(|dir| !dir.trim().is_empty())
-        .map(PathBuf::from)
-        .ok_or_else(|| "未設定備份資料夾".to_string());
-    let result = folder.and_then(|folder| create_backup(app_handle, &folder));
+    let result = create_backup(app_handle, settings.chosen_folder());
     let now = Local::now().to_rfc3339();
     update_backup_settings(app_handle, |saved| match &result {
         Ok(_) => {
@@ -3925,9 +3948,6 @@ fn main() {
                 fs::create_dir_all(&data_dir).expect("無法建立資料夾");
             }
 
-            // 遷移舊配置檔到 system 資料夾（向下相容）
-            migrate_config_files_to_system(app.handle());
-
             let db_path = saved_database_path(app.handle());
 
             app.manage(DbPath(Mutex::new(db_path.clone())));
@@ -4026,7 +4046,6 @@ fn main() {
             get_session_count,
             get_total_session_count,
             get_case_count,
-            get_current_db_dir,
             get_default_db_dirs,
             database_in_folder,
             set_custom_db_dir,
@@ -4051,12 +4070,11 @@ fn main() {
             export_sessions,
             get_donation_prompt_shown,
             set_donation_prompt_shown,
-            get_ui_state,
-            save_ui_state_cmd,
             backup_database,
             restore_database,
             export_database_as_db,
             get_backup_settings,
+            restore_start_folder,
             save_backup_settings,
             inspect_backup,
             check_and_auto_backup,

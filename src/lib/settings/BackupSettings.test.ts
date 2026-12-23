@@ -22,6 +22,8 @@ import { dismissAllToasts, toasts } from '#lib/ui/toast.svelte.ts';
 import type { BackupSettings as Settings, BackupSummary } from './backup.ts';
 import BackupSettings from './BackupSettings.svelte';
 
+const DEFAULT = 'C:\\Users\\測試\\.theranotes\\backups\\TheraNotes-01020304';
+
 let stored: Settings;
 let summary: BackupSummary;
 let legacy: { path: string; count: number; notMoved: number; syncDeletion: boolean };
@@ -34,6 +36,7 @@ beforeEach(() => {
   stored = {
     enabled: true,
     backup_dir: 'E:\\Backup\\TheraNotes',
+    default_folder: DEFAULT,
     frequency: 'on_exit',
     keep_count: 7,
     last_backup_time: today.toISOString(),
@@ -52,8 +55,6 @@ beforeEach(() => {
     switch (command) {
       case 'get_backup_settings':
         return { ...stored };
-      case 'get_current_db_dir':
-        return 'D:\\TheraNotes';
       case 'save_backup_settings':
         stored = { ...stored, ...(args.settings as Partial<Settings>) };
         return { ...stored };
@@ -135,12 +136,35 @@ describe('設定「備份與加密」', () => {
     });
   });
 
-  it('還沒選過資料夾時顯示資料庫的資料夾，啟用時一起存下來', async () => {
+  it('還沒選過資料夾時顯示預設的位置，並說明解除安裝後仍會保留', async () => {
     stored = { ...stored, enabled: false, backup_dir: null };
     await open();
     await fireEvent.click(screen.getByRole('checkbox', { name: '啟用自動備份' }));
-    expect(await screen.findByText('D:\\TheraNotes')).toBeInTheDocument();
-    await waitFor(() => expect(stored.backup_dir).toBe('D:\\TheraNotes'));
+    expect(await screen.findByText(DEFAULT)).toBeInTheDocument();
+    expect(screen.getByText(/解除安裝程式後仍會保留/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '改用預設位置' })).not.toBeInTheDocument();
+    await waitFor(() => expect(stored.enabled).toBe(true));
+    expect(stored.backup_dir).toBeNull();
+    expect(invoke).toHaveBeenCalledWith('backup_summary', { backupDir: null });
+  });
+
+  it('選過其他資料夾時可以改回預設的位置', async () => {
+    await open();
+    await fireEvent.click(screen.getByRole('button', { name: '改用預設位置' }));
+    await waitFor(() => expect(stored.backup_dir).toBeNull());
+    expect(await screen.findByText(DEFAULT)).toBeInTheDocument();
+    expect(invoke).toHaveBeenLastCalledWith('backup_summary', { backupDir: null });
+  });
+
+  it('資料庫旁邊還有舊版的備份時說明位置', async () => {
+    stored = { ...stored, backup_dir: null };
+    summary = { ...summary, earlier: { folder: 'D:\\TheraNotes\\backups', count: 3 } };
+    await open();
+    expect(
+      await screen.findByText(
+        '另有 3 份先前的備份保留於 D:\\TheraNotes\\backups，程式不會更動或刪除。'
+      )
+    ).toBeInTheDocument();
   });
 
   it('選了資料夾就存，並讀取該資料夾的備份', async () => {
@@ -255,6 +279,16 @@ describe('立即備份（畫布 A28）', () => {
     await waitFor(() => expect(toasts.map((toast) => toast.message)).toEqual(['備份完成']));
     expect(await screen.findByText('目前保留 8 份備份，共占用 612 MB。')).toBeInTheDocument();
     expect(unlisten).toHaveBeenCalledTimes(1);
+  });
+
+  it('沒有改資料夾時備份到預設的位置，由程式建立', async () => {
+    stored = { ...stored, backup_dir: null };
+    const dialog = await openBackup();
+    expect(within(dialog).getByLabelText('備份資料夾')).toHaveValue(DEFAULT);
+    await fireEvent.click(within(dialog).getByRole('button', { name: '開始備份' }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('backup_database', { backupDir: null })
+    );
   });
 
   it('失敗時留在對話框說明，可以改資料夾再試', async () => {

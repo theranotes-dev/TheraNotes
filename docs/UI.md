@@ -51,8 +51,12 @@ _English summary at the end._
 - 個案狀態可以在個案頁的狀態標籤、個案清單與側欄的右鍵選單直接修改（`src/lib/case/caseActions.svelte.ts`，後端 `case_status.rs` 只改狀態與結案日期）。改為結案時，結案日期空白才填入今天。
 - 撰寫紀錄時附加的檔案，儲存紀錄後才加入並歸屬於那一筆；草稿只記住檔案位置。
 - 設定頁的新畫面在 `src/lib/settings/`：每個分類由幾個 `SettingsPane`（標題加幾列）組成，一列用 `SettingRow`（左邊名稱與說明，右邊控制項）。設定改了就存，沒有「儲存」按鈕，存不了時在上方說明、控制項回到原本的值。一次改掉許多設定的按鈕（例如表單欄位的「快速套用」），操作訊息附「復原」。表單欄位的分類與快速套用的內容在 `settings/formFields.ts`，新增個案欄位時要一併加上。跟著資料庫走的設定在後端 `preferences.rs`（存在 `app_meta`），前端從 `src/lib/preferences.svelte.ts` 讀寫。開啟程式後先顯示哪一頁由 `AppShell` 在登入後決定，「上次離開的畫面」記在這台電腦（`settings/startPage.ts`）。
-- 備份與還原在 `src/lib/settings/`：`BackupSettings`（設定頁）、`BackupDialog`（立即備份）、`RestoreDialog`（還原，登入前「找不到資料庫」也用它），關閉程式時的備份畫面是 `src/lib/shell/ClosingBackup.svelte`。設定存在這台電腦的 `system/backup_settings.json`，由後端 `backup_settings.rs` 讀寫，前端只送使用者能選的項目，時間紀錄由後端自己記。規則：
-  - 備份放在所選資料夾底下的 `backups/`。所選的資料夾不存在時回報 `BACKUP_FOLDER_MISSING`，不會自己建立，以免外接磁碟沒接時備份到別處。
+- 備份與還原在 `src/lib/settings/`：`BackupSettings`（設定頁）、`BackupDialog`（立即備份）、`RestoreDialog`（還原，登入前「找不到資料庫」也用它），關閉程式時的備份畫面是 `src/lib/shell/ClosingBackup.svelte`。前端只送使用者能選的項目，時間紀錄由後端自己記。規則：
+  - 程式不在 `.tndb` 旁邊建立任何資料夾。表單欄位的設定存在資料庫裡（`preferences.rs`）；備份設定存在這台電腦的程式資料夾（`databases.json`，後端 `device_settings.rs`），每個資料庫各一份，以檔案位置與識別碼辨認。
+  - 沒有選過備份位置時（`backup_dir` 是 null），備份放在這台電腦的隱藏資料夾：Windows 是 `%USERPROFILE%\.theranotes\backups`，macOS 是 `~/Library/Application Support/TheraNotes Backups`，每個資料庫一個子資料夾。不放在程式資料夾（AppData），因為解除安裝時勾選刪除資料，或移除 Microsoft Store 版時會一併刪掉。位置由 `main.rs` 的 `default_backup_root` 決定。
+  - 選過位置時，備份放在所選資料夾底下的 `backups/`。所選的資料夾不存在時回報 `BACKUP_FOLDER_MISSING`，不會自己建立，以免外接磁碟沒接時備份到別處。
+  - 舊版在 `.tndb` 旁的 `system/`：登入時把設定移到新的位置，讀回來確認無誤才刪除程式自己建立的檔案（`legacy_settings.rs`）。資料夾裡還有 1.x 的 `.db` 時先保留，舊版程式可能還在用。舊的 `backups/` 完全不動，設定頁會說明還有幾份、在哪裡。
+  - 還原時檔案視窗先打開備份所在的資料夾（`restore_start_folder`）。
   - 備份期間不擋住其他操作：先整份複製，再與資料庫逐位元組比對，中途有人寫入就重來，試過三次才擋住寫入（`tndb/convert.rs` 的 `copy_open_database`）。備份、匯出、還原、修改密碼一次只進行一項（`main.rs` 的 `WHOLE_FILE_WORK`）。
   - 自動備份失敗會記在設定裡，今日頁與設定頁都會說明；下一次自動或手動備份成功後清除。
   - 還原（`restore.rs`）先檢查檔案、備份目前的資料，再把備份複製到資料庫旁邊並比對內容，最後才換掉資料庫檔案。任何一步失敗，目前的資料都不變。
@@ -61,14 +65,14 @@ _English summary at the end._
   - 變更資料庫位置：先複製並比對（`relocate.rs`），成功才改設定、關閉連線；失敗時不在新位置留下檔案，目前的資料庫照常使用。
   - 不能做到一半的工作（備份、匯出、還原、修改密碼、變更資料庫位置、加入附件）用 `src/lib/shell/closeGuard.ts` 的 `withoutClosing()` 包起來，期間不接受關閉視窗。在背景進行、畫面上看不出來的（加入附件），第二個參數給一句說明，按關閉時會顯示。
   - macOS 按 Command+Q 不會經過關閉視窗，「每次關閉時」的備份改在程式結束的事件裡執行（沒有畫面）。
-  - 同一個資料夾可以有好幾個資料庫，共用設定檔（`system/`）與備份資料夾。備份的選擇共用，時間與失敗紀錄依資料庫的識別碼分開記（`backup_settings.rs`），清理舊備份也只算同一個資料庫的（`convert.rs` 的 `database_id`）。還原的備份來自另一個資料庫時會說明。
+  - 好幾個資料庫可以選同一個備份資料夾，清理舊備份只算同一個資料庫的（`convert.rs` 的 `database_id`）。還原的備份來自另一個資料庫時會說明。
   - 開啟的檔案若是目前資料庫的複本（識別碼相同、兩個檔案都在），記在 `copy_of`，另一個檔案還在時不清理舊備份。
   - 備份與記下結果要在同一次 `begin_whole_file_work()` 裡完成，中途才不會換成另一個資料庫。
   - 還原時資料庫所在的資料夾已不在：尚未登入且預設的資料夾沒有資料庫時改放在那裡，還原前先說明（`restore.rs` 的 `destination`）。
 - 從檔案總管或 Finder 對 `.tndb` 點兩下：`src/lib/shell/OpenedFile.svelte` 處理，後端在 `src-tauri/src/open_file.rs`（判斷檔案能不能直接使用）與 `main.rs` 的 `take_opened_file`。
   - 還沒登入時直接改用那個檔案，已登入時先詢問。解鎖與升級（`authFlow.occupied`）、還原碼等只顯示一次的內容還在畫面上（`holdScreen()`）、`withoutClosing()` 的工作進行時先等。
   - 改用之後，資料庫位置就是那個檔案，資料夾與檔名都記在設定裡。所以備份檔改用還原，暫存資料夾裡的檔案（例如直接從壓縮檔開啟）與不能寫入的檔案不開啟，並說明原因。
-  - 新的資料夾沒有設定檔時，沿用原本資料夾的備份與表單欄位設定。
+  - 那個資料庫還沒有備份設定時，沿用原本資料庫的選擇。表單欄位的設定跟著資料庫走。
   - 選過的資料夾或檔案不在時顯示「找不到資料庫」，不改用預設位置的另一個資料庫（`convert.rs` 的 `saved_path`）。1.x 的設定沒有檔名，登入成功後補記。 預設的資料夾裡另有資料庫時，在同一個畫面列出位置與最後修改時間，由使用者決定（1.x 會不加說明地改用那裡）。
   - 同時只開一個 TheraNotes（single-instance plugin），再次啟動時把檔案交給已開著的那一個。
   - 檔案類型的登記在 `tauri.conf.json` 的 `fileAssociations`（Windows 安裝檔、macOS）與 `packaging/msix/AppxManifest.template.xml`（Microsoft Store），兩處要一致。
@@ -104,7 +108,7 @@ _English summary at the end._
 1. 密碼正確、資料庫需要升級時，`UpgradeDialog.svelte` 先詢問，確認後才升級。升級在背景執行，期間不能關閉視窗。
 2. 沒有完成時（`UPGRADE_FAILED`、`UPGRADE_DISK_FULL`）留在同一個對話框說明，並可再試一次。資料一律維持升級前的樣子：
    - 1.x 的 `.db`：轉換與升級都在 `TheraNotes.upgrading.tndb` 進行，全部完成才改名成 `TheraNotes.tndb`。中途失敗、斷電或被強制關閉時，下次開啟的仍是原本的 `.db`，也仍可用舊版開啟。
-   - `.tndb`：結構在同一個交易裡退回，升級前的備份留在旁邊。
+   - `.tndb`：結構在同一個交易裡退回。升級前的備份放在預設的備份位置（隱藏資料夾），放不進去時才放在資料庫旁邊。
 3. 進入程式後，`src/lib/shell/LegacyAttachmentMove.svelte` 把 1.x 的附件移入資料庫（畫布 A52）。不到 0.3 秒就做完時不顯示進度。
 4. 移入後以 `LegacyCleanupDialog.svelte` 詢問舊檔案的去留（A51）。選「先保留」後不再詢問，程式與原檔不再有關聯；之後仍可在設定頁清除。
 5. 有檔案沒有移入（找不到或無法讀取）時一併說明。每次登入都會再試一次，但數量沒有變多就不再說。

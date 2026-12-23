@@ -102,7 +102,7 @@ pub fn is_same(a: &Path, b: &Path) -> bool {
 
 /// 檔名是不是 TheraNotes 建立的備份：一般備份、還原前與升級前保留的資料。
 /// 只看開頭，複製時加上「(1)」或「複本」的也認得。
-fn is_backup(path: &Path) -> bool {
+pub fn is_backup(path: &Path) -> bool {
     let name = path
         .file_name()
         .unwrap_or_default()
@@ -127,7 +127,7 @@ fn is_temporary(path: &Path, temp_dir: &Path) -> bool {
         })
 }
 
-/// 檔案與所在的資料夾都要能寫入：使用時會在旁邊建立暫存檔與設定檔
+/// 檔案與所在的資料夾都要能寫入：使用時會在旁邊建立暫存檔
 fn is_writable(path: &Path) -> bool {
     if OpenOptions::new()
         .read(true)
