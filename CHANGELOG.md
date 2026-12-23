@@ -2,6 +2,31 @@
 
 本檔案記錄 TheraNotes 各版本的變更。1.6.6 之後的版本由 [release-please](https://github.com/googleapis/release-please) 依 commit 訊息自動產生。
 
+## [2.0.0-beta.4](https://github.com/theranotes-dev/TheraNotes/compare/v2.0.0-beta.3...v2.0.0-beta.4) (2026-12-23)
+
+
+### ✨ 新功能 Features
+
+* **cases:** default the report status of a new client to not applicable and explain a missing regular time ([7447743](https://github.com/theranotes-dev/TheraNotes/commit/74477431f11e7872db6d526a564397c8031752bc))
+* **cases:** show an opened client in the list even when its status is filtered out ([7447743](https://github.com/theranotes-dev/TheraNotes/commit/74477431f11e7872db6d526a564397c8031752bc))
+* **setup:** offer automatic backup as the last step of first-time setup ([7447743](https://github.com/theranotes-dev/TheraNotes/commit/74477431f11e7872db6d526a564397c8031752bc))
+* **sidebar:** move pinned and grouped clients up or down from the right-click menu ([7447743](https://github.com/theranotes-dev/TheraNotes/commit/74477431f11e7872db6d526a564397c8031752bc))
+* **today:** place the cards side by side in narrower windows ([7447743](https://github.com/theranotes-dev/TheraNotes/commit/74477431f11e7872db6d526a564397c8031752bc))
+
+
+### 🐛 錯誤修正 Bug Fixes
+
+* **about:** update the story behind TheraNotes in Chinese and English ([7447743](https://github.com/theranotes-dev/TheraNotes/commit/74477431f11e7872db6d526a564397c8031752bc))
+* **calendar:** scroll to a newly added evening event, and say what to do when saving fails ([85060cd](https://github.com/theranotes-dev/TheraNotes/commit/85060cd221ed5bd0c0f472499c085e07175da397))
+* **cases:** offer to reload when the client list cannot be read, and accept a full-width number sign for tags ([85060cd](https://github.com/theranotes-dev/TheraNotes/commit/85060cd221ed5bd0c0f472499c085e07175da397))
+* **cases:** start typing right away in a new client, and suggest a client code that is not in use ([85060cd](https://github.com/theranotes-dev/TheraNotes/commit/85060cd221ed5bd0c0f472499c085e07175da397))
+* **database:** do not open an empty database file as a new one ([#177](https://github.com/theranotes-dev/TheraNotes/issues/177)) ([671214a](https://github.com/theranotes-dev/TheraNotes/commit/671214aff656469f5dd2719fcfbe8dd51f2e89b4))
+* **records:** make the delete button less prominent than edit ([7447743](https://github.com/theranotes-dev/TheraNotes/commit/74477431f11e7872db6d526a564397c8031752bc))
+* **records:** show untitled records as untitled while editing ([85060cd](https://github.com/theranotes-dev/TheraNotes/commit/85060cd221ed5bd0c0f472499c085e07175da397))
+* **setup:** keep keyboard focus in place between the steps of first-time setup ([85060cd](https://github.com/theranotes-dev/TheraNotes/commit/85060cd221ed5bd0c0f472499c085e07175da397))
+* **ui:** explain a damaged database file and records that no longer exist ([85060cd](https://github.com/theranotes-dev/TheraNotes/commit/85060cd221ed5bd0c0f472499c085e07175da397))
+* **ui:** keep very long names, titles and codes from covering other content ([85060cd](https://github.com/theranotes-dev/TheraNotes/commit/85060cd221ed5bd0c0f472499c085e07175da397))
+
 ## [2.0.0-beta.3](https://github.com/theranotes-dev/TheraNotes/compare/v2.0.0-beta.2...v2.0.0-beta.3) (2026-12-23)
 
 
