@@ -3,6 +3,7 @@
   sessionId 有值是修改既有紀錄，沒有則是新增。
   輸入的內容會自動存成草稿（加密資料庫內），下次開啟同一筆時自動帶入。
   選好的附件在儲存紀錄後才加入（那時才有紀錄可以歸屬），草稿只記住檔案的位置。
+  新增的紀錄會帶入設定中選好的範本；「範本」選單可以套用其他範本，或把內容存為範本（A117、A118）。
 -->
 <script lang="ts">
   import './case.css';
@@ -14,7 +15,12 @@
   import { errorText } from '#lib/errors.ts';
   import { formatTime } from '#lib/i18n/format.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
-  import { notifyCasesChanged, openCase, takeRecordRequest } from '#lib/navigation.ts';
+  import {
+    goToSettings,
+    notifyCasesChanged,
+    openCase,
+    takeRecordRequest
+  } from '#lib/navigation.ts';
   import { toYmd } from '#lib/today/schedule.ts';
   import type { Case, Session } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
@@ -23,12 +29,15 @@
   import { firstInvalidDate } from '#lib/ui/dateGrid.ts';
   import TextField from '#lib/ui/TextField.svelte';
   import Loader from '#lib/ui/Loader.svelte';
-  import { dismissProblem, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
+  import { isMenuOpen, toggleMenu, type MenuEntry } from '#lib/ui/menu.svelte.ts';
+  import { dismissProblem, dismissToast, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
   import { fromPath, UPLOAD_EXTENSIONS } from './attachments.ts';
   import CaseSummary from './CaseSummary.svelte';
   import { newestFirst } from './caseView.ts';
   import RecordList from './RecordList.svelte';
   import RecordTags from './RecordTags.svelte';
+  import { listTemplates, withTemplate, type RecordTemplate } from './recordTemplates.ts';
+  import SaveTemplateDialog from './SaveTemplateDialog.svelte';
   import { uploadsOf } from './uploads.svelte.ts';
   import { valueText } from './values.ts';
 
@@ -80,6 +89,9 @@
   let recordTags = $state<RecordTags>();
   let saving = $state(false);
   let asideTab = $state<AsideTab>('last');
+  let templates = $state.raw<RecordTemplate[]>([]);
+  let templateButton = $state<HTMLButtonElement>();
+  let savingTemplate = $state(false);
 
   let draft: Draft | null = null;
   let left = false;
@@ -176,11 +188,24 @@
     });
   }
 
+  /** 讀取範本，回傳新增紀錄時使用的那一份。讀不到時仍可撰寫，只是沒有範本可用 */
+  async function loadTemplates(): Promise<RecordTemplate | undefined> {
+    try {
+      const loaded = await listTemplates();
+      templates = loaded.templates;
+      return templates.find(({ id }) => id === loaded.default_id);
+    } catch (error) {
+      console.error('讀取紀錄範本失敗:', error);
+      return undefined;
+    }
+  }
+
   async function load() {
     try {
-      const [details, list] = await Promise.all([
+      const [details, list, template] = await Promise.all([
         invoke<Case>('get_case_details', { id: caseId }),
-        invoke<Session[]>('list_sessions', { caseId })
+        invoke<Session[]>('list_sessions', { caseId }),
+        loadTemplates()
       ]);
       const existing = sessionId === null ? null : list.find((entry) => entry.id === sessionId);
       if (sessionId !== null && !existing) {
@@ -214,8 +239,8 @@
           sessionDate: request?.date || toYmd(new Date()),
           sessionTime: request?.time || fixedTime,
           title: t('today.slot.number', { number: list.length + 1 }),
-          notes: '',
-          psychologistNotes: '',
+          notes: template?.notes ?? '',
+          psychologistNotes: template?.psychologist_notes ?? '',
           tags: '',
           files: ''
         };
@@ -241,6 +266,56 @@
     await tick();
     notesInput?.focus({ preventScroll: true });
     notesInput?.setSelectionRange(form.notes.length, form.notes.length);
+  }
+
+  // ── 範本 ────────────────────────────────────
+  let applied: number | null = null;
+
+  /** 套用後又繼續輸入時收起「復原」，免得蓋掉剛打的字 */
+  function typed() {
+    if (applied !== null) dismissToast(applied);
+    applied = null;
+  }
+
+  function applyTemplate(template: RecordTemplate) {
+    const { notes, psychologistNotes } = form;
+    form.notes = withTemplate(notes, template.notes);
+    form.psychologistNotes = withTemplate(psychologistNotes, template.psychologist_notes);
+    applied = showToast(t('templates.applied', { name: template.name }), {
+      action: {
+        label: t('common.undo'),
+        run: () => {
+          form.notes = notes;
+          form.psychologistNotes = psychologistNotes;
+        }
+      }
+    });
+    void startTyping();
+  }
+
+  function openTemplates(button: HTMLElement) {
+    const items: MenuEntry[] = templates.map((template) => ({
+      label: template.name,
+      disabled: !template.notes.trim() && !template.psychologist_notes.trim(),
+      run: () => applyTemplate(template)
+    }));
+    if (items.length > 0) items.push('separator');
+    items.push(
+      {
+        label: t('templates.menu.save'),
+        disabled: !form.notes.trim() && !form.psychologistNotes.trim(),
+        run: () => (savingTemplate = true)
+      },
+      { label: t('templates.menu.manage'), run: () => goToSettings('templates') }
+    );
+    const heading = templates.length > 0 ? t('templates.menu.apply') : t('templates.menu');
+    toggleMenu(button, { heading, items, width: 250 }, { align: 'end' });
+  }
+
+  function templateSaved(template: RecordTemplate) {
+    savingTemplate = false;
+    templates = [...templates, template];
+    showToast(t('templates.saved', { name: template.name }));
   }
 
   async function loadVisibility() {
@@ -473,6 +548,17 @@
           {#if !editingSession && !item.is_flexible_time && item.recurr_start_time}
             <span class="cp-cap time-hint">{t('record.timeHint')}</span>
           {/if}
+          <button
+            bind:this={templateButton}
+            type="button"
+            class="tn-btn templates"
+            aria-haspopup="menu"
+            aria-expanded={isMenuOpen(templateButton)}
+            onclick={(event) => openTemplates(event.currentTarget)}
+          >
+            {t('templates.menu')}
+            <svg class="cp-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+          </button>
         </div>
         <label class="tn-field grow">
           <span>{t('record.notes')}</span>
@@ -480,6 +566,7 @@
             class="tn-input notes"
             bind:this={notesInput}
             placeholder={t('record.notes.placeholder')}
+            oninput={typed}
             bind:value={form.notes}></textarea>
         </label>
         <label class="tn-field">
@@ -489,6 +576,7 @@
             aria-label={t('record.psychologist')}
             aria-describedby="record-private-hint"
             placeholder={t('record.psychologist.placeholder')}
+            oninput={typed}
             bind:value={form.psychologistNotes}></textarea>
           <span class="tn-hint" id="record-private-hint">{t('record.privateHint')}</span>
         </label>
@@ -576,6 +664,16 @@
   {/if}
 </main>
 
+{#if savingTemplate && item}
+  <SaveTemplateDialog
+    notes={form.notes}
+    psychologistNotes={form.psychologistNotes}
+    client={item}
+    onsaved={templateSaved}
+    onclose={() => (savingTemplate = false)}
+  />
+{/if}
+
 <style>
   .page {
     min-height: 100%;
@@ -659,6 +757,10 @@
   .time-hint {
     align-self: flex-end;
     padding-bottom: 11px;
+  }
+  .templates {
+    align-self: flex-end;
+    margin-left: auto;
   }
   .grow {
     flex: 1;

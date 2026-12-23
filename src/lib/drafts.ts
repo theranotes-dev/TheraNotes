@@ -33,8 +33,16 @@ const LEGACY_KEY = /^(newCaseForm_autosave|editCaseForm_autosave_\d+|sessionForm
 
 let legacyMove: Promise<void> | null = null;
 
-/** 開著的表單裡還沒寫入的草稿 */
-const unwritten = new Set<Draft>();
+type Unwritten = Pick<Draft, 'flush'>;
+
+/** 開著的表單裡還沒寫入的草稿，以及其他自動儲存的內容 */
+const unwritten = new Set<Unwritten>();
+
+/** 登記自動儲存的內容，關閉程式前也會寫入。回傳取消登記的函式 */
+export function trackUnwritten(content: Unwritten): () => void {
+  unwritten.add(content);
+  return () => void unwritten.delete(content);
+}
 
 /** 關閉程式前把還沒寫入的草稿寫入。回傳 false 表示有草稿寫不進去 */
 export async function flushDrafts(): Promise<boolean> {

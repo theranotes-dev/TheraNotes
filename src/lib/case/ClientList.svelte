@@ -460,6 +460,9 @@
     overflow-y: auto;
     gap: 2px;
   }
+  .item.dragged {
+    opacity: 0.45;
+  }
   .item {
     display: flex;
     flex-direction: column;
