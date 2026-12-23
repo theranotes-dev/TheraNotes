@@ -1,11 +1,13 @@
 <!--
   修改固定時段的小視窗（畫布 A153）：星期、開始時間、頻率、隔週時輪到哪一週，以及晤談時間不固定。
   幾項要一起改才有意義，所以按「儲存」才存入；改過之後點選別處不會關閉。
+  改過而直接離開頁面或關閉程式時照樣存入，與其他欄位相同。
 -->
 <script lang="ts">
   import './case.css';
   import { invoke } from '@tauri-apps/api/core';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
+  import { trackUnwritten } from '#lib/drafts.ts';
   import { formatList, formatWeekday, formatWeekdayBrief, formatYmd } from '#lib/i18n/format.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { loadSchedulePreferences, schedulePreferences } from '#lib/preferences.svelte.ts';
@@ -13,6 +15,7 @@
   import type { Case } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
+  import { showProblem } from '#lib/ui/toast.svelte.ts';
   import { saveErrorText, type CaseChanges } from './caseEdit.svelte.ts';
   import {
     conflictName,
@@ -49,6 +52,9 @@
   let error = $state('');
   let failed = $state('');
   let saving = $state(false);
+  /** 已經儲存或取消，離開時不必再存 */
+  let settled = false;
+  let destroyed = false;
 
   // 2024-01-01 是星期一
   const weekdays = weekdaysInOrder().map((day) => ({
@@ -97,7 +103,7 @@
     const outside = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Node) || panel?.contains(target) || anchor.contains(target)) return;
-      if (!changed()) oncancel(false);
+      if (!changed()) cancel(false);
     };
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('scroll', place, true);
@@ -118,35 +124,78 @@
     } else form.recurr_day_of_week = day;
   }
 
+  function cancel(refocus: boolean) {
+    settled = true;
+    oncancel(refocus);
+  }
+
+  /** 只填了星期或只填了時間時的說明 */
+  function missing(): string {
+    if (form.is_flexible_time || Boolean(form.recurr_day_of_week) === Boolean(time)) return '';
+    return t(time ? 'case.schedule.dayMissing' : 'case.schedule.timeMissing');
+  }
+
   async function save() {
     if (saving) return;
     failed = '';
-    if (!form.is_flexible_time && Boolean(form.recurr_day_of_week) !== Boolean(time)) {
-      error = t(time ? 'case.schedule.dayMissing' : 'case.schedule.timeMissing');
+    error = missing();
+    if (error) {
       panel?.querySelector<HTMLElement>(time ? 'button' : 'input[type="time"]')?.focus();
       return;
     }
     if (!changed()) {
-      oncancel(true);
+      cancel(true);
       return;
     }
+    await store();
+  }
+
+  let storing: Promise<boolean> | null = null;
+  function store(): Promise<boolean> {
+    storing ??= write().finally(() => (storing = null));
+    return storing;
+  }
+
+  async function write(): Promise<boolean> {
     saving = true;
+    settled = true;
     try {
       await onsave(scheduleChanges(form, today));
+      return true;
     } catch (reason) {
       console.error('儲存固定時段失敗:', reason);
+      settled = false;
       failed = saveErrorText(reason);
+      if (destroyed) showProblem(failedTitle(), failed);
+      return false;
     } finally {
       saving = false;
     }
   }
+
+  const failedTitle = () => t('case.fieldFailed', { label: t('caseField.schedule') });
+
+  // 關閉程式前也要存入；只填了一半而不能存的不擋下關閉
+  onMount(() =>
+    trackUnwritten({
+      flush: async () => storing ?? (settled || !changed() || Boolean(missing()) || store())
+    })
+  );
+
+  onDestroy(() => {
+    destroyed = true;
+    if (settled || !changed()) return;
+    const reason = missing();
+    if (reason) showProblem(failedTitle(), reason);
+    else void store();
+  });
 
   function onkeydown(event: KeyboardEvent) {
     if (event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      oncancel(true);
+      cancel(true);
     } else if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
       event.preventDefault();
       void save();
@@ -247,13 +296,13 @@
     </div>
   {/if}
   {#if failed}
-    <Alert tone="danger" title={t('case.fieldFailed', { label: t('caseField.schedule') })}>
+    <Alert tone="danger" title={failedTitle()}>
       {failed}
     </Alert>
   {/if}
 
   <div class="cp-row actions">
-    <Button onclick={() => oncancel(true)}>{t('common.cancel')}</Button>
+    <Button onclick={() => cancel(true)}>{t('common.cancel')}</Button>
     <Button variant="primary" disabled={saving} onclick={() => void save()}>
       {t('common.save')}
     </Button>

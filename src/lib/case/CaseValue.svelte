@@ -9,6 +9,7 @@
   import { open as pickFiles } from '@tauri-apps/plugin-dialog';
   import { onDestroy, tick, untrack } from 'svelte';
   import { trackUnwritten } from '#lib/drafts.ts';
+  import { formatYmd } from '#lib/i18n/format.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import type { Case } from '#lib/types.ts';
   import Button from '#lib/ui/Button.svelte';
@@ -136,18 +137,26 @@
 
   async function write(): Promise<boolean> {
     refused = true;
-    // 無法辨識的日期由日期欄位自己說明
-    if (kind === 'date' && firstInvalidDate(root)) return false;
+    // 還在這一頁時，無法辨識的日期由日期欄位自己說明
+    if (kind === 'date' && firstInvalidDate(root)) {
+      return fail(t('dateField.invalid', { example: formatYmd(new Date()) }));
+    }
     tagInput?.commit();
-    const value = tidy(kind, text);
+    const typed = text;
+    const value = tidy(kind, typed);
     if (!changed()) {
       close();
       return true;
     }
     error = missingText(field, value);
-    if (error) return fail();
+    if (error) return fail(error);
     try {
       await editing?.save({ [field]: value || null }, label);
+      if (text !== typed && !destroyed) {
+        // 儲存的期間又打了字：留在修改狀態，之後再存一次
+        refused = false;
+        return false;
+      }
       close();
       return true;
     } catch (reason) {
@@ -155,19 +164,31 @@
       refused = code.startsWith('CASE_CLIENT_ID') || code.startsWith('CASE_NAME');
       if (!refused) console.error('儲存個案資料失敗:', reason);
       error = saveErrorText(reason);
-      return fail();
+      return fail(error);
     }
   }
 
-  function fail(): false {
+  function fail(reason: string): false {
     // 已經離開這一頁，輸入框不在了，改用訊息說明
-    if (destroyed) showProblem(t('case.fieldFailed', { label }), error);
+    if (destroyed) showProblem(t('case.fieldFailed', { label }), reason);
     return false;
+  }
+
+  /** 關閉程式前存入。不能存的內容（例如空白的姓名）不擋下關閉 */
+  async function flush(): Promise<boolean> {
+    if ((await commit()) || refused) return true;
+    // 沒有錯誤卻沒存完：儲存的期間又打了字
+    return !error && ((await commit()) || refused);
   }
 
   async function backToValue() {
     await tick();
     trigger?.focus();
+  }
+
+  /** 儲存並回到顯示的樣子。存不了時留在輸入框 */
+  async function finish() {
+    if (await commit()) await backToValue();
   }
 
   function cancel() {
@@ -176,10 +197,11 @@
     close();
     void backToValue();
     if (lost) {
-      showUndoable(t('case.editCancelled'), () => {
-        editing?.resume(field, typed);
+      const undo = () => {
+        void editing?.reopen(field, typed);
         return false;
-      });
+      };
+      showUndoable(t('case.editCancelled'), undo, item.id);
     }
   }
 
@@ -194,10 +216,9 @@
     });
   });
 
-  // 關閉程式前也要存入；不能存的內容（例如空白的姓名）不擋下關閉
   $effect(() => {
     if (!active) return;
-    return trackUnwritten({ flush: async () => (await commit()) || refused });
+    return trackUnwritten({ flush });
   });
 
   onDestroy(() => {
@@ -222,7 +243,7 @@
       }
       leaving = false;
     };
-    const onSave = () => void commit();
+    const onSave = () => void finish();
     document.addEventListener('pointerdown', down, true);
     document.addEventListener('pointerup', up, true);
     // Ctrl S
@@ -257,7 +278,7 @@
       if (await commit()) await moveOn(event.shiftKey ? -1 : 1);
     } else if (event.key === 'Enter' && kind !== 'long') {
       event.preventDefault();
-      if (await commit()) await backToValue();
+      await finish();
     }
   }
 
@@ -395,13 +416,9 @@
     onkeydown={onEditorKey}
   >
     {#if kind === 'date'}
-      <DateField {label} compact bind:value={text} onpick={() => void commit().then(backToValue)} />
+      <DateField {label} compact bind:value={text} onpick={() => void finish()} />
     {:else if kind === 'tags'}
-      <RecordTags
-        bind:this={tagInput}
-        bind:value={text}
-        ondone={() => void commit().then(backToValue)}
-      />
+      <RecordTags bind:this={tagInput} bind:value={text} ondone={() => void finish()} />
     {:else if kind === 'long'}
       <textarea
         class="tn-input ed long"
@@ -415,7 +432,7 @@
         <span class="cp-cap" id="{uid}-hint">{t('case.long.hint')}</span>
         <span class="cp-sp"></span>
         <Button variant="ghost" onclick={cancel}>{t('common.cancel')}</Button>
-        <Button variant="primary" onclick={() => void commit().then(backToValue)}>
+        <Button variant="primary" onclick={() => void finish()}>
           {t('common.save')}
         </Button>
       </span>

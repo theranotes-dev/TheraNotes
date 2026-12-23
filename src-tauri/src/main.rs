@@ -12,7 +12,9 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use theranotes_lib::attachments;
-use theranotes_lib::backup_settings::{BackupChoices, BackupFailure, BackupSettings};
+use theranotes_lib::backup_settings::{
+    BackupChoices, BackupFailure, BackupSchedule, BackupSettings,
+};
 use theranotes_lib::device_settings::{Database, DeviceSettings};
 use theranotes_lib::export;
 use theranotes_lib::open_file;
@@ -689,6 +691,15 @@ fn unlock_database(
         &get_settings_path(&app_handle).with_file_name("field_visibility.json"),
     ) {
         eprintln!("移轉舊的設定檔失敗: {}", e);
+    }
+    // 在這台電腦啟用了自動備份：資料庫裡也要有紀錄（舊版啟用的還沒有，還原舊備份後也會不見）
+    match device_settings(&app_handle).backup(&database) {
+        Ok(settings) => {
+            if let Some(schedule) = settings.schedule() {
+                note_backup_schedule(&conn, Some(&schedule));
+            }
+        }
+        Err(e) => eprintln!("讀取備份設定失敗: {}", e),
     }
     // 畫面重新載入後再次登入時，之前的連線還在，先補寫；換了資料庫時已沒有連線，直接清掉
     write_unwritten_drafts(&app_handle);
@@ -2167,7 +2178,7 @@ fn device_settings(app_handle: &AppHandle) -> DeviceSettings {
 }
 
 /// 目前資料庫的備份設定與紀錄
-fn load_backup_settings(app_handle: &AppHandle) -> BackupSettings {
+fn load_backup_settings(app_handle: &AppHandle) -> std::io::Result<BackupSettings> {
     device_settings(app_handle).backup(&current_database(app_handle))
 }
 
@@ -2605,6 +2616,7 @@ fn backup_database(backup_dir: Option<String>, app_handle: AppHandle) -> Result<
     update_backup_settings(&app_handle, |settings| {
         settings.last_manual_backup_time = Some(Local::now().to_rfc3339());
         settings.last_failure = None;
+        settings.add_created(path.clone());
     });
     Ok(path.to_string_lossy().to_string())
 }
@@ -2796,7 +2808,7 @@ fn backup_before_restore(
     app_handle: &AppHandle,
     current: &Path,
 ) -> std::io::Result<Option<PathBuf>> {
-    let settings = load_backup_settings(app_handle);
+    let settings = load_backup_settings(app_handle)?;
     let chosen = settings.chosen_folder();
     let now = Local::now().naive_local();
     let create = |chosen: Option<&Path>| {
@@ -2819,22 +2831,43 @@ struct BackupSettingsView {
     settings: BackupSettings,
     /// 沒有選過資料夾時，備份檔放在這裡
     default_folder: String,
+    /// 這個資料庫啟用過自動備份，但在這台電腦還沒有決定要不要啟用（換了電腦，或重新安裝過）
+    enabled_elsewhere: Option<BackupSchedule>,
 }
 
 impl BackupSettingsView {
-    fn new(app_handle: &AppHandle, settings: BackupSettings) -> Self {
+    fn new(app_handle: &AppHandle, mut settings: BackupSettings) -> Self {
+        // 介面用不到，不必每次都傳
+        settings.created.clear();
+        let enabled_elsewhere = settings
+            .undecided()
+            .then(|| {
+                let connection = app_handle.state::<DbConnection>();
+                let connection = connection.0.lock().unwrap();
+                theranotes_lib::preferences::load_backup_schedule(connection.as_ref()?)
+            })
+            .flatten();
         Self {
             settings,
             default_folder: default_backup_folder(app_handle)
                 .to_string_lossy()
                 .to_string(),
+            enabled_elsewhere,
         }
     }
 }
 
+/// 把自動備份的選擇也記在資料庫裡，換一台電腦時才能提醒。記不下來不影響這台電腦的備份
+fn note_backup_schedule(conn: &Connection, schedule: Option<&BackupSchedule>) {
+    if let Err(e) = theranotes_lib::preferences::save_backup_schedule(conn, schedule) {
+        eprintln!("在資料庫記錄自動備份的選擇失敗: {}", e);
+    }
+}
+
 #[tauri::command(async)]
-fn get_backup_settings(app_handle: AppHandle) -> BackupSettingsView {
-    BackupSettingsView::new(&app_handle, load_backup_settings(&app_handle))
+fn get_backup_settings(app_handle: AppHandle) -> Result<BackupSettingsView, String> {
+    let settings = load_backup_settings(&app_handle).map_err(|e| e.to_string())?;
+    Ok(BackupSettingsView::new(&app_handle, settings))
 }
 
 #[tauri::command(async)]
@@ -2844,17 +2877,33 @@ fn save_backup_settings(
 ) -> Result<BackupSettingsView, String> {
     let database = current_database(&app_handle);
     let mut applied = Ok(());
+    let mut was_enabled = false;
     let saved = device_settings(&app_handle)
-        .update_backup(&database, |current| applied = current.apply(settings))
+        .update_backup(&database, |current| {
+            was_enabled = current.enabled;
+            applied = current.apply(settings);
+        })
         .map_err(|e| e.to_string())?;
     applied.map_err(|e| e.to_string())?;
+    // 原本就沒有啟用時不改資料庫裡的：只是決定這台電腦不備份，其他電腦仍然啟用
+    if saved.enabled || was_enabled {
+        if let Some(conn) = app_handle
+            .state::<DbConnection>()
+            .0
+            .lock()
+            .unwrap()
+            .as_ref()
+        {
+            note_backup_schedule(conn, saved.schedule().as_ref());
+        }
+    }
     Ok(BackupSettingsView::new(&app_handle, saved))
 }
 
 /// 還原時檔案視窗先打開的資料夾：目前的備份位置，那裡還沒有備份時看其他放過備份的地方。
 #[tauri::command(async)]
 fn restore_start_folder(app_handle: AppHandle) -> Option<String> {
-    let settings = load_backup_settings(&app_handle);
+    let settings = load_backup_settings(&app_handle).unwrap_or_default();
     let chosen = settings.chosen_folder();
     let database = app_handle.state::<DbPath>().0.lock().unwrap().clone();
     // 舊版沒有選過位置時，備份在資料庫旁邊
@@ -2964,9 +3013,10 @@ fn run_automatic_backup(app_handle: &AppHandle, settings: &BackupSettings) -> Re
     let result = create_backup(app_handle, settings.chosen_folder());
     let now = Local::now().to_rfc3339();
     update_backup_settings(app_handle, |saved| match &result {
-        Ok(_) => {
+        Ok(path) => {
             saved.last_backup_time = Some(now);
             saved.last_failure = None;
+            saved.add_created(path.clone());
         }
         Err(detail) => {
             saved.last_failure = Some(BackupFailure {
@@ -2976,11 +3026,7 @@ fn run_automatic_backup(app_handle: &AppHandle, settings: &BackupSettings) -> Re
         }
     });
     let created = result?;
-    if !settings.may_prune() {
-        return Ok(());
-    }
-    let backups_dir = created.parent().unwrap_or(Path::new("."));
-    match theranotes_lib::backups::prune(backups_dir, settings.keep_count, &created) {
+    match remove_old_backups(app_handle, settings.keep_count, &created) {
         Ok(removed) => {
             for path in &removed {
                 println!("已刪除舊備份: {}", path.display());
@@ -2990,6 +3036,22 @@ fn run_automatic_backup(app_handle: &AppHandle, settings: &BackupSettings) -> Re
         Err(e) => eprintln!("清理舊備份失敗: {}", e),
     }
     Ok(())
+}
+
+/// 剛完成 `created`，清掉超過份數的舊備份。資料庫另有複本時只清理這個檔案自己建立的
+fn remove_old_backups(
+    app_handle: &AppHandle,
+    keep: u32,
+    created: &Path,
+) -> std::io::Result<Vec<PathBuf>> {
+    let database = current_database(app_handle);
+    let device = device_settings(app_handle);
+    let own = device
+        .has_copy(&database)?
+        .then(|| device.backup(&database).map(|settings| settings.created))
+        .transpose()?;
+    let backups_dir = created.parent().unwrap_or(Path::new("."));
+    theranotes_lib::backups::prune(backups_dir, keep, created, own.as_deref())
 }
 
 fn is_signed_in(app_handle: &AppHandle) -> bool {
@@ -3009,7 +3071,7 @@ fn check_and_auto_backup(app_handle: AppHandle) -> Result<bool, String> {
     if !is_signed_in(&app_handle) {
         return Ok(false);
     }
-    let settings = load_backup_settings(&app_handle);
+    let settings = load_backup_settings(&app_handle).map_err(|e| e.to_string())?;
     if !settings.due_on_startup(Local::now()) {
         return Ok(false);
     }
@@ -3020,7 +3082,8 @@ fn check_and_auto_backup(app_handle: AppHandle) -> Result<bool, String> {
 /// 關閉時是否要自動備份。這次沒有登入過就沒有新的內容，不必再備份一次。
 #[tauri::command(async)]
 fn backup_due_on_exit(app_handle: AppHandle) -> bool {
-    is_signed_in(&app_handle) && load_backup_settings(&app_handle).due_on_exit()
+    is_signed_in(&app_handle)
+        && load_backup_settings(&app_handle).is_ok_and(|settings| settings.due_on_exit())
 }
 
 /// 這次關閉的自動備份是否已經開始（完成、失敗或被使用者略過都算）
@@ -3035,7 +3098,7 @@ fn auto_backup_on_exit(app_handle: AppHandle) -> Result<(), String> {
         .0
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let _work = begin_whole_file_work();
-    let settings = load_backup_settings(&app_handle);
+    let settings = load_backup_settings(&app_handle).map_err(|e| e.to_string())?;
     run_automatic_backup(&app_handle, &settings)
 }
 

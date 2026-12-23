@@ -1177,5 +1177,12 @@
   "clientList.expand": "展開個案清單",
   "clientList.allStatuses": "所有狀態",
   "shortcuts.toggleSidebar": "收合或展開側欄",
-  "shortcuts.toggleClientList": "收合或展開個案清單"
+  "shortcuts.toggleClientList": "收合或展開個案清單",
+  "today.backup.undecided": "此資料庫先前已啟用自動備份，但這台電腦尚未啟用。",
+  "today.backup.turnOn": "啟用自動備份",
+  "today.backup.notHere": "這台電腦不備份",
+  "today.backup.turnedOn": "已啟用自動備份",
+  "clientList.sort.nextSession.short": "依下次晤談排序",
+  "clientList.sort.name.short": "依姓名排序",
+  "clientList.sort.createdAt.short": "依建立日期排序"
 }

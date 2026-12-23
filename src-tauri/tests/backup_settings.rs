@@ -44,6 +44,8 @@ fn choices_do_not_touch_the_records() {
         BackupSettings {
             frequency: "on_exit".into(),
             keep_count: 100,
+            // 使用者在這台電腦決定過了
+            chosen: true,
             ..before
         }
     );

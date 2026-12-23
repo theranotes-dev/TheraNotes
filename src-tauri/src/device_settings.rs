@@ -7,7 +7,7 @@
 //! 在檔案總管搬移或改名後仍認得；複製成兩份時則各記各的。
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -20,6 +20,8 @@ use crate::open_file;
 use crate::tndb::convert;
 
 pub const FILE_NAME: &str = "databases.json";
+/// 內容讀不懂的設定檔改成這個名稱留著，不直接蓋掉
+pub const DAMAGED_FILE_NAME: &str = "databases.json.damaged";
 
 /// 一個資料庫檔案
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,21 +84,36 @@ impl DeviceSettings {
         }
     }
 
-    fn read(&self) -> Vec<Entry> {
-        fs::read_to_string(self.folder.join(FILE_NAME))
-            .ok()
-            .and_then(|content| serde_json::from_str::<Saved>(&content).ok())
-            .unwrap_or_default()
-            .databases
+    /// 讀不到（例如暫時被其他程式鎖住）時回傳錯誤，不能當成沒有設定：
+    /// 接著寫入就會把所有資料庫的設定都蓋掉。呼叫前要先取得 [`LOCK`]。
+    fn read(&self) -> io::Result<Vec<Entry>> {
+        let path = self.folder.join(FILE_NAME);
+        let content = match fs::read(&path) {
+            Ok(content) => content,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        };
+        match serde_json::from_slice::<Saved>(&content) {
+            Ok(saved) => Ok(saved.databases),
+            Err(error) => {
+                eprintln!("設定檔的內容讀不懂，改名後重新開始: {}", error);
+                fs::rename(&path, self.folder.join(DAMAGED_FILE_NAME))?;
+                Ok(Vec::new())
+            }
+        }
     }
 
-    /// 先寫到旁邊的暫存檔再換過去：寫到一半失敗時，原本的設定還在
+    /// 先寫到旁邊的暫存檔、確認寫入磁碟再換過去：寫到一半失敗或斷電時，原本的設定還在
     fn write(&self, databases: Vec<Entry>) -> io::Result<()> {
         fs::create_dir_all(&self.folder)?;
         let tmp = self.folder.join(format!("{FILE_NAME}.tmp"));
         let content = serde_json::to_string_pretty(&Saved { databases })?;
-        let result =
-            fs::write(&tmp, content).and_then(|()| fs::rename(&tmp, self.folder.join(FILE_NAME)));
+        let result = fs::File::create(&tmp)
+            .and_then(|mut file| {
+                file.write_all(content.as_bytes())?;
+                file.sync_all()
+            })
+            .and_then(|()| fs::rename(&tmp, self.folder.join(FILE_NAME)));
         if result.is_err() {
             let _ = fs::remove_file(&tmp);
         }
@@ -107,7 +124,7 @@ impl DeviceSettings {
     ///
     /// 1. 同一個位置的同一個資料庫。
     /// 2. 識別碼相同、位置不同：原本的檔案已經不在，就是搬了位置，沿用同一筆；還在，就是複本，
-    ///    另記一筆並視為還沒有備份過。
+    ///    另記一筆並視為還沒有備份過。由 v1.6.x 的 `.db` 升級而來的（原檔留在旁邊），視為搬了位置。
     /// 3. 位置相同、識別碼不同：檔案換成了另一個資料庫（例如還原），沿用選擇，紀錄從頭開始。
     fn find(entries: &[Entry], database: &Database) -> Option<Found> {
         let path = database.path_text();
@@ -139,6 +156,7 @@ impl DeviceSettings {
         let still_there = |index: &usize| {
             let other = Path::new(&entries[*index].path);
             !open_file::is_same(other, &database.path)
+                && !is_upgraded(other, &database.path)
                 && convert::database_id(other).as_ref() == Some(id)
         };
         if let Some(&moved) = others.iter().rev().find(|index| !still_there(index)) {
@@ -194,19 +212,42 @@ impl DeviceSettings {
     }
 
     /// 備份的設定與紀錄。沒有設定過時是預設值（未啟用）
-    pub fn backup(&self, database: &Database) -> BackupSettings {
-        Self::find_or_legacy(&self.read(), database)
+    pub fn backup(&self, database: &Database) -> io::Result<BackupSettings> {
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(Self::find_or_legacy(&self.read()?, database)
             .map(|found| found.entry.backup)
-            .unwrap_or_default()
+            .unwrap_or_default())
+    }
+
+    /// 是否還有（或可能還有）另一個檔案與 `database` 的識別碼相同，也就是互為複本。
+    ///
+    /// 兩者的備份從內容分辨不出屬於哪一個，預設也放在同一個資料夾，清理舊備份時只能清掉
+    /// 自己建立的，否則會把另一個檔案的備份逐一清掉。
+    pub fn has_copy(&self, database: &Database) -> io::Result<bool> {
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let entries = self.read()?;
+        let noted = Self::find(&entries, database).and_then(|found| found.entry.backup.copy_of);
+        let others = entries
+            .iter()
+            .filter(|entry| entry.id.is_some() && entry.id == database.id)
+            .map(|entry| entry.path.as_str());
+        Ok(noted.as_deref().into_iter().chain(others).any(|other| {
+            let other = Path::new(other);
+            other != database.path
+                && !open_file::is_same(other, &database.path)
+                && !is_upgraded(other, &database.path)
+                && may_be(other, database)
+        }))
     }
 
     /// 記得的識別碼。檔案暫時不在（例如外接硬碟沒接）時，用它找到這個資料庫的備份
     pub fn known_id(&self, path: &Path) -> Option<String> {
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let database = Database {
             path: path.to_path_buf(),
             id: None,
         };
-        Self::find(&self.read(), &database)?.entry.id
+        Self::find(&self.read().ok()?, &database)?.entry.id
     }
 
     /// 讀出備份的設定、修改再寫回，回傳存入的內容
@@ -216,7 +257,7 @@ impl DeviceSettings {
         change: impl FnOnce(&mut BackupSettings),
     ) -> io::Result<BackupSettings> {
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut entries = self.read();
+        let mut entries = self.read()?;
         let mut found = Self::find_or_legacy(&entries, database).unwrap_or_else(|| Found {
             index: None,
             entry: Entry {
@@ -237,7 +278,7 @@ impl DeviceSettings {
     /// 原位置的檔案若之後又被開啟，就是複本。
     pub fn moved(&self, from: &Database, to: &Path) -> io::Result<()> {
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut entries = self.read();
+        let mut entries = self.read()?;
         let Some(mut found) = Self::find_or_legacy(&entries, from) else {
             return Ok(());
         };
@@ -250,7 +291,7 @@ impl DeviceSettings {
     /// 自動備份會不知不覺停用。
     pub fn switched(&self, from: &Database, to: &Database) -> io::Result<()> {
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut entries = self.read();
+        let mut entries = self.read()?;
         let found = Self::find_or_legacy(&entries, to).or_else(|| {
             let original = Self::find_or_legacy(&entries, from)?.entry;
             Some(Found {
@@ -281,7 +322,7 @@ impl DeviceSettings {
         others: &[Database],
     ) -> io::Result<Option<Value>> {
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let before = self.read();
+        let before = self.read()?;
         let mut entries = before.clone();
         let form_fields = legacy.form_fields();
         // 舊的設定檔若沒有分開記，好幾個資料庫裡分不出紀錄是哪一個的，都視為還沒有備份過
@@ -317,10 +358,30 @@ impl DeviceSettings {
         }
         if entries != before {
             self.write(entries.clone())?;
-            if self.read() != entries {
+            if self.read()? != entries {
                 return Err(io::Error::other("寫入的設定與讀回的不同"));
             }
         }
         Ok(Self::find(&entries, database).and_then(|found| found.entry.form_fields))
     }
+}
+
+/// `new` 是否為 `old`（v1.6.x 的 `.db`）升級後的檔案：同一個資料夾、檔名相同。
+/// 升級後原檔留在旁邊，但不再使用，不算另一個資料庫。
+fn is_upgraded(old: &Path, new: &Path) -> bool {
+    old.parent() == new.parent()
+        && old.file_stem() == new.file_stem()
+        && old
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("db"))
+        && convert::has_tndb_extension(new)
+}
+
+/// `path` 是不是與 `database` 識別碼相同的檔案。所在的硬碟沒接或檔案讀不到時無法確定，視為是
+fn may_be(path: &Path, database: &Database) -> bool {
+    if !path.exists() {
+        return !path.parent().is_some_and(Path::is_dir);
+    }
+    let id = convert::database_id(path);
+    id.is_none() || id == database.id
 }

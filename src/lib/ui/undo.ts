@@ -5,11 +5,13 @@ import { dismissToast, isLatestAction, showToast } from './toast.svelte.ts';
 /** 回傳 false 表示沒有復原成功（已另外說明），或不需要說「已復原」 */
 type Undo = () => unknown;
 
-let last: { toast: number; run: Undo } | null = null;
+let last: { toast: number; caseId?: number; run: Undo } | null = null;
 
-export function showUndoable(message: string, undo: Undo) {
+/** `caseId`：在哪一位個案的頁面做的。儲存較慢、完成時已換到另一位個案時，不由 Ctrl Z 復原 */
+export function showUndoable(message: string, undo: Undo, caseId?: number) {
   const entry = {
     toast: 0,
+    caseId,
     run: () => {
       if (last === entry) last = null;
       return undo();
@@ -21,10 +23,11 @@ export function showUndoable(message: string, undo: Undo) {
   last = entry;
 }
 
-/** 復原最後一個操作（Ctrl Z） */
-export async function undoLast() {
+/** 在 `caseId` 的頁面復原最後一個操作（Ctrl Z） */
+export async function undoLast(caseId: number) {
   // 之後又做了別的可復原操作時，不可復原使用者以為的另一個
   if (!last || !isLatestAction(last.toast)) return;
+  if (last.caseId !== undefined && last.caseId !== caseId) return;
   dismissToast(last.toast);
   if ((await last.run()) !== false) showToast(t('calendar.undone'));
 }

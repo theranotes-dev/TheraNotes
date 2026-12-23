@@ -7,7 +7,8 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(
 const pick = vi.fn();
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: (...args: unknown[]) => pick(...args) }));
 vi.mock('@tauri-apps/plugin-opener', () => ({ revealItemInDir: vi.fn() }));
-vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+const goto = vi.fn();
+vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => goto(...args) }));
 
 import { flushDrafts } from '#lib/drafts.ts';
 import type { Case } from '#lib/types.ts';
@@ -19,6 +20,8 @@ import CasePage from './CasePage.svelte';
 let item: Record<string, unknown>;
 let draft: string | null;
 let refuse: string | null;
+/** 有值時，儲存要等它完成 */
+let slow: Promise<void> | null;
 
 const calls = (command: string) =>
   invoke.mock.calls.filter((call) => call[0] === command).map((call) => call[1]);
@@ -54,6 +57,8 @@ beforeEach(() => {
   };
   draft = null;
   refuse = null;
+  slow = null;
+  goto.mockReset();
   toasts.length = 0;
   problems.length = 0;
   pick.mockReset();
@@ -63,6 +68,7 @@ beforeEach(() => {
       case 'get_case_details':
         return { ...item };
       case 'update_case_fields': {
+        if (slow) await slow;
         if (refuse) throw refuse;
         const changes = args.changes as Record<string, unknown>;
         const before = Object.fromEntries(
@@ -103,6 +109,16 @@ async function renderPage(tab?: string) {
   await screen.findByRole('heading', { level: 1, name: '測試甲' });
   if (tab) await fireEvent.click(screen.getByRole('tab', { name: tab }));
   return page;
+}
+
+/** 讓儲存停在途中，呼叫回傳的函式才完成 */
+function holdSaving(): () => void {
+  let release = () => {};
+  slow = new Promise((resolve) => (release = resolve));
+  return () => {
+    slow = null;
+    release();
+  };
 }
 
 /** 點選畫面上別的地方 */
@@ -200,6 +216,72 @@ describe('文字欄位', () => {
     await fireEvent.input(input('晤談地點'), { target: { value: '線上' } });
     expect(await flushDrafts()).toBe(true);
     expect(updates()).toEqual([{ counseling_location: '線上' }]);
+  });
+});
+
+describe('儲存途中與離開頁面', () => {
+  const editPlace = async (value: string) => {
+    await fireEvent.click(await field('晤談地點：諮商室 B'));
+    await fireEvent.input(input('晤談地點'), { target: { value } });
+  };
+
+  it('儲存途中又打的字不會不見，再按一次就存入', async () => {
+    await renderPage();
+    await editPlace('線上');
+    const release = holdSaving();
+    await fireEvent.keyDown(input('晤談地點'), { key: 'Enter' });
+    await fireEvent.input(input('晤談地點'), { target: { value: '線上（視訊）' } });
+    release();
+    await waitFor(() => expect(toasts.at(-1)?.message).toBe('晤談地點已更新'));
+    expect(input('晤談地點')).toHaveValue('線上（視訊）');
+    await fireEvent.keyDown(input('晤談地點'), { key: 'Enter' });
+    await field('晤談地點：線上（視訊）');
+    expect(updates()).toHaveLength(2);
+  });
+
+  it('關閉程式時，儲存途中又打的字也會存入', async () => {
+    await renderPage();
+    await editPlace('線上');
+    const release = holdSaving();
+    const closing = flushDrafts();
+    await fireEvent.input(input('晤談地點'), { target: { value: '線上（視訊）' } });
+    release();
+    expect(await closing).toBe(true);
+    expect(updates().at(-1)).toEqual({ counseling_location: '線上（視訊）' });
+  });
+
+  it('Ctrl S 儲存後焦點留在這個欄位', async () => {
+    await renderPage();
+    await editPlace('線上');
+    window.dispatchEvent(new CustomEvent('app-save-trigger'));
+    const saved = await field('晤談地點：線上');
+    await waitFor(() => expect(saved).toHaveFocus());
+  });
+
+  it('儲存完成時已換到另一位個案：Ctrl Z 不會改到前一位', async () => {
+    const page = await renderPage();
+    await editPlace('線上');
+    const release = holdSaving();
+    page.unmount();
+    render(CasePage, { caseId: 2 });
+    await field('晤談地點：諮商室 B');
+    release();
+    await waitFor(() => expect(toasts.at(-1)?.message).toBe('晤談地點已更新'));
+    await fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    expect(updates()).toHaveLength(1);
+    // 訊息上的「復原」仍然有效
+    await toasts.at(-1)?.action?.run();
+    expect(calls('update_case_fields').at(-1)).toMatchObject({ caseId: 1 });
+  });
+
+  it('看不懂的日期在離開分頁時說明，不會不聲不響地不見', async () => {
+    await renderPage();
+    await fireEvent.click(await field('開案日期：2026-11-21'));
+    await fireEvent.input(input('開案日期'), { target: { value: '不是日期' } });
+    await fireEvent.click(screen.getByRole('tab', { name: '基本資料' }));
+    await waitFor(() => expect(problems.at(-1)?.title).toBe('無法更新開案日期'));
+    expect(problems.at(-1)?.body).toContain('無法辨識的日期');
+    expect(updates()).toEqual([]);
   });
 });
 
@@ -327,6 +409,49 @@ describe('固定時段', () => {
   });
 });
 
+describe('固定時段改到一半就離開', () => {
+  const change = async (label: string, value?: string) => {
+    await renderPage();
+    await fireEvent.click(await field('固定時段：每週六 14:00'));
+    const panel = screen.getByRole('dialog', { name: '修改固定時段' });
+    if (value === undefined) {
+      await fireEvent.click(within(panel).getByRole('button', { name: label }));
+    } else await fireEvent.input(within(panel).getByLabelText(label), { target: { value } });
+  };
+  const leave = () => fireEvent.click(screen.getByRole('tab', { name: '基本資料' }));
+
+  it('存入修改的內容，並可復原', async () => {
+    await change('星期二');
+    await leave();
+    await waitFor(() => expect(toasts.at(-1)?.message).toBe('固定時段已更新'));
+    expect(updates()).toHaveLength(1);
+    expect(updates()[0]).toMatchObject({ recurr_day_of_week: 2 });
+  });
+
+  it('只填了一半時說明', async () => {
+    await change('固定開始時間', '');
+    await leave();
+    await waitFor(() => expect(problems.at(-1)?.title).toBe('無法更新固定時段'));
+    expect(problems.at(-1)?.body).toBe('請填寫固定開始時間。');
+    expect(updates()).toEqual([]);
+  });
+
+  it('存不了時以訊息說明', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await change('星期二');
+    refuse = 'NOT_SIGNED_IN';
+    await leave();
+    await waitFor(() => expect(problems.at(-1)?.title).toBe('無法更新固定時段'));
+  });
+
+  it('關閉程式前存入；只填了一半時不擋下關閉', async () => {
+    await change('星期二');
+    expect(await flushDrafts()).toBe(true);
+    expect(updates()).toHaveLength(1);
+    expect(screen.queryByRole('dialog', { name: '修改固定時段' })).not.toBeInTheDocument();
+  });
+});
+
 describe('個案標籤', () => {
   it('Enter 加入標籤，點選別處時一起存入', async () => {
     await renderPage();
@@ -369,6 +494,26 @@ describe('長篇文字', () => {
     await toasts.at(-1)?.action?.run();
     await waitFor(() => expect(input('個案概念化')).toHaveValue('改寫中'));
     expect(updates()).toEqual([]);
+  });
+
+  it('取消後換到別的分頁再復原，會回到原本的分頁', async () => {
+    await open();
+    await fireEvent.input(input('個案概念化'), { target: { value: '改寫中' } });
+    await fireEvent.keyDown(input('個案概念化'), { key: 'Escape' });
+    await fireEvent.click(screen.getByRole('tab', { name: '基本資料' }));
+    await toasts.at(-1)?.action?.run();
+    await waitFor(() => expect(input('個案概念化')).toHaveValue('改寫中'));
+    expect(screen.getByRole('tab', { name: '臨床資訊' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('取消後離開這位個案再復原，回到個案頁並詢問是否繼續編輯', async () => {
+    const page = await open();
+    await fireEvent.input(input('個案概念化'), { target: { value: '改寫中' } });
+    await fireEvent.keyDown(input('個案概念化'), { key: 'Escape' });
+    page.unmount();
+    await toasts.at(-1)?.action?.run();
+    await waitFor(() => expect(goto).toHaveBeenCalledWith(expect.stringMatching(/\/cases\/1$/)));
+    expect(JSON.parse(draft ?? '')).toEqual({ field: 'case_conceptualization', value: '改寫中' });
   });
 
   it('上次沒有儲存就關閉的內容，可以繼續編輯或捨棄', async () => {

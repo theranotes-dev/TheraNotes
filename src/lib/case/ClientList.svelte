@@ -355,7 +355,9 @@
         onchange={(event) => changeSort(event.currentTarget.value)}
       >
         {#each SORT_OPTIONS as option (option)}
-          <option value={option}>{t(`clientList.sort.${option}`)}</option>
+          <option value={option}>
+            {t(compact ? `clientList.sort.${option}.short` : `clientList.sort.${option}`)}
+          </option>
         {/each}
       </select>
     {/if}

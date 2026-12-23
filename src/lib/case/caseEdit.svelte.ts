@@ -5,7 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { createDraft, type Draft } from '#lib/drafts.ts';
 import { errorText } from '#lib/errors.ts';
 import { t } from '#lib/i18n/index.svelte.ts';
-import { notifyCasesChanged } from '#lib/navigation.ts';
+import { notifyCasesChanged, openCase } from '#lib/navigation.ts';
 import type { Case } from '#lib/types.ts';
 import { showProblem } from '#lib/ui/toast.svelte.ts';
 import { showUndoable } from '#lib/ui/undo.ts';
@@ -116,6 +116,8 @@ export function saveErrorText(error: unknown): string {
       return t('caseForm.error.taken');
     case 'CASE_NAME_EMPTY':
       return t('caseForm.error.name');
+    case 'CASE_ATTACHMENT_MISSING':
+      return t('files.error.notFound');
     default:
       return errorText(error);
   }
@@ -139,6 +141,8 @@ type Page = {
   apply: (changes: CaseChanges) => void;
   /** 加入了附件，要重新讀取附件清單 */
   filesChanged: () => void;
+  /** 切換到有這個欄位的分頁 */
+  showField: (field: FieldName) => Promise<void>;
 };
 
 /** 個案頁交給各欄位的功能。沒有這個物件的地方（撰寫紀錄旁的摘要）只能看 */
@@ -151,6 +155,8 @@ export class CaseEditing {
   readonly caseId: number;
   #page: Page;
   #draft: Draft;
+  /** 已離開這位個案的頁面 */
+  #left = false;
 
   constructor(caseId: number, page: Page) {
     this.caseId = caseId;
@@ -161,7 +167,7 @@ export class CaseEditing {
   /** 存入後顯示「○○已更新」與「復原」。存不了時丟出後端的錯誤，由欄位說明 */
   async save(changes: CaseChanges, label: string) {
     const before = await this.#write(changes);
-    showUndoable(t('case.fieldUpdated', { label }), async () => {
+    const undo = async () => {
       try {
         await this.#write(before);
         return true;
@@ -170,7 +176,8 @@ export class CaseEditing {
         showProblem(t('common.undoFailed'), saveErrorText(error));
         return false;
       }
-    });
+    };
+    showUndoable(t('case.fieldUpdated', { label }), undo, this.caseId);
   }
 
   async #write(changes: CaseChanges): Promise<CaseChanges> {
@@ -206,6 +213,20 @@ export class CaseEditing {
     this.resuming = { field, value };
   }
 
+  /** 接著改取消掉或上次沒有儲存的內容。欄位可能在別的分頁，或已經離開這位個案 */
+  async reopen(field: FieldName, value: string) {
+    if (this.#left) {
+      // 存成草稿再回到這位個案，頁面會問要不要繼續編輯
+      const draft = createDraft({ kind: 'edit_case', caseId: this.caseId });
+      draft.save(JSON.stringify({ field, value }));
+      await draft.finish();
+      await openCase(this.caseId);
+      return;
+    }
+    await this.#page.showField(field);
+    this.resume(field, value);
+  }
+
   discardUnfinished() {
     this.unfinished = null;
     void this.#draft.discard();
@@ -225,6 +246,7 @@ export class CaseEditing {
 
   /** 離開個案頁 */
   finish() {
+    this.#left = true;
     void this.#draft.finish();
   }
 }

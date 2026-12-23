@@ -22,6 +22,7 @@
     FOLDER_MISSING,
     KEEP_COUNT_RANGE,
     lastBackupAt,
+    saveBackupChoices,
     type BackupSettings,
     type BackupSummary
   } from './backup.ts';
@@ -136,14 +137,7 @@
     failed = '';
     const result = queue.then(async () => {
       try {
-        const saved = await invoke<BackupSettings>('save_backup_settings', {
-          settings: {
-            enabled: next.enabled,
-            backup_dir: next.backup_dir,
-            frequency: next.frequency,
-            keep_count: next.keep_count
-          }
-        });
+        const saved = await saveBackupChoices(next);
         stored = saved;
         if (settings === next) settings = saved;
         return true;

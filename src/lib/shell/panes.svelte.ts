@@ -43,6 +43,10 @@ export function showOver(pane: Pane) {
 export function closeOver() {
   over = null;
 }
+/** 收回並把焦點移到展開它的按鈕（Esc） */
+export function dismissOver() {
+  if (over) void togglePane(over);
+}
 
 function setCollapsed(pane: Pane, value: boolean) {
   collapsed[pane] = value;

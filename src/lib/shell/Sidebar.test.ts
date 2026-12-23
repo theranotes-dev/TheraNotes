@@ -9,7 +9,7 @@ const page = vi.hoisted(() => ({
 }));
 vi.mock('$app/state', () => ({ page }));
 
-import { closeOver, isDocked, isOver, togglePane } from './panes.svelte.ts';
+import { closeOver, dismissOver, isDocked, isOver, togglePane } from './panes.svelte.ts';
 import Sidebar from './Sidebar.svelte';
 import { sidebarSettings } from './sidebarData.svelte.ts';
 
@@ -130,5 +130,16 @@ describe('收合側欄', () => {
     expect(screen.getByRole('radio', { name: 'EN' })).toBeInTheDocument();
     await fireEvent.click(screen.getByText('關於', { selector: '.side span' }));
     expect(isOver('sidebar')).toBe(false);
+  });
+
+  it('按 Esc 收回時，焦點回到展開的按鈕', async () => {
+    render(Sidebar);
+    await resize(1000);
+    screen.getByRole('button', { name: '展開側欄' }).focus();
+    await fireEvent.click(screen.getByRole('button', { name: '展開側欄' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '收合側欄' })).toHaveFocus());
+    dismissOver();
+    expect(isOver('sidebar')).toBe(false);
+    await waitFor(() => expect(screen.getByRole('button', { name: '展開側欄' })).toHaveFocus());
   });
 });

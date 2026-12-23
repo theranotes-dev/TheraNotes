@@ -10,6 +10,8 @@ use rusqlite::types::{Value as Sql, ValueRef};
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use serde_json::Value;
 
+use crate::attachments;
+
 /// 欄位名稱與內容
 pub type Fields = BTreeMap<String, Value>;
 
@@ -21,6 +23,8 @@ pub enum CaseEditError {
     /// 個案代號已被其他個案使用
     ClientIdTaken,
     NameEmpty,
+    /// 要放回家庭圖的附件已經刪除（復原時可能發生）
+    AttachmentMissing,
     /// 不能這樣修改的欄位，或內容的型別不對（程式錯誤，使用者碰不到）
     Invalid(String),
     Db(rusqlite::Error),
@@ -33,6 +37,7 @@ impl CaseEditError {
             CaseEditError::ClientIdEmpty => "CASE_CLIENT_ID_EMPTY".into(),
             CaseEditError::ClientIdTaken => "CASE_CLIENT_ID_TAKEN".into(),
             CaseEditError::NameEmpty => "CASE_NAME_EMPTY".into(),
+            CaseEditError::AttachmentMissing => "CASE_ATTACHMENT_MISSING".into(),
             CaseEditError::Invalid(field) => format!("CASE_FIELD_INVALID: {field}"),
             CaseEditError::Db(error) => error.to_string(),
         }
@@ -180,6 +185,20 @@ pub fn save(conn: &Connection, case_id: i64, changes: &Fields) -> Result<Fields>
         )?;
         if taken {
             return Err(CaseEditError::ClientIdTaken);
+        }
+    }
+
+    // 舊版的檔案路徑與空白的內容照舊寫入，只檢查指向附件的
+    if let Some(Value::String(genogram)) = changes.get("family_genogram") {
+        if attachments::is_ref(genogram) {
+            let exists = conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM attachments WHERE id = ?1 AND case_id = ?2)",
+                params![attachments::parse_ref(genogram), case_id],
+                |row| row.get::<_, bool>(0),
+            )?;
+            if !exists {
+                return Err(CaseEditError::AttachmentMissing);
+            }
         }
     }
 

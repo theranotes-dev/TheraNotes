@@ -68,6 +68,7 @@
     scheduleText,
     sessionStamp,
     type CaseTab,
+    type FieldName,
     type Panel
   } from './caseView.ts';
   import CaseValue from './CaseValue.svelte';
@@ -132,7 +133,8 @@
     apply: (changes) => {
       if (item) item = { ...item, ...changes } as Case;
     },
-    filesChanged: () => void reloadFiles()
+    filesChanged: () => void reloadFiles(),
+    showField
   });
   onDestroy(() => editing.finish());
 
@@ -273,7 +275,7 @@
 
   /** 姓名下面那一行：時段與地點、晤談次數、下次晤談 */
   let headline = $derived.by(() => {
-    if (!item) return '';
+    if (!item) return [];
     const parts: string[] = [];
     const schedule = scheduleText(item);
     const location = item.counseling_location?.trim();
@@ -283,7 +285,7 @@
       sessions.length > 0 ? plural('case.line.count', sessions.length) : t('case.line.none')
     );
     if (next) parts.push(t('case.line.next', { when: when(next) }));
-    return parts.join(t('common.separator'));
+    return parts;
   });
 
   // 設定的表單欄位關閉「附件」時沒有附件分頁
@@ -334,20 +336,23 @@
     );
   }
 
-  /** 接著改上次沒有儲存的長篇文字：先切到有那個欄位的分頁 */
+  /** 切到有這個欄位的分頁。只用在長篇文字，都在這兩個分頁 */
+  async function showField(field: FieldName) {
+    tab = CLINICAL_PANELS.flatMap(fieldsOf).includes(field) ? 'clinical' : 'basic';
+    await tick();
+  }
+
+  /** 接著改上次沒有儲存的長篇文字 */
   async function resumeUnfinished() {
     const { unfinished } = editing;
-    if (!unfinished) return;
-    tab = CLINICAL_PANELS.flatMap(fieldsOf).includes(unfinished.field) ? 'clinical' : 'basic';
-    await tick();
-    editing.resume(unfinished.field, unfinished.value);
+    if (unfinished) await editing.reopen(unfinished.field, unfinished.value);
   }
 
   function onKeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.repeat || matchCalendarShortcut(event) !== 'undo') return;
     if (currentMenu() || document.querySelector('dialog[open]')) return;
     event.preventDefault();
-    void undoLast();
+    void undoLast(caseId);
   }
 
   /** 開啟個案欄位（家庭圖）指向的附件 */
@@ -523,7 +528,12 @@
             </span>
           {/if}
         </div>
-        <div class="cp-cap">{headline}</div>
+        <!-- 窄視窗換行時，一項不拆成兩行；分隔的「·」留在上一行的結尾 -->
+        <div class="cp-cap">
+          {#each headline as part, index (index)}<span class="part">
+              {part}{index < headline.length - 1 ? t('common.separator') : ''}
+            </span>{/each}
+        </div>
       </div>
       <span class="cp-sp"></span>
       <button
@@ -811,6 +821,11 @@
     padding: 16px 32px 32px;
     gap: 14px;
     min-height: 100%;
+  }
+  .part {
+    display: inline-block;
+    max-width: 100%;
+    white-space: pre-wrap;
   }
   .waiting {
     display: grid;

@@ -141,9 +141,11 @@ describe('個案頁', () => {
     expect(screen.getByText('T001')).toBeInTheDocument();
     expect(screen.getByText('危機 中')).toBeInTheDocument();
     await waitFor(() =>
-      expect(
-        screen.getByText(plain('每週六 14:00，諮商室 B　·　已晤談 3 次　·　下次：今天 14:00'))
-      ).toBeInTheDocument()
+      expect([...document.querySelectorAll('.part')].map((part) => part.textContent)).toEqual([
+        '每週六 14:00，諮商室 B　·　',
+        '已晤談 3 次　·　',
+        '下次：今天 14:00'
+      ])
     );
   });
 

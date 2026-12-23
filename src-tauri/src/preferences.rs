@@ -18,6 +18,8 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use crate::backup_settings::{BackupSchedule, FREQUENCIES};
+
 pub const PENDING_DAYS_KEY: &str = "today.pending_days";
 pub const SESSION_MINUTES_KEY: &str = "schedule.session_minutes";
 
@@ -193,6 +195,27 @@ pub fn load_form_fields(conn: &Connection) -> Option<serde_json::Value> {
 
 pub fn save_form_fields(conn: &Connection, fields: &serde_json::Value) -> rusqlite::Result<()> {
     write_text(conn, FORM_FIELDS_KEY, &fields.to_string())
+}
+
+pub const BACKUP_SCHEDULE_KEY: &str = "backup.schedule";
+
+/// 這個資料庫啟用過的自動備份，不論是在哪一台電腦
+pub fn load_backup_schedule(conn: &Connection) -> Option<BackupSchedule> {
+    read_text(conn, BACKUP_SCHEDULE_KEY)
+        .and_then(|text| serde_json::from_str::<BackupSchedule>(&text).ok())
+        .filter(|schedule| FREQUENCIES.contains(&schedule.frequency.as_str()))
+}
+
+/// `None` 表示已停用
+pub fn save_backup_schedule(
+    conn: &Connection,
+    schedule: Option<&BackupSchedule>,
+) -> rusqlite::Result<()> {
+    if load_backup_schedule(conn).as_ref() == schedule {
+        return Ok(());
+    }
+    let text = schedule.map(|schedule| serde_json::json!(schedule).to_string());
+    write_text(conn, BACKUP_SCHEDULE_KEY, &text.unwrap_or_default())
 }
 
 /// 布林值存成 "1" 或 "0"

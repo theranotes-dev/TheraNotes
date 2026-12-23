@@ -1,5 +1,7 @@
 // 備份設定的型別與「上次備份」的算法，設定頁、備份對話框與今日頁共用。
 
+import { invoke } from '@tauri-apps/api/core';
+
 import { formatDateTime, formatTime, toDate } from '#lib/i18n/format.ts';
 import { t } from '#lib/i18n/index.svelte.ts';
 
@@ -23,7 +25,32 @@ export type BackupSettings = {
   last_backup_time: string | null;
   last_manual_backup_time: string | null;
   last_failure: { at: string; detail: string } | null;
+  /** 這個資料庫啟用過自動備份，但在這台電腦還沒有決定要不要啟用（換了電腦，或重新安裝過） */
+  enabled_elsewhere?: { frequency: BackupFrequency; keep_count: number } | null;
 };
+
+/** 可以在介面上改的項目 */
+export type BackupChoices = Pick<
+  BackupSettings,
+  'enabled' | 'backup_dir' | 'frequency' | 'keep_count'
+>;
+
+export function saveBackupChoices(choices: BackupChoices): Promise<BackupSettings> {
+  const { enabled, backup_dir, frequency, keep_count } = choices;
+  return invoke('save_backup_settings', {
+    settings: { enabled, backup_dir, frequency, keep_count }
+  });
+}
+
+/** 到了該備份的時候就自動備份。失敗時後端會記下來，今日頁與設定頁會說明 */
+export async function backUpWhenDue() {
+  try {
+    await invoke<boolean>('check_and_auto_backup');
+  } catch (error) {
+    console.error('自動備份失敗:', error);
+  }
+  window.dispatchEvent(new CustomEvent(BACKUP_FINISHED));
+}
 
 /** 後端找不到備份資料夾時回傳的錯誤代碼 */
 export const FOLDER_MISSING = 'BACKUP_FOLDER_MISSING';

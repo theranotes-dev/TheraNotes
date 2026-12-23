@@ -208,11 +208,22 @@ pub fn summary(backups_dir: &Path) -> io::Result<Summary> {
 /// 只算與 `just_created` 同一個資料庫的備份。同一個資料夾可能放了好幾個資料庫的備份，
 /// 屬於其他資料庫或無法分辨的一律留著。
 ///
+/// 這個資料庫有複本時，兩者的備份分辨不出屬於哪一個。`own` 列出這個檔案自己建立的備份，
+/// 有給的話只算、也只刪這些。
+///
 /// `just_created` 是剛完成的那一份，一定留下。新舊看的是檔名上的時間，電腦的時間調整過
 /// （或到了較晚的時區）時，剛完成的那一份反而可能排在後面。
-pub fn prune(backups_dir: &Path, keep: u32, just_created: &Path) -> io::Result<Vec<PathBuf>> {
+pub fn prune(
+    backups_dir: &Path,
+    keep: u32,
+    just_created: &Path,
+    own: Option<&[PathBuf]>,
+) -> io::Result<Vec<PathBuf>> {
     let keep = clamp_keep_count(keep) as usize;
     let mut backups = list(backups_dir)?;
+    if let Some(own) = own {
+        backups.retain(|backup| backup.path == just_created || own.contains(&backup.path));
+    }
     // 份數還不到就不必打開每一份來分辨（雲端資料夾裡的檔案一讀就會下載）
     if backups.len() <= keep {
         return Ok(Vec::new());

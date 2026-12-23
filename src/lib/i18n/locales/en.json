@@ -1207,5 +1207,12 @@
   "clientList.expand": "Expand client list",
   "clientList.allStatuses": "All statuses",
   "shortcuts.toggleSidebar": "Collapse or expand the sidebar",
-  "shortcuts.toggleClientList": "Collapse or expand the client list"
+  "shortcuts.toggleClientList": "Collapse or expand the client list",
+  "today.backup.undecided": "Automatic backups were on for this database, but they are not on for this computer yet.",
+  "today.backup.turnOn": "Turn on automatic backups",
+  "today.backup.notHere": "Not on this computer",
+  "today.backup.turnedOn": "Automatic backups are on",
+  "clientList.sort.nextSession.short": "By next session",
+  "clientList.sort.name.short": "By name",
+  "clientList.sort.createdAt.short": "By date created"
 }

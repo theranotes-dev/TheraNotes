@@ -157,3 +157,28 @@ fn field_choices_belong_to_one_client() {
 
     assert!(!case_fields::save(&conn, 99, &first).unwrap(), "個案不存在");
 }
+
+#[test]
+fn undo_does_not_bring_back_a_genogram_whose_file_is_gone() {
+    let conn = db();
+    conn.execute_batch(
+        "INSERT INTO attachments (id, case_id, file_name, size, sha256, data)
+         VALUES (5, 1, '家庭圖.png', 1, '', x'00')",
+    )
+    .unwrap();
+    let genogram = |text: &str| fields(json!({ "family_genogram": text }));
+    save(&conn, 1, &genogram("attachment:5/家庭圖.png")).unwrap();
+    let before = save(&conn, 1, &fields(json!({ "family_genogram": null }))).unwrap();
+    // 其他個案的附件不能用
+    assert!(matches!(
+        save(&conn, 2, &before),
+        Err(CaseEditError::AttachmentMissing)
+    ));
+    conn.execute("DELETE FROM attachments", []).unwrap();
+    assert!(matches!(
+        save(&conn, 1, &before),
+        Err(CaseEditError::AttachmentMissing)
+    ));
+    // 舊版的檔案路徑照舊
+    save(&conn, 1, &genogram("attachments/家庭圖.png")).unwrap();
+}
