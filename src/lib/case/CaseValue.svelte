@@ -19,6 +19,7 @@
   import { isMenuOpen, toggleMenu, type MenuEntry } from '#lib/ui/menu.svelte.ts';
   import { dismissProblem, showProblem } from '#lib/ui/toast.svelte.ts';
   import { showUndoable } from '#lib/ui/undo.ts';
+  import { isInputMethodKey } from '#lib/ui/composing.ts';
   import {
     addAttachment,
     attachmentErrorText,
@@ -272,7 +273,7 @@
 
   async function onEditorKey(event: KeyboardEvent) {
     // 正在選字（注音、拼音）時按的 Enter 與 Esc 屬於輸入法
-    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (event.defaultPrevented || isInputMethodKey(event)) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -440,11 +441,12 @@
       ></textarea>
       <span class="cp-row foot">
         <span class="cp-cap" id="{uid}-hint">{t('case.long.hint')}</span>
-        <span class="cp-sp"></span>
-        <Button variant="ghost" onclick={cancel}>{t('common.cancel')}</Button>
-        <Button variant="primary" onclick={() => void finish()}>
-          {t('common.save')}
-        </Button>
+        <span class="cp-row buttons">
+          <Button variant="ghost" onclick={cancel}>{t('common.cancel')}</Button>
+          <Button variant="primary" onclick={() => void finish()}>
+            {t('common.save')}
+          </Button>
+        </span>
       </span>
     {:else}
       <input
@@ -636,9 +638,22 @@
     line-height: 1.8;
     resize: none;
   }
+  /* 與輸入框同寬；卡片較窄時按鈕換到下一行，不擠在同一行 */
   .foot {
-    margin-top: 12px;
+    flex-wrap: wrap;
+    width: calc(100% + 16px);
+    margin: 12px 0 0 -8px;
     gap: 8px;
+  }
+  .foot .cp-cap {
+    padding-left: 8px;
+  }
+  .buttons {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+    margin-left: auto;
+    white-space: nowrap;
   }
   .er {
     display: block;

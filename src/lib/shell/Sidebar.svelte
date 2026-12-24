@@ -178,6 +178,8 @@
     width: var(--column-width);
     height: 100%;
     overflow-y: auto;
+    /* 用 Tab 移到下面的項目時，不被固定在底部的語言切換蓋住 */
+    scroll-padding-bottom: 68px;
   }
   /* 蓋在內容上方；選單與提示的 z-index 是 60 */
   .side.over {
@@ -239,10 +241,13 @@
   .brand-row > :global(button) {
     margin-top: -2px;
   }
-  /* 貼齊側欄底部；項目多到要捲動時接在最後 */
+  /* 固定在側欄底部；項目多到要捲動時，其他項目從後面捲過去。負的外距抵銷側欄自己的內距 */
   .foot {
-    margin-top: auto;
-    padding: 12px 4px 0;
+    position: sticky;
+    bottom: calc(-1 * var(--space-4));
+    margin: auto calc(-1 * var(--space-3)) calc(-1 * var(--space-4));
+    padding: 12px calc(var(--space-3) + 4px) var(--space-4);
+    background: var(--bg-subtle);
   }
   /* 設計系統的 tn-nav 是寫給 button 的，連結要拿掉底線 */
   a.tn-nav {

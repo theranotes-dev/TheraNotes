@@ -35,6 +35,7 @@
   import Alert from '#lib/ui/Alert.svelte';
   import Loader from '#lib/ui/Loader.svelte';
   import { parseHashTags } from '#lib/utils/tagUtils.ts';
+  import { isInputMethodKey } from '#lib/ui/composing.ts';
   import { findClients, highlight, type RecordHit, type RecordResults } from './search.svelte.ts';
 
   type Props = {
@@ -225,7 +226,7 @@
 
   function onKeydown(event: KeyboardEvent) {
     // 正在選字（注音、拼音）時，上下鍵與 Enter 屬於輸入法
-    if (event.isComposing || event.keyCode === 229) return;
+    if (isInputMethodKey(event)) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       move(event.key === 'ArrowDown' ? 1 : -1);

@@ -205,6 +205,16 @@
     list[next]?.focus();
   }
 
+  // Mac 的 WebKit 按右鍵時，會先把滑鼠下的字詞選取起來，選單後面就多出一塊反白。
+  // 按下前沒有這個選取的話就取消；原本就選好的文字（準備複製）不動
+  const selected = () => String(window.getSelection() ?? '');
+  let selectedBefore = '';
+  function beforeContextMenu(event: MouseEvent) {
+    const byMouse = event.button === 2 || event.ctrlKey;
+    if (!isMac() || !byMouse || usesSystemMenu(event.target)) return;
+    if (selected() !== selectedBefore) window.getSelection()?.removeAllRanges();
+  }
+
   /** 沒有自己的選單的地方，按右鍵不出現瀏覽器的「重新整理」等選項 */
   function onContextMenu(event: MouseEvent) {
     if (usesSystemMenu(event.target)) return;
@@ -231,7 +241,12 @@
   }
 </script>
 
-<svelte:window oncontextmenu={onContextMenu} onkeydown={onShiftF10} />
+<svelte:window
+  onpointerdowncapture={() => (selectedBefore = selected())}
+  oncontextmenucapture={beforeContextMenu}
+  oncontextmenu={onContextMenu}
+  onkeydown={onShiftF10}
+/>
 
 {#snippet entries(items: MenuEntry[], level: 'main' | 'sub')}
   {@const marks = items.some((item) => item !== 'separator' && item.checked !== undefined)}

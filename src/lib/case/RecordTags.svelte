@@ -9,6 +9,7 @@
   import { t } from '#lib/i18n/index.svelte.ts';
   import { addTags, formatHashTags, parseHashTags, rankTags } from '#lib/utils/tagUtils.ts';
   import type { Case } from '#lib/types.ts';
+  import { isInputMethodKey } from '#lib/ui/composing.ts';
 
   type Props = {
     value?: string;
@@ -74,7 +75,7 @@
 
   function onKeydown(event: KeyboardEvent) {
     // 正在選字（注音、拼音）時按的 Enter 屬於輸入法
-    if (event.isComposing || event.keyCode === 229) return;
+    if (isInputMethodKey(event)) return;
     if (event.key === 'Enter') {
       event.preventDefault();
       if (text.trim()) add(text);
@@ -85,8 +86,7 @@
 
   // 焦點在輸入框、建議或移除按鈕時都可以按 Esc 收起
   function onEscape(event: KeyboardEvent) {
-    if (ondone || event.key !== 'Escape' || !adding || event.isComposing || event.keyCode === 229)
-      return;
+    if (ondone || event.key !== 'Escape' || !adding || isInputMethodKey(event)) return;
     event.preventDefault();
     void finish(true);
   }

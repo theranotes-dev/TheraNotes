@@ -9,7 +9,7 @@
   import DateField from '#lib/ui/DateField.svelte';
   import { firstInvalidDate } from '#lib/ui/dateGrid.ts';
   import Dialog from '#lib/ui/Dialog.svelte';
-  import TextField from '#lib/ui/TextField.svelte';
+  import TimeField from '#lib/ui/TimeField.svelte';
   import '#lib/case/case.css';
   import type { EventSlot } from './repeat.ts';
 
@@ -64,18 +64,8 @@
     <span class="cp-cap">{t(`calendar.scope.once.${rule}`)}</span>
     <DateField label={t('event.date')} bind:value={date} error={errors.date} />
     <div class="cp-row times">
-      <TextField
-        type="time"
-        label={t('event.start')}
-        bind:value={start}
-        aria-invalid={errors.time ? 'true' : undefined}
-      />
-      <TextField
-        type="time"
-        label={t('event.end')}
-        bind:value={end}
-        aria-invalid={errors.time ? 'true' : undefined}
-      />
+      <TimeField label={t('event.start')} bind:value={start} invalid={!!errors.time} />
+      <TimeField label={t('event.end')} bind:value={end} invalid={!!errors.time} />
     </div>
     {#if errors.time}<span class="tn-hint error" role="alert">{errors.time}</span>{/if}
     {#if errors.other}<span class="tn-hint error" role="alert">{errors.other}</span>{/if}

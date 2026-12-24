@@ -15,7 +15,9 @@
   import type { Case } from '#lib/types.ts';
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
+  import TimeField from '#lib/ui/TimeField.svelte';
   import { showProblem } from '#lib/ui/toast.svelte.ts';
+  import { isInputMethodKey } from '#lib/ui/composing.ts';
   import { saveErrorText, type CaseChanges } from './caseEdit.svelte.ts';
   import {
     conflictName,
@@ -146,7 +148,8 @@
     failed = '';
     error = missing();
     if (error) {
-      panel?.querySelector<HTMLElement>(time ? 'button' : 'input[type="time"]')?.focus();
+      if (time) panel?.querySelector('button')?.focus();
+      else document.getElementById(`${uid}-time`)?.focus();
       return;
     }
     if (!changed()) {
@@ -196,13 +199,18 @@
     else void store();
   });
 
+  /** 在輸入框（或 Mac 的時間欄位）按 Enter 才是儲存；在按鈕上是按下按鈕 */
+  const isTimeOrText = (target: EventTarget | null) =>
+    target instanceof HTMLInputElement ||
+    (target instanceof Element && target.getAttribute('role') === 'spinbutton');
+
   function onkeydown(event: KeyboardEvent) {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (isInputMethodKey(event)) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       cancel(true);
-    } else if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+    } else if (event.key === 'Enter' && isTimeOrText(event.target)) {
       event.preventDefault();
       void save();
     }
@@ -237,18 +245,15 @@
   </div>
 
   <div class="cp-row pair">
-    <div class={['cp-col', 'field', error && 'tn-field-error']}>
-      <label class="label" for="{uid}-time">{t('caseForm.recurr_time')}</label>
-      <input
-        class="tn-input time"
-        id="{uid}-time"
-        type="time"
-        bind:value={form.text.recurr_start_time}
-        oninput={() => (error = '')}
-        aria-invalid={error ? 'true' : undefined}
-        aria-describedby={error ? `${uid}-error` : undefined}
-      />
-    </div>
+    <TimeField
+      class="time"
+      id="{uid}-time"
+      label={t('caseForm.recurr_time')}
+      bind:value={form.text.recurr_start_time}
+      onedit={() => (error = '')}
+      invalid={!!error}
+      describedby={error ? `${uid}-error` : undefined}
+    />
     <div class="cp-col field">
       <span class="label" id="{uid}-repeat">{t('caseForm.repeat')}</span>
       <div class="cp-seg" role="group" aria-labelledby="{uid}-repeat">
@@ -347,7 +352,7 @@
     font: var(--text-label);
   }
   /* Windows 的時間欄位會加上「上午／下午」，太窄時看不到分鐘 */
-  .time {
+  .pair :global(.time) {
     width: 150px;
   }
   .error {

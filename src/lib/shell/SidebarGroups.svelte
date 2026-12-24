@@ -21,6 +21,8 @@
     type MenuEntry
   } from '#lib/ui/menu.svelte.ts';
   import { dismissProblem, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
+  import { isInputMethodKey } from '#lib/ui/composing.ts';
+  import { keepFocus } from '#lib/ui/focus.ts';
   import { caseDrag, draggableCase, isDraggedFrom } from './caseDrag.svelte.ts';
   import { sameBlock, type DragSource } from './caseDrop.ts';
   import {
@@ -179,7 +181,7 @@
 
   function onNameKeydown(event: KeyboardEvent) {
     // 正在選字（注音、拼音）時按的 Enter 屬於輸入法
-    if (event.isComposing || event.keyCode === 229) return;
+    if (isInputMethodKey(event)) return;
     if (event.key === 'Enter') {
       event.preventDefault();
       void commitName();
@@ -224,7 +226,8 @@
   async function move(group: SidebarGroup, step: -1 | 1) {
     const ids = sidebar.groups.map((item) => item.id);
     const visible = visibleGroups.map((item) => item.id);
-    await saveOrder(moveAmong(ids, visible, group.id, visible.indexOf(group.id) + step));
+    const next = moveAmong(ids, visible, group.id, visible.indexOf(group.id) + step);
+    await keepFocus(() => saveOrder(next));
   }
 
   async function saveOrder(ids: number[]) {

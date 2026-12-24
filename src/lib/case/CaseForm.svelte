@@ -22,6 +22,7 @@
   import Alert from '#lib/ui/Alert.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Loader from '#lib/ui/Loader.svelte';
+  import TimeField from '#lib/ui/TimeField.svelte';
   import { dismissProblem, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
   import AttachmentField from './AttachmentField.svelte';
   import { addAttachment, attachmentErrorText, type NewFile } from './attachments.ts';
@@ -485,8 +486,15 @@
                       label={labelOf(field)}
                       bind:value={form.text[field]}
                     />
+                  {:else if control === 'time'}
+                    <TimeField
+                      class="tiny"
+                      id={fieldId}
+                      label={labelOf(field)}
+                      bind:value={form.text[field]}
+                    />
                   {:else}
-                    <div class={['tn-field', control === 'time' ? 'tiny' : 'wide']}>
+                    <div class="tn-field wide">
                       <label class="label" for={fieldId}>{labelOf(field)}</label>
                       <input
                         class="tn-input"
@@ -671,7 +679,7 @@
     flex: 0 0 170px;
   }
   /* Windows 的時間欄位會加上「上午／下午」，太窄時看不到分鐘 */
-  .tiny {
+  .fields :global(.tiny) {
     flex: 0 0 150px;
   }
   .wide {

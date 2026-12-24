@@ -1,7 +1,6 @@
 // 對一位個案的操作：變更狀態、釘選、群組、複製個案代號，以及右鍵選單（畫布 A107 至 A109）。
 // 個案清單、側欄、今日頁與個案頁共用，做完後通知各處重新讀取，並提供「復原」。
 import { invoke } from '@tauri-apps/api/core';
-import { tick } from 'svelte';
 
 import { formatYmd } from '#lib/i18n/format.ts';
 import { t } from '#lib/i18n/index.svelte.ts';
@@ -15,6 +14,7 @@ import {
 } from '#lib/shell/sidebarData.svelte.ts';
 import { shortcutText } from '#lib/shortcuts.ts';
 import { toYmd } from '#lib/today/schedule.ts';
+import { keepFocus } from '#lib/ui/focus.ts';
 import type { MenuContent, MenuEntry } from '#lib/ui/menu.svelte.ts';
 import { dismissProblem, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
 import { showUndoable } from '#lib/ui/undo.ts';
@@ -129,13 +129,8 @@ export async function moveInSidebar(caseId: number, block: SidebarBlock, step: -
   if (!blocks) return;
   dismissProblem('sidebarDrag.failed');
   try {
-    const focused = document.activeElement;
-    showUndoable(t('sidebarDrag.done.reorder'), await arrangeSidebar(blocks));
-    // 項目換位置時會失去焦點：放回去，才能用鍵盤接著再移動一次
-    await tick();
-    if (focused instanceof HTMLElement && focused.isConnected) {
-      if (document.activeElement === document.body) focused.focus({ preventScroll: true });
-    }
+    const undo = await keepFocus(() => arrangeSidebar(blocks));
+    showUndoable(t('sidebarDrag.done.reorder'), undo);
   } catch (error) {
     console.error('調整個案順序失敗:', error);
     showProblem(t('sidebar.failed'), t('common.tryAgainLater'), 'sidebarDrag.failed');

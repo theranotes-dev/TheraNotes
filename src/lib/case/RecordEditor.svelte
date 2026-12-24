@@ -29,8 +29,8 @@
   import { firstInvalidDate } from '#lib/ui/dateGrid.ts';
   import ColumnResizer from '#lib/ui/ColumnResizer.svelte';
   import { columnCss } from '#lib/ui/columnWidths.svelte.ts';
-  import TextField from '#lib/ui/TextField.svelte';
   import Loader from '#lib/ui/Loader.svelte';
+  import TimeField from '#lib/ui/TimeField.svelte';
   import { isMenuOpen, toggleMenu, type MenuEntry } from '#lib/ui/menu.svelte.ts';
   import { dismissProblem, dismissToast, showProblem, showToast } from '#lib/ui/toast.svelte.ts';
   import { fromPath, UPLOAD_EXTENSIONS } from './attachments.ts';
@@ -539,12 +539,7 @@
             bind:value={form.sessionDate}
             error={dateError}
           />
-          <TextField
-            class="time"
-            type="time"
-            label={t('record.time')}
-            bind:value={form.sessionTime}
-          />
+          <TimeField class="time" label={t('record.time')} bind:value={form.sessionTime} />
           {#if !editingSession && !item.is_flexible_time && item.recurr_start_time}
             <span class="cp-cap time-hint">{t('record.timeHint')}</span>
           {/if}
