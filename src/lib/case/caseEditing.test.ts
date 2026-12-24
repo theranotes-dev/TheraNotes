@@ -182,6 +182,18 @@ describe('文字欄位', () => {
     expect(updates()).toEqual([]);
   });
 
+  it('Mac 先結束組字才送出 Esc，這一下也只取消組字', async () => {
+    await renderPage();
+    await fireEvent.click(await field('晤談地點：諮商室 B'));
+    await fireEvent.input(input('晤談地點'), { target: { value: '線上' } });
+    await fireEvent.compositionEnd(input('晤談地點'));
+    await fireEvent.keyDown(input('晤談地點'), { key: 'Escape' });
+    expect(input('晤談地點')).toHaveValue('線上');
+    await new Promise((done) => setTimeout(done, 60));
+    await fireEvent.keyDown(input('晤談地點'), { key: 'Escape' });
+    expect(await field('晤談地點：諮商室 B')).toHaveFocus();
+  });
+
   it('Tab 儲存並接著修改下一項', async () => {
     await renderPage('基本資料');
     await fireEvent.click(await field('電話：0912-●●●-●●8'));
@@ -484,6 +496,20 @@ describe('固定時段改到一半就離開', () => {
 });
 
 describe('個案標籤', () => {
+  it('Mac 組字中按 Esc，剛加入的標籤還在', async () => {
+    await renderPage();
+    await fireEvent.click(await field('個案標籤：#睡眠'));
+    const box = screen.getByRole('textbox', { name: '新標籤' });
+    await fireEvent.input(box, { target: { value: '家庭' } });
+    await fireEvent.keyDown(box, { key: 'Enter' });
+    await fireEvent.compositionEnd(box);
+    await fireEvent.keyDown(box, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: '移除標籤「家庭」' })).toBeInTheDocument();
+    await clickElsewhere();
+    expect(await field(/^個案標籤：#睡眠 #家庭$/)).toBeInTheDocument();
+    await new Promise((done) => setTimeout(done, 60));
+  });
+
   it('Enter 加入標籤，點選別處時一起存入', async () => {
     await renderPage();
     await fireEvent.click(await field('個案標籤：#睡眠'));

@@ -14,6 +14,7 @@
   import type { Case } from '#lib/types.ts';
   import Button from '#lib/ui/Button.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
+  import TimeField from '#lib/ui/TimeField.svelte';
   import '#lib/case/case.css';
   import {
     dateOfWeekday,
@@ -153,17 +154,12 @@
         </div>
       </div>
       <div class="cp-row times">
-        <div class={['tn-field', 'narrow', errors.time && 'tn-field-error']}>
-          <label class="label" for="time-{uid}">{t('reschedule.time')}</label>
-          <input
-            class="tn-input"
-            id="time-{uid}"
-            type="time"
-            bind:value={time}
-            aria-invalid={errors.time ? 'true' : undefined}
-          />
-          {#if errors.time}<span class="tn-hint" role="alert">{errors.time}</span>{/if}
-        </div>
+        <TimeField
+          class="narrow"
+          label={t('reschedule.time')}
+          bind:value={time}
+          error={errors.time}
+        />
         <div class={['tn-field', 'narrow', errors.duration && 'tn-field-error']}>
           <label class="label" for="duration-{uid}">{t('reschedule.duration')}</label>
           <input
@@ -220,11 +216,11 @@
   .times {
     align-items: flex-start;
   }
-  .narrow {
+  .times :global(.narrow) {
     width: 160px;
     min-width: 0;
   }
-  .narrow .tn-input {
+  .times :global(.narrow .tn-input) {
     width: 100%;
     min-width: 0;
   }

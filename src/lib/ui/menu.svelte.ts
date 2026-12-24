@@ -72,8 +72,16 @@ export function toggleMenu(
   opened = { ...content, id: nextId++, anchor, align, x: 0, y: 0, returnTo: anchor };
 }
 
-/** 在滑鼠的位置打開選單 */
-export function openMenuAt(x: number, y: number, content: MenuContent) {
+/**
+ * 在滑鼠的位置打開選單。關閉後焦點回到原本的地方；原本沒有焦點時（Mac 按連結與按鈕都不會有），
+ * 回到按右鍵的那個項目，才能用鍵盤接著操作
+ */
+export function openMenuAt(
+  x: number,
+  y: number,
+  content: MenuContent,
+  pressed: HTMLElement | null = null
+) {
   opened = {
     ...content,
     id: nextId++,
@@ -81,7 +89,7 @@ export function openMenuAt(x: number, y: number, content: MenuContent) {
     align: 'start',
     x,
     y,
-    returnTo: focused()
+    returnTo: focused() ?? pressed
   };
 }
 
@@ -116,6 +124,8 @@ export function contextMenu(build: (event: MouseEvent) => MenuContent | null) {
       x = box.left + 12;
       y = box.bottom;
     }
-    openMenuAt(x, y, content);
+    const pressed =
+      event.target instanceof Element ? event.target.closest('a[href], button, [tabindex]') : null;
+    openMenuAt(x, y, content, pressed instanceof HTMLElement ? pressed : null);
   };
 }

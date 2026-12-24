@@ -23,7 +23,7 @@ _English summary at the end._
 - 開啟程式先到「今日」。哪一天有哪些晤談、哪些紀錄待補，由 `src/lib/today/schedule.ts` 依個案的固定時段與行事曆的調整推算（只做計算，有測試）；後端 `today.rs` 只提供紀錄日期、已有的紀錄筆數與被隱藏的待補紀錄。
 - 個案頁在 `src/lib/case/`：`CasePage`（頁首與四個分頁）、`RecordList`（紀錄由新到舊）、`RecordEditor`（左邊撰寫、右邊參照上次紀錄）、`FieldPanel`（一組欄位，沒填的寫「未填寫」，敏感欄位先遮蔽）。哪些欄位放哪一塊、遮蔽與排序的規則在 `caseView.ts`（只做計算，有測試）。`CaseForm`（`#/cases/new`）只用來新增個案，分類、預設值與送出前的整理在 `caseForm.ts`（只做計算，有測試）；已有的個案沒有編輯表單，在個案頁點選資料直接修改。存放檔案的欄位只有家庭圖，用 `AttachmentField`。
 - 點資料直接修改：每一項資料是 `CaseValue`，正在修改哪一項、儲存與復原在 `caseEdit.svelte.ts`，後端 `case_edit.rs` 一次只更新指定的欄位，並回傳修改前的內容供復原。規則：
-  - Enter、Tab 與按別處都會儲存，Tab 接著修改下一項；Esc 不儲存。注音組字中的按鍵不算。長篇文字的 Enter 是換行，另有「儲存」按鈕。內容沒有變就不寫入，也不顯示訊息。
+  - Enter、Tab 與按別處都會儲存，Tab 接著修改下一項；Esc 不儲存。注音組字中的按鍵不算（`isInputMethodKey()`）。長篇文字的 Enter 是換行，另有「儲存」按鈕。內容沒有變就不寫入，也不顯示訊息。
   - 切換到別的程式時不儲存也不關閉；換頁、換個案與關閉程式前會先存好。存不了時留在原處並說明原因；已經離開那一頁時改用訊息說明。
   - Ctrl Z 只復原在這一位個案的頁面做的修改（`showUndoable` 的 `caseId`）。長篇文字取消後按「復原」，會回到那個欄位所在的分頁或個案。
   - 固定晤談時段的星期、時間、隔週要一起改，用 `ScheduleEditor` 小視窗，行事曆的「變更固定時段…」開的是同一個。按「儲存」才存入；改到一半就離開頁面、改開另一位個案的或關閉程式時也會存入原本那一位，只填了一半的則說明沒有更新。
@@ -146,6 +146,8 @@ _English summary at the end._
 | `Button` | 按鈕。`variant`：`default`、`primary`（一個畫面最多一個）、`ghost`、`danger`（只用於無法復原的動作）；`size="lg"`；給 `href` 變成外觀相同的連結。預設 `type="button"`，不會誤送出表單。 |
 | `TextField` | 標籤加輸入框。`hint` 是說明，`error` 是錯誤訊息（輸入框會標成無效並由螢幕閱讀器念出）。`bind:value`。 |
 | `DateField` | 日期欄位，用法與 `TextField` 相同，`bind:value` 一律是 `YYYY-MM-DD`。依設定的日期格式顯示，也認得其他寫法（民國年、不同分隔、連著打）；右邊的按鈕開月曆。打了無法辨識的日期時 value 維持原本的值，表單儲存前要用 `dateGrid.ts` 的 `firstInvalidDate()` 擋下。 |
+| `TimeField` | 時間欄位，`bind:value` 是 `14:00` 的寫法，沒填是空字串。不要直接用 `<input type="time">`：Mac 的 WebKit 在注音輸入法下打不進數字，打得快時還會變成別的時間。Windows 用內建的時間欄位；Mac 與 Linux 用自己做的「時」「分」兩格，數字連續打即可（1550 是 15:50，930 是 09:30），打字規則在 `timeInput.ts`（只做計算，有測試）。 |
+| `isInputMethodKey()` | 處理 Enter 與 Esc 的輸入框，一律先用它（`composing.ts`）排除輸入法在用的按鍵。Mac 會先結束組字才送出按鍵，只看 `isComposing` 與 229 不夠。 |
 | `Dialog` | 對話框，用瀏覽器內建的 `<dialog>`：開啟時背景不能操作，按 Esc 關閉（用輸入法組字時，Esc 只取消組字）。沒有標題的進行中畫面用 `label` 給螢幕閱讀器名稱。開著時全域快捷鍵不作用。刪除這類無法復原的確認用 `role="alertdialog"`，點背景不會關閉。按鈕放在 `actions`，取消在左、主要動作在右。 |
 | `showToast()`、`Toaster` | 操作完成的訊息（畫布 A44）：右下角出現，數秒後或點畫面其他地方時消失。可以反悔的操作傳 `action: { label: '復原', run }`。`Toaster` 已放在外框，任何地方呼叫 `showToast()` 即可。 |
 | `showProblem()` | 操作失敗、而畫面上沒有合適的位置放 `Alert` 時用（例如側欄排序、釘選）：右下角出現，留到使用者關閉。標題寫明哪件事沒有完成，不要只寫「無法儲存」。標題相同的只留最新一則；再做一次同樣的操作前先呼叫 `dismissProblem(標題)`。有對話框開著時，失敗訊息要放在對話框裡，右下角會被蓋住。失敗不用 `showToast()`，因為它會自己消失。 |

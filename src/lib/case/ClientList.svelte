@@ -41,6 +41,7 @@
     type SortBy
   } from './clientList.ts';
   import { contextMenu, isMenuOpen, toggleMenu, type MenuContent } from '#lib/ui/menu.svelte.ts';
+  import { isInputMethodKey } from '#lib/ui/composing.ts';
   import { caseMenu } from './caseActions.svelte.ts';
   import { valueText } from './values.ts';
   import './case.css';
@@ -238,7 +239,7 @@
 
   function onSearchKeydown(event: KeyboardEvent) {
     // 正在選字（注音、拼音）時按的 Enter 屬於輸入法
-    if (event.isComposing || event.keyCode === 229) return;
+    if (isInputMethodKey(event)) return;
     if (event.key === 'Enter' && shown.length > 0) {
       event.preventDefault();
       void openCase(shown[0].id);

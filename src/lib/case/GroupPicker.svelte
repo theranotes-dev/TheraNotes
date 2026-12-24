@@ -15,6 +15,7 @@
   import Button from '#lib/ui/Button.svelte';
   import Dialog from '#lib/ui/Dialog.svelte';
   import { showToast } from '#lib/ui/toast.svelte.ts';
+  import { isInputMethodKey } from '#lib/ui/composing.ts';
 
   type Props = {
     open: boolean;
@@ -108,7 +109,7 @@
           oninput={() => (nameError = '')}
           onkeydown={(event) => {
             // 正在選字（注音、拼音）時按的 Enter 屬於輸入法
-            if (event.isComposing || event.keyCode === 229) return;
+            if (isInputMethodKey(event)) return;
             if (event.key === 'Enter') {
               event.preventDefault();
               void addGroup();

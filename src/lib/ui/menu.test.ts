@@ -129,4 +129,47 @@ describe('選單', () => {
       area.remove();
     }
   });
+
+  describe('在 Mac 按右鍵', () => {
+    let link: HTMLAnchorElement;
+    beforeEach(() => {
+      vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+      link = document.createElement('a');
+      link.href = '#/cases/1';
+      link.textContent = '測試甲';
+      link.addEventListener(
+        'contextmenu',
+        contextMenu(() => content)
+      );
+      document.body.append(link);
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      window.getSelection()?.removeAllRanges();
+      link.remove();
+    });
+
+    it('按連結不會有焦點：選單關閉後，焦點到按右鍵的項目', async () => {
+      await fireEvent.contextMenu(link, { button: 2 });
+      await waitFor(() => expect(focused()).toBe('開啟個案'));
+      await key('Escape');
+      expect(link).toHaveFocus();
+    });
+
+    it('取消系統順便選取的字詞，原本選好的文字不動', () => {
+      const selection = window.getSelection()!;
+      // 不等畫面更新：jsdom 移動焦點時會清掉選取，瀏覽器不會
+      const press = (type: string) =>
+        link.dispatchEvent(new MouseEvent(type, { button: 2, bubbles: true, cancelable: true }));
+      press('pointerdown');
+      selection.selectAllChildren(link);
+      press('contextmenu');
+      expect(String(selection)).toBe('');
+
+      selection.selectAllChildren(link);
+      press('pointerdown');
+      press('contextmenu');
+      expect(String(selection)).toBe('測試甲');
+    });
+  });
 });

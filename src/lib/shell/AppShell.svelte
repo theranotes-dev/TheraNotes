@@ -39,6 +39,7 @@
   import { closeOver, dismissOver, isDocked, onOutsidePress } from './panes.svelte.ts';
   import { loadSidebar, loadSidebarSettings } from './sidebarData.svelte.ts';
   import type { Case } from '#lib/types.ts';
+  import { isInputMethodKey } from '#lib/ui/composing.ts';
 
   let { children }: { children: Snippet } = $props();
 
@@ -62,7 +63,7 @@
   function onEscape(event: KeyboardEvent) {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     // 正在選字（注音、拼音）時按的 Esc 屬於輸入法；視窗開著時是關閉視窗
-    if (event.isComposing || event.keyCode === 229) return;
+    if (isInputMethodKey(event)) return;
     if (!document.querySelector('dialog[open]')) dismissOver();
   }
 

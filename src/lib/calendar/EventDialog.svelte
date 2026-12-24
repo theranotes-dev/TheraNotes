@@ -13,6 +13,7 @@
   import Dialog from '#lib/ui/Dialog.svelte';
   import '#lib/case/case.css';
   import TextField from '#lib/ui/TextField.svelte';
+  import TimeField from '#lib/ui/TimeField.svelte';
   import { EVENT_TITLE_MAX, eventErrorText, type EventInput } from './calendarData.ts';
   import { realignExceptions } from './repeat.ts';
   import type { CalendarEvent, RepeatRule } from './week.ts';
@@ -122,20 +123,8 @@
     <TextField label={t('event.title')} bind:value={title} error={errors.title} />
     <div class="cp-row when">
       <DateField class="date" label={t('event.date')} bind:value={date} error={errors.date} />
-      <TextField
-        class="time"
-        type="time"
-        label={t('event.start')}
-        bind:value={start}
-        aria-invalid={errors.time ? 'true' : undefined}
-      />
-      <TextField
-        class="time"
-        type="time"
-        label={t('event.end')}
-        bind:value={end}
-        aria-invalid={errors.time ? 'true' : undefined}
-      />
+      <TimeField class="time" label={t('event.start')} bind:value={start} invalid={!!errors.time} />
+      <TimeField class="time" label={t('event.end')} bind:value={end} invalid={!!errors.time} />
     </div>
     {#if errors.time}<span class="tn-hint error" role="alert">{errors.time}</span>{/if}
     <div class="cp-col field">
